@@ -1,6 +1,23 @@
 # XinSpect v3.35 本機準備與接續紀錄
 
-日期：2026-11-29（Asia/Singapore）。倉庫：`C:\Users\Administrator\XinSpect`。最新版本來源已升為 3.35／ULTIMA XXXV，正在執行發版驗證與封裝；遠端發布狀態以實際回執為準。
+日期：2026-11-29（Asia/Singapore）。倉庫：`C:\Users\Administrator\XinSpect`。版本 3.35／ULTIMA XXXV 已完成封裝、驗證並公開發布；正式回執及精確範圍見下節。
+
+## 發布收口：TUI 真實結果與 v3.35（2026-11-29 23:45 +0800）
+
+GitHub Release **462316813 已公開發布**：https://github.com/Xinglanclever/XinSpect/releases/tag/v3.35，遠端 latest 已核對。程式碼提交及 v3.35 標籤為 `7d2fbde4d01720b19a5ce7de689e67b95ce15c94`。正式下載恰為 **12 件**，逐件檔名、大小、GitHub SHA-256 digest 與本機封裝一致；公開下載的 SHA256SUMS.txt 內容亦一致。正式標籤保持不變，後續 main 僅另補交接文件。
+
+- 一般命令預設擷取真正結果，修正 usb、pcie、drivers、net 等只出現「到 CLI 看完整輸出」提示的共用根因；結果頁支援捲動、首尾及直接輸入下一條命令。
+- TUI 過寬表格改完整欄位換行，保留名稱、位置、狀態及判定；原命令筆數上限仍依各自提示。緩衝上限仍為 1 MiB，超出時明示省略較早內容。
+- 互動命令維持原終端方式並 tee 保存輸出；儀表板只保留最後一幀，Ctrl+C 停止後返回會話。英文儀表板與 USB／PCIe 已知產品文案補譯，硬體／OS 原始名稱及未知 provider 資料不改寫。
+- 終端產品顯示為 **CLI+TUI**，四種 EXE basename 維持相容；TUI 明確標示仍在測試階段，不保證完整或完善。中文部署器為獨立 `XinSpectDeploy-zh-TW.exe`，不是 ZIP。
+
+驗證分帳：`Tests/TestResults/v335-output-full.trx` 實際 **10,166/10,166**，0 失敗／略過、runner 5 分 39 秒；2,218 份來源／文件／DLL 封存零漂移，testExit、freezeExit 皆 0。其後僅追加儀表板顯示英文補正，透過出貨 EXE 實測，未宣稱重新完整回歸。封裝後定向 `v335-output-postpackage.trx` **216/216**；本機最終 12 件雜湊重查一致，兩官方 generator checks 通過。
+
+真實 ConPTY：主版 USB 9 ports、PCIe 21 links、drivers 及 net 顯示實際結果；主版 dash Ctrl+C 返回且僅保留最後畫面，英文 dash 可見內容無 CJK。主版與 Legacy 另驗 help／book 選擇、Tab、結果首尾、F6 三語及 CLI／TUI 往返，程序 exit 0。Legacy 未另做 dashboard Ctrl+C 實跑；本機結果不代表所有硬體矩陣。證據 `obj/v335-output-main-pty.json`、`v335-shipped-main-pty.json`、`v335-shipped-legacy-pty.json`。
+
+上傳第一次因 TLS／連線重設失敗，原紀錄保留。沿用已驗分段，將其餘分為 2 MiB、四路續傳；全部 69 段核對後由 GitHub runner 還原原始 EXE 並驗證 12 件，再由本機核對後公開。中繼分段已清除，公開下載仍是獨立原始產品檔。收據：`obj/v335-local-final-verification.json`、`v335-runner-receipt.json`、`v335-published-receipt.json`、`v335-public-verification.json`、`v335-release-verify.log`。
+
+**Drive 未同步：G: 沒有掛載，鏡像腳本已嘗試並回報失敗，不能宣稱雲端鏡像已更新。** 全面審查的剩餘項目維持文末清單，百科仍為原始中文正文，底層在途 I/O 不保證能取消。不再核對說明書字數。以下各節保留為其當時的歷史階段紀錄，以本節為目前發布狀態。
 
 ## 發布前補正：中文部署器檔名與詳細介紹
 
@@ -141,4 +158,4 @@
 
 其餘報告待逐項核對：DefaultProbe 假 Present、`?? 0` 缺值語意、Bottleneck 從文字反推、SMBIOS cache 單位、GpuDeep 開發機快照、DeepAccess ACL／stderr／StartPending、XTU、IPMI sentinel、CMOS 邊界及 Gauge NaN。FIT 仍須改為由 `0xFFFFFFC0` 指標定位；CSV 背景寫入完成不代表關閉時同步排空已解決。
 
-目前結論為本機整合與上述範圍驗證完成；未提交、推送、上傳或發布 v3.35，全面審查及部署器工作仍待接續。
+本節原記錄停留於本機整合階段；最新 v3.35 公開發布及驗證狀態見本文最上方「發布收口」。全面審查剩餘項目仍待接續。
