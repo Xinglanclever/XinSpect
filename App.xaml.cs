@@ -28,10 +28,19 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        // The elevated broker is not a CLI command. Route it before the generic --*
+        // command-line handler so the explicit runas entry can reach DeepAccessService.
+        AppStartupRoute route = ClassifyStartupArguments(e.Args);
+        if (route == AppStartupRoute.DeepAccessBroker)
+        {
+            RunDeepAccessBroker();
+            return;
+        }
+
         // CLI 模式（V7 WP32）：帶 --json／--help 等引數時不進 WPF——headless 收集事實、JSON 輸出、
         // 行程結束碼表達結果。置於單一實例邏輯之前：CLI 跑不該建具名信號、也不該觸發「已在執行」對話框。
         // 從主控台啟動時 AttachConsole 把 stdout 接回呼叫端；雙擊則沒有主控台可接（用 --out 更實用）。
-        if (e.Args is { Length: > 0 } cliArgs && cliArgs[0].StartsWith("--", StringComparison.Ordinal))
+        if (route == AppStartupRoute.Cli && e.Args is { Length: > 0 } cliArgs)
         {
             // 不建主視窗：App.xaml 的 StartupUri 指向 MainWindow.xaml，WPF 會在 OnStartup 之後
             // 才去建立它——而下方的 Shutdown(code) 會在 Dispatcher 處理到那一步之前就結束應用程式，
@@ -55,30 +64,6 @@ public partial class App : Application
         // 一般權限的主程序以 runas 拉起自己帶 --enable-deep-access，這個提權實例
         // 做完安裝（一次 UAC、服務常駐）即退出；結果寫回固定檔給一般權限實例呈現。
         // 置於單一實例邏輯之前：主程序正在跑也不該觸發「已在執行」對話框。
-        if (e.Args.Any(a => a.Equals("--enable-deep-access", StringComparison.OrdinalIgnoreCase)))
-        {
-            int code = 1;
-            string detail = "";
-            try
-            {
-                var status = new DeepAccessService().Enable();
-                code = status.IsEnabled ? 0 : 1;
-                detail = string.Join(Environment.NewLine, status.Notes);
-            }
-            catch (Exception ex)
-            {
-                detail = ex.GetType().Name + "：" + ex.Message;
-            }
-            try
-            {
-                File.WriteAllText(Path.Combine(Path.GetTempPath(), "XinSpect-deepaccess-result.txt"),
-                                  $"{code}\n{detail}");
-            }
-            catch { }
-            Shutdown(code);
-            return;
-        }
-
         // 多開：1.9.0 起<b>預設允許</b>（設定 › 一般可關回單一實例）。
         //
         // 原本硬性擋掉第二份，理由是實在的：兩份會各自開 Ring0 驅動、競寫同一份設定與歷史、
@@ -116,6 +101,38 @@ public partial class App : Application
         TaskScheduler.UnobservedTaskException += OnTaskException;
 
         base.OnStartup(e);
+    }
+
+    private void RunDeepAccessBroker()
+    {
+        int code = 1;
+        string detail = "";
+        try
+        {
+            var status = new DeepAccessService().Enable();
+            code = status.IsEnabled ? 0 : 1;
+            detail = string.Join(Environment.NewLine, status.Notes);
+        }
+        catch (Exception ex)
+        {
+            detail = ex.GetType().Name + "：" + ex.Message;
+        }
+        try
+        {
+            File.WriteAllText(Path.Combine(Path.GetTempPath(), "XinSpect-deepaccess-result.txt"),
+                              $"{code}\n{detail}");
+        }
+        catch { }
+        Shutdown(code);
+    }
+
+    internal static AppStartupRoute ClassifyStartupArguments(string[]? args)
+    {
+        if (args is null || args.Length == 0) return AppStartupRoute.Interactive;
+        if (args.Any(a => a.Equals("--enable-deep-access", StringComparison.OrdinalIgnoreCase)))
+            return AppStartupRoute.DeepAccessBroker;
+        return args[0].StartsWith("--", StringComparison.Ordinal)
+            ? AppStartupRoute.Cli : AppStartupRoute.Interactive;
     }
 
     [DllImport("user32.dll")]
@@ -279,4 +296,11 @@ public partial class App : Application
         }
         catch { /* 連提示都彈不出來時就只剩紀錄檔了 */ }
     }
+}
+
+internal enum AppStartupRoute
+{
+    Interactive,
+    Cli,
+    DeepAccessBroker,
 }

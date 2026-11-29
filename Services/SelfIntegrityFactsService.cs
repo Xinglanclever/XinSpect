@@ -429,6 +429,8 @@ public static class SelfIntegrityFactsService
 /// </summary>
 public static class TokenPrivilegeReader
 {
+    internal delegate bool TokenInformationQuery(IntPtr token, int infoClass, IntPtr info, uint infoLength, out uint returnLength);
+
     public static TokenPrivilegeSnapshot? Read()
     {
         IntPtr token = IntPtr.Zero;
@@ -455,47 +457,35 @@ public static class TokenPrivilegeReader
 
     private static string ReadIntegrity(IntPtr token)
     {
-        if (GetTokenInformation(token, TokenIntegrityLevel, IntPtr.Zero, 0, out uint needed) && needed > 0)
+        string? integrity = null;
+        if (TryGetVariableTokenInfo(token, TokenIntegrityLevel, (buf, _) =>
         {
-            IntPtr buf = Marshal.AllocHGlobal((int)needed);
-            try
+            IntPtr sid = Marshal.ReadIntPtr(buf);
+            if (sid == IntPtr.Zero) return;
+            byte subAuthorityCount = Marshal.ReadByte(sid, 1);
+            if (subAuthorityCount == 0) return;
+            int last = Marshal.ReadInt32(sid, 8 + (subAuthorityCount - 1) * 4);
+            integrity = (last & 0xF000) switch
             {
-                if (GetTokenInformation(token, TokenIntegrityLevel, buf, needed, out _))
-                {
-                    IntPtr sid = Marshal.ReadIntPtr(buf);
-                    if (sid != IntPtr.Zero)
-                    {
-                        byte subAuthorityCount = Marshal.ReadByte(sid, 1);
-                        if (subAuthorityCount > 0)
-                        {
-                            int last = Marshal.ReadInt32(sid, 8 + (subAuthorityCount - 1) * 4);
-                            // SECURITY_MANDATORY_*_RID：高 4 位決定等級（0x1000 中／0x2000 高／0x3000 系統）
-                            return (last & 0xF000) switch
-                            {
-                                0x0000 => $"低（RID 0x{last:X}）",
-                                0x1000 => "中",
-                                0x2000 => "高",
-                                0x3000 => "系統",
-                                _ => $"未知（RID 0x{last:X}）",
-                            };
-                        }
-                    }
-                }
-            }
-            finally { Marshal.FreeHGlobal(buf); }
-        }
+                0x0000 => $"未信任（RID 0x{last:X}）",
+                0x1000 => "低",
+                0x2000 => "中",
+                0x3000 => "高",
+                0x4000 => "系統",
+                _ => $"未知（RID 0x{last:X}）",
+            };
+        })) return integrity ?? "讀不到";
         return "讀不到";
     }
 
     private static (IReadOnlyList<string> Enabled, int Total) ReadPrivileges(IntPtr token)
     {
-        if (!GetTokenInformation(token, TokenPrivileges, IntPtr.Zero, 0, out uint needed) || needed == 0)
-            return ([], 0);
-        IntPtr buf = Marshal.AllocHGlobal((int)needed);
-        try
+        IReadOnlyList<string> enabledResult = [];
+        int totalResult = 0;
+        if (!TryGetVariableTokenInfo(token, TokenPrivileges, (buf, length) =>
         {
-            if (!GetTokenInformation(token, TokenPrivileges, buf, needed, out _)) return ([], 0);
             int count = Marshal.ReadInt32(buf);
+            if (count < 0 || (long)count * 12 + 4 > length) return;
             var enabled = new List<string>();
             // TOKEN_PRIVILEGES{ DWORD PrivilegeCount; LUID_AND_ATTRIBUTES[] }：每筆 12 位元組（LUID 8＋屬性 4）
             for (int k = 0; k < count; k++)
@@ -505,9 +495,32 @@ public static class TokenPrivilegeReader
                 string name = LookupPrivilege(buf, offset);
                 if (name.Length > 0) enabled.Add(name);
             }
-            return (enabled, count);
+            enabledResult = enabled;
+            totalResult = count;
+        })) return ([], 0);
+        return (enabledResult, totalResult);
+    }
+
+    /// <summary>Variable-size GetTokenInformation query. The sizing probe is expected to fail with ERROR_INSUFFICIENT_BUFFER.</summary>
+    internal static bool TryGetVariableTokenInfo(IntPtr token, int infoClass, Action<IntPtr, uint> consume,
+        TokenInformationQuery? query = null, Func<int>? lastError = null)
+    {
+        ArgumentNullException.ThrowIfNull(consume);
+        query ??= GetTokenInformation;
+        lastError ??= Marshal.GetLastWin32Error;
+        if (query(token, infoClass, IntPtr.Zero, 0, out uint needed)
+            || lastError() != 122 || needed == 0 || needed > 1024 * 1024 || needed > int.MaxValue)
+            return false;
+
+        IntPtr buffer = Marshal.AllocHGlobal((int)needed);
+        try
+        {
+            if (!query(token, infoClass, buffer, needed, out uint returned)
+                || returned > needed) return false;
+            consume(buffer, returned == 0 ? needed : returned);
+            return true;
         }
-        finally { Marshal.FreeHGlobal(buf); }
+        finally { Marshal.FreeHGlobal(buffer); }
     }
 
     private static string LookupPrivilege(IntPtr buf, int offset)

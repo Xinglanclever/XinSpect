@@ -15,6 +15,101 @@ namespace XinSpect.Tests;
 public sealed class LanguageLifecycleTests
 {
     [Fact]
+    public void BoundInlineRunsSurviveLanguageCyclesAndLiveSourceUpdates() => OnSta((settings, windows) =>
+    {
+        var source = new TextBlock { Text = "6 個資料點" };
+        var run = new Run();
+        BindingOperations.SetBinding(run, Run.TextProperty, new Binding(nameof(TextBlock.Text)) { Source = source, Converter = ProductTextConverter.Instance });
+        var text = new TextBlock(); text.Inlines.Add(run); text.Inlines.Add(new Run(" ・ ")); text.Inlines.Add(new Run("記憶體"));
+        var topology = new CpuTopology { PhysicalPackages = 2 };
+        var field = new FieldRow { Label = "實體封裝 (插槽)" };
+        field.SetBinding(FieldRow.ValueProperty, new Binding(nameof(CpuTopology.PackagesText)) { Source = topology, Converter = ProductTextConverter.Instance });
+        var noticeSource = new TextBlock { Text = "其他處理程序的資料" };
+        var notice = new TextBlock();
+        notice.SetBinding(TextBlock.TextProperty, new Binding(nameof(TextBlock.Text)) { Source = noticeSource, Converter = ProductTextConverter.Instance });
+        Host(windows, text, field, notice);
+        var originalBinding = BindingOperations.GetBindingExpressionBase(run, Run.TextProperty);
+        foreach (var language in new[] { AppLanguage.English, AppLanguage.Simplified, AppLanguage.Traditional, AppLanguage.English })
+        {
+            LanguageService.SetLanguage(language, settings); Pump();
+            source.Text = "7 個資料點"; Pump();
+            Assert.Equal(language == AppLanguage.English ? "7 data points" : language == AppLanguage.Simplified ? "7 个数据点" : "7 個資料點", run.Text);
+            Assert.Same(originalBinding, BindingOperations.GetBindingExpressionBase(run, Run.TextProperty));
+            Assert.Equal("7 個資料點", source.Text);
+            Assert.Equal(language == AppLanguage.English ? "2" : language == AppLanguage.Simplified ? "2 个" : "2 個", field.Value);
+            Assert.Equal("2 個", topology.PackagesText);
+            Assert.Equal(LanguageService.ProductText(noticeSource.Text), notice.Text);
+            if (language == AppLanguage.Simplified)
+                Assert.Equal(LanguageService.ToSimplified("其他處理程序的資料"), notice.Text);
+            Assert.Equal("其他處理程序的資料", noticeSource.Text);
+        }
+    });
+    [Fact]
+    public void 紀年選單反覆更新和切換語言不會空白或改寫偏好() => OnSta((settings, windows) =>
+    {
+        // Exercise the production presentation properties without constructing native collectors.
+        var vm = (MainViewModel)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(MainViewModel));
+        typeof(MainViewModel).GetField("<Settings>k__BackingField", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(vm, settings);
+        settings.DefaultEra = (int)EraMode.Gregorian;
+        const string status = "就緒 ・ 每秒更新中 ・ 深度規格已讀取 ・ 啟動耗時 2.1 秒";
+        vm.StatusText = status;
+        var root = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
+        while (root is not null && !System.IO.File.Exists(System.IO.Path.Combine(root.FullName, "MainWindow.xaml"))) root = root.Parent;
+        Assert.NotNull(root);
+        System.Xml.Linq.XNamespace ns = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+        var element = System.Xml.Linq.XDocument.Load(System.IO.Path.Combine(root!.FullName, "MainWindow.xaml")).Descendants(ns + "ComboBox").Single();
+        element.SetAttributeValue(System.Xml.Linq.XNamespace.Xmlns + "local", "clr-namespace:XinSpect;assembly=XinSpect");
+        foreach (var attribute in element.Attributes().Where(a => a.Name.NamespaceName == "clr-namespace:XinSpect").ToArray())
+        {
+            element.SetAttributeValue(System.Xml.Linq.XName.Get(attribute.Name.LocalName, "clr-namespace:XinSpect;assembly=XinSpect"), attribute.Value);
+            attribute.Remove();
+        }
+        var combo = (ComboBox)System.Windows.Markup.XamlReader.Parse(element.ToString());
+        combo.DataContext = vm;
+        var selectionBinding = combo.GetBindingExpression(Selector.SelectedItemProperty);
+        Host(windows, combo);
+        foreach (var language in new[] { AppLanguage.English, AppLanguage.Simplified, AppLanguage.Traditional,
+            AppLanguage.English, AppLanguage.English, AppLanguage.Simplified, AppLanguage.Simplified })
+        {
+            LanguageService.SetLanguage(language, settings);
+            vm.RefreshLanguagePresentation();
+            Pump();
+            Assert.True(combo.SelectedIndex == 0, $"{language}: index={combo.SelectedIndex}; item={combo.SelectedItem}; options={combo.Items.Count}; model={vm.SelectedEraName}; loaded={combo.IsLoaded}; itemsBinding={combo.GetBindingExpression(ItemsControl.ItemsSourceProperty)?.Status}; selectionBinding={combo.GetBindingExpression(Selector.SelectedItemProperty)?.Status}; sourceSame={ReferenceEquals(vm.EraNames, combo.ItemsSource)}");
+            Assert.Equal(vm.EraNames[0], combo.SelectedItem);
+            Assert.Equal((int)EraMode.Gregorian, settings.DefaultEra);
+            if (language == AppLanguage.English)
+            {
+                Assert.DoesNotMatch("[\u3400-\u9fff]", vm.StatusText);
+                Assert.Contains("Startup time 2.1 s", vm.StatusText);
+            }
+            else Assert.Equal(language == AppLanguage.Simplified ? LanguageService.ToSimplified(status) : status, vm.StatusText);
+        }
+        LanguageService.SetLanguage(AppLanguage.English, settings);
+        vm.RefreshLanguagePresentation();
+        Pump();
+        combo.SelectedIndex = 3;
+        Pump();
+        Assert.Equal(EraMode.ByzantineAnnoMundi, vm.Era);
+        Assert.Equal((int)EraMode.ByzantineAnnoMundi, settings.DefaultEra);
+        vm.RefreshLanguagePresentation();
+        Pump();
+        Assert.Equal(3, combo.SelectedIndex);
+        Assert.Equal("Byzantine Anno Mundi", combo.SelectedItem);
+        foreach (var language in new[] { AppLanguage.Simplified, AppLanguage.Traditional, AppLanguage.English })
+        {
+            LanguageService.SetLanguage(language, settings);
+            vm.RefreshLanguagePresentation();
+            Pump();
+            int expected = language == AppLanguage.English ? 3 : 0;
+            Assert.Equal(expected, combo.SelectedIndex);
+            Assert.Equal(vm.EraNames[expected], combo.SelectedItem);
+            Assert.Equal((int)EraMode.ByzantineAnnoMundi, settings.DefaultEra);
+            Assert.Same(selectionBinding, combo.GetBindingExpression(Selector.SelectedItemProperty));
+        }
+    });
+
+    [Fact]
     public void 舊bool入口必須退出英文並同步設定() => OnSta((settings, windows) =>
     {
         LanguageService.SetLanguage(AppLanguage.English, settings);

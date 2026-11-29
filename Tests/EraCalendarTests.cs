@@ -10,8 +10,8 @@ public class EraCalendarTests
     [Fact]
     public void Names_MatchEnumOrder()
     {
-        // 下拉選單索引直接當作 EraMode 使用（MainViewModel.EraIndex），數量與順序必須對齊
-        Assert.Equal(Enum.GetValues<EraMode>().Length, EraCalendar.Names.Length);
+        // Chinese retains its existing five modes; English has a separate list and mapping.
+        Assert.Equal(EraCalendar.GetAvailableModes(false).Length, EraCalendar.Names.Length);
         // 使用者指定的順序：西元第一、民國第二、黃帝第三
         Assert.Equal(0, (int)EraMode.Gregorian);
         Assert.Equal(1, (int)EraMode.Minguo);
@@ -104,11 +104,15 @@ public class EraCalendarTests
     [InlineData(0, EraMode.Gregorian)]
     [InlineData(1, EraMode.Minguo)]
     [InlineData(4, EraMode.Doraemon)]
+    [InlineData(5, EraMode.Julian)]
+    [InlineData(6, EraMode.HebrewAnnoMundi)]
+    [InlineData(7, EraMode.ByzantineAnnoMundi)]
+    [InlineData(8, EraMode.UssherChronology)]
     public void Coerce_PassesValidValuesThrough(int value, EraMode expected)
         => Assert.Equal(expected, EraCalendar.Coerce(value));
 
     [Theory]
-    [InlineData(5)]
+    [InlineData(9)]
     [InlineData(1000)]
     [InlineData(-3)]
     public void Coerce_OutOfRange_ReturnsGregorianInsteadOfThrowing(int value)
@@ -117,10 +121,9 @@ public class EraCalendarTests
     [Fact]
     public void Coerce_AcceptsEverythingNamesCanDisplay()
     {
-        // Coerce 的合法範圍就是 Names 的索引範圍；否則下拉選單會撞到範圍外
-        for (int i = 0; i < EraCalendar.Names.Length; i++)
-            Assert.Equal(i, (int)EraCalendar.Coerce(i));
-        Assert.Equal(EraMode.Gregorian, EraCalendar.Coerce(EraCalendar.Names.Length));
+        foreach (var mode in Enum.GetValues<EraMode>())
+            Assert.Equal(mode, EraCalendar.Coerce((int)mode));
+        Assert.Equal(EraMode.Gregorian, EraCalendar.Coerce(9));
     }
 
     [Fact]

@@ -263,8 +263,13 @@ public static class SmbiosCrossFactsService
 
     private static HardwareFact Summary(DateTimeOffset at, IReadOnlyList<HardwareFact> parts)
     {
-        int comparable = parts.Count(p => p.NumericValue is 1 or 0);
-        int agreed = parts.Count(p => p.NumericValue is 1);
+        // HardwareFact intentionally removes numeric values from Unknown facts.
+        // Count explicit two-sided disagreements from their reason, not from a numeric
+        // sentinel that the six-state model correctly discards.
+        int agreed = parts.Count(p => p.Availability == FactAvailability.Present && p.NumericValue == 1);
+        int disagreed = parts.Count(p => p.Availability == FactAvailability.Unknown
+            && p.UnavailableReason?.StartsWith("兩邊不同", StringComparison.Ordinal) == true);
+        int comparable = agreed + disagreed;
         int noBasis = parts.Count(p => p.UnavailableReason?.Contains("無從對照", StringComparison.Ordinal) == true);
 
         string value = $"可對照 {comparable} 組（一致 {agreed}、不一致 {comparable - agreed}）；"

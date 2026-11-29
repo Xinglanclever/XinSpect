@@ -76,8 +76,11 @@ public class WriteGateTests
         for (int i = 0; i < WriteGate.Cap + 100; i++)
             WriteGate.Record($"MSR 0x{i:X}", "VolumeTest", "x", true);
         Assert.Equal(WriteGate.Cap, WriteGate.Session.Count);
+        Assert.Equal(100, WriteGate.DroppedAfterCap);
         Assert.Contains("已達帳本上限", WriteGate.DescribeSession());
+        Assert.Contains("100 筆未收錄", WriteGate.DescribeSession());
         WriteGate.Reset();
+        Assert.Equal(0, WriteGate.DroppedAfterCap);
     }
 
     /// <summary>UI 投影（v2.55）：帳本逐筆攤在畫面上，成敗符號分明，唯讀時空清單＋如實摘要。</summary>

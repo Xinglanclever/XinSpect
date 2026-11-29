@@ -7,9 +7,13 @@ public sealed record SensorStatistics(long Count, double Minimum, double Maximum
 public sealed class SensorStatisticsService
 {
     private readonly Dictionary<string, SensorStatistics> _values = new(StringComparer.Ordinal);
+    private readonly IReadOnlyDictionary<string, SensorStatistics> _readOnlyValues;
     private long _lastSequence;
     public const int MaxSensors = 16384;
-    public IReadOnlyDictionary<string, SensorStatistics> Values => _values;
+    public IReadOnlyDictionary<string, SensorStatistics> Values => _readOnlyValues;
+
+    public SensorStatisticsService()
+        => _readOnlyValues = new System.Collections.ObjectModel.ReadOnlyDictionary<string, SensorStatistics>(_values);
 
     public bool Add(SensorFrame frame, long nowTimestamp, TimeSpan maxAge)
     {

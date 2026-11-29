@@ -4,6 +4,8 @@ using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Controls.Primitives;
+using System.Windows.Threading;
 using OpenccNetLib;
 
 namespace XinSpect;
@@ -25,6 +27,47 @@ namespace XinSpect;
 /// </remarks>
 public static class LanguageService
 {
+    /// <summary>在語言清單替換並完成繫結後，重新套用既有的選取繫結；不更換繫結或寫回設定。</summary>
+    public static readonly DependencyProperty RefreshSelectionOnItemsChangeProperty = DependencyProperty.RegisterAttached(
+        "RefreshSelectionOnItemsChange", typeof(bool), typeof(LanguageService), new PropertyMetadata(false, RefreshSelectionChanged));
+    public static void SetRefreshSelectionOnItemsChange(DependencyObject target, bool value) => target.SetValue(RefreshSelectionOnItemsChangeProperty, value);
+    public static bool GetRefreshSelectionOnItemsChange(DependencyObject target) => (bool)target.GetValue(RefreshSelectionOnItemsChangeProperty);
+
+    private static void RefreshSelectionChanged(DependencyObject target, DependencyPropertyChangedEventArgs args)
+    {
+        if (target is not ComboBox combo) return;
+        combo.TargetUpdated -= SelectionItemsUpdated;
+        combo.Loaded -= SelectionLoaded;
+        if (args.NewValue is not true) return;
+        combo.TargetUpdated += SelectionItemsUpdated;
+        combo.Loaded += SelectionLoaded;
+    }
+
+    private static void SelectionItemsUpdated(object? sender, DataTransferEventArgs args)
+    {
+        if (sender is ComboBox combo && ReferenceEquals(args.TargetObject, combo) && args.Property == ItemsControl.ItemsSourceProperty)
+            QueueSelectionRefresh(combo);
+    }
+
+    private static void SelectionLoaded(object sender, RoutedEventArgs args)
+    {
+        if (sender is ComboBox combo && ReferenceEquals(args.OriginalSource, combo)) QueueSelectionRefresh(combo);
+    }
+
+    private static void QueueSelectionRefresh(ComboBox combo)
+        => combo.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+        {
+            if (!combo.IsLoaded || !GetRefreshSelectionOnItemsChange(combo)) return;
+            var binding = BindingOperations.GetBindingExpressionBase(combo, Selector.SelectedItemProperty);
+            if (binding is null) return;
+            binding.UpdateTarget();
+            // ItemsSource replacement can leave SelectedItem's bound value intact
+            // while the selector's internal selection/index has been cleared.
+            int index = combo.Items.IndexOf(combo.SelectedItem);
+            if (index >= 0 && combo.SelectedIndex != index)
+                combo.SetCurrentValue(Selector.SelectedIndexProperty, index);
+        }));
+
     /// <summary>明確標記產品顯示文案；唯讀 TextBox 須選用此標記，原始紀錄／使用者內容維持預設停用。</summary>
     public static readonly DependencyProperty IsUiTextProperty = DependencyProperty.RegisterAttached(
         "IsUiText", typeof(bool), typeof(LanguageService), new FrameworkPropertyMetadata(false));
@@ -168,6 +211,16 @@ public static class LanguageService
         return Catify(text, TranslateBase(text));
     }
 
+    /// <summary>Translate an application-owned format before inserting provider values.</summary>
+    public static string Format(string format, params object?[] values)
+        => string.Format(CultureInfo.CurrentCulture, T(format), values);
+
+    // This path is only for application-owned prose, including nested product fragments.
+    // Provider values and user content use Format or ProductTextProjection instead.
+    internal static string ProductText(string text) => IsEnglish
+        ? UiTextTranslation.ToEnglishProductText(text)
+        : IsSimplified ? Catify(text, ToSimplified(text)) : T(text);
+
     /// <summary>翻譯短標籤但不加貓貓語句尾，供主題名稱等產品識別文字使用。</summary>
     internal static string TLabel(string? text) => TranslateBase(text);
 
@@ -230,13 +283,16 @@ public static class LanguageService
     public static string TComposite(string? text)
     {
         if (string.IsNullOrEmpty(text)) return text ?? "";
-        if (!_isEnglish) return Catify(text, TranslateBase(text));
-        if (UiTextTranslation.ToEnglish(text) is { } translated && translated != text) return Catify(text, translated);
-        if (EnglishStrings.Lookup(text) is { } whole) return Catify(text, whole);
+        if (_isEnglish && EnglishStrings.Lookup(text) is { } whole) return Catify(text, whole);
 
         var parts = text.Split(" ・ ");
         for (int i = 0; i < parts.Length; i++)
         {
+            // A generic trailing-unit template must not consume earlier status segments
+            // as an opaque placeholder and leave their product labels untranslated.
+            if (!_isEnglish) { parts[i] = TranslateBase(parts[i]); continue; }
+            string translated = UiTextTranslation.ToEnglish(parts[i]);
+            if (translated != parts[i]) { parts[i] = translated; continue; }
             if (EnglishStrings.Lookup(parts[i]) is { } exact) { parts[i] = exact; continue; }
             // 「啟動耗時 2.6 秒」→ 前綴「啟動耗時」＋尾碼「2.6 秒」；尾碼逐詞查（「秒」→「s」）
             int cut = parts[i].IndexOf(' ');

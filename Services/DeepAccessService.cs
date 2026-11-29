@@ -108,7 +108,15 @@ public sealed class DeepAccessService : ObservableObject
     /// <summary>驅動裝置握手是否實際通過（QUERY_INFO 對帳成功）——與「服務執行中」是兩件事，如實分開回報。</summary>
     public bool IsDriverConnected { get => _driverConnected; private set => SetProperty(ref _driverConnected, value); }
 
-    public string StatusText { get => _statusText; private set => SetProperty(ref _statusText, value); }
+    public string StatusText
+    {
+        get => _statusText;
+        private set { if (SetProperty(ref _statusText, value)) OnPropertyChanged(nameof(DisplayStatusText)); }
+    }
+    public string DisplayStatusText => LanguageService.IsEnglish
+        ? string.Join(" ", StatusText.Split(['\n', '　', '；'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(LanguageService.ProductText))
+        : LanguageService.ProductText(StatusText);
 
     /// <summary>把動作結果的逐條說明附加在狀態文字後（給頁面顯示完整脈絡，不省略任何一步）。</summary>
     public void AppendStatusNotes(IReadOnlyList<string> notes)

@@ -19,16 +19,16 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="{Binding Name}" FontSize="14.5" FontWeight="SemiBold" TextWrapping="Wrap"
+                            <TextBlock Text="{Binding DisplayName}" local:LanguageService.IsUiText="True" FontSize="14.5" FontWeight="SemiBold" TextWrapping="Wrap"
                                        Foreground="{DynamicResource PrimaryInkBrush}"/>
-                            <TextBlock Grid.Column="1" Text="{Binding Value}" Margin="12,0,0,0" FontSize="14.5"
+                            <TextBlock Grid.Column="1" Text="{Binding DisplayValue}" local:LanguageService.IsUiText="True" Margin="12,0,0,0" FontSize="14.5"
                                        FontWeight="SemiBold" TextAlignment="Right" TextWrapping="Wrap"
                                        Foreground="{Binding Severity, Converter={StaticResource SeverityToBrush}}"/>
                         </Grid>
-                        <TextBlock Text="{Binding Note}" TextWrapping="Wrap" Margin="0,5,0,0" FontSize="13"
+                        <TextBlock Text="{Binding DisplayNote}" local:LanguageService.IsUiText="True" TextWrapping="Wrap" Margin="0,5,0,0" FontSize="13"
                                    Foreground="{DynamicResource SecondaryInkBrush}"
                                    Visibility="{Binding HasNote, Converter={StaticResource BoolToVis}}"/>
-                        <TextBlock Text="{Binding Evidence, Converter={x:Static local:LangFormatConverter.Instance}, ConverterParameter='出處：{0}'}" TextWrapping="Wrap"
+                        <TextBlock Text="{Binding DisplayEvidence, Converter={x:Static local:LangFormatConverter.Instance}, ConverterParameter='出處：{0}'}" TextWrapping="Wrap"
                                    Margin="0,4,0,0" FontSize="11.5" FontFamily="Consolas"
                                    Foreground="{DynamicResource MutedInkBrush}"
                                    Visibility="{Binding HasEvidence, Converter={StaticResource BoolToVis}}"/>
@@ -44,7 +44,7 @@
                 <TextBlock Style="{StaticResource Subtitle}" Margin="0,2,0,0" TextWrapping="Wrap"
                            Text="回答一個問題：這顆 CPU 為什麼跑不到它該有的頻率。先把所有硬性上限直接從 MSR 讀出來（節流溫度、PL1／PL2、倍頻表、電流與供電警報），再自己製造負載去撞，最後用限制原因暫存器指出撞到的是哪一面牆。溫度牆、功耗牆、電流牆、向量降頻——它們在閒置時完全看不見，只有壓上去才會現形。"/>
                 <TextBlock Style="{StaticResource FieldLabel}" Margin="0,8,0,0" TextWrapping="Wrap"
-                           Text="{Binding Ceiling.ScopeNotice}"/>
+                           local:LanguageService.IsUiText="True" Text="{Binding Ceiling.ScopeNotice}"/>
             </StackPanel>
 
             <!-- ===== 量測控制 ===== -->
@@ -73,7 +73,7 @@
                     <TextBlock Style="{StaticResource Subtitle}" Margin="0,8,0,0" TextWrapping="Wrap"
                                Text="{Binding Ceiling.Status}"/>
                     <TextBlock Style="{StaticResource FieldLabel}" Margin="0,6,0,0" TextWrapping="Wrap"
-                               Text="{Binding Ceiling.VectorSupportText}"/>
+                               local:LanguageService.IsUiText="True" Text="{Binding Ceiling.VectorSupportText}"/>
                     <TextBlock Style="{StaticResource FieldLabel}" Margin="0,4,0,0" TextWrapping="Wrap"
                                Text="「開始撞牆量測」會把全部核心壓滿數十秒（依窗數與秒數而定）：機器會變燙、風扇會轉起來，這正是量測的一部分。要中止隨時按停止，負載執行緒會立刻結束。"/>
                 </StackPanel>
@@ -90,10 +90,10 @@
                             Background="{Binding Ceiling.VerdictSeverity, Converter={StaticResource SeverityToBrush}}"/>
                     <StackPanel Grid.Column="1" Margin="16,0,0,0">
                         <TextBlock Style="{StaticResource FieldLabel}" Text="判決"/>
-                        <TextBlock Text="{Binding Ceiling.VerdictHeadline}" FontSize="18" FontWeight="SemiBold"
+                        <TextBlock Text="{Binding Ceiling.VerdictHeadline}" local:LanguageService.IsUiText="True" FontSize="18" FontWeight="SemiBold"
                                    TextWrapping="Wrap" Margin="0,3,0,0"
                                    Foreground="{Binding Ceiling.VerdictSeverity, Converter={StaticResource SeverityToBrush}}"/>
-                        <TextBlock Text="{Binding Ceiling.VerdictDetail}" TextWrapping="Wrap" Margin="0,7,0,0"
+                        <TextBlock Text="{Binding Ceiling.VerdictDetail}" local:LanguageService.IsUiText="True" TextWrapping="Wrap" Margin="0,7,0,0"
                                    FontSize="13.5" Foreground="{DynamicResource SecondaryInkBrush}"/>
                     </StackPanel>
                 </Grid>
@@ -112,12 +112,12 @@
                             <ColumnDefinition Width="90"/><ColumnDefinition Width="80"/>
                             <ColumnDefinition Width="130"/><ColumnDefinition Width="110"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Style="{StaticResource ColHead}" Text="負載型態"/>
-                        <TextBlock Grid.Column="1" Style="{StaticResource ColHead}" Text="有效倍頻"/>
-                        <TextBlock Grid.Column="2" Style="{StaticResource ColHead}" Text="有效時脈"/>
-                        <TextBlock Grid.Column="3" Style="{StaticResource ColHead}" Text="作用核心"/>
-                        <TextBlock Grid.Column="4" Style="{StaticResource ColHead}" Text="最高溫"/>
-                        <TextBlock Grid.Column="5" Style="{StaticResource ColHead}" Text="能量計數"/>
+                        <TextBlock Style="{StaticResource ColHead}" Text="負載型態" TextWrapping="Wrap" Margin="0,0,8,0" VerticalAlignment="Bottom"/>
+                        <TextBlock Grid.Column="1" Style="{StaticResource ColHead}" Text="有效倍頻" TextWrapping="Wrap" Margin="0,0,8,0" VerticalAlignment="Bottom"/>
+                        <TextBlock Grid.Column="2" Style="{StaticResource ColHead}" Text="有效時脈" TextWrapping="Wrap" Margin="0,0,8,0" VerticalAlignment="Bottom"/>
+                        <TextBlock Grid.Column="3" Style="{StaticResource ColHead}" Text="作用核心" TextWrapping="Wrap" Margin="0,0,8,0" VerticalAlignment="Bottom"/>
+                        <TextBlock Grid.Column="4" Style="{StaticResource ColHead}" Text="最高溫" TextWrapping="Wrap" Margin="0,0,8,0" VerticalAlignment="Bottom"/>
+                        <TextBlock Grid.Column="5" Style="{StaticResource ColHead}" Text="能量計數" TextWrapping="Wrap" Margin="0,0,8,0" VerticalAlignment="Bottom"/>
                     </Grid>
                     <ItemsControl ItemsSource="{Binding Ceiling.Windows}">
                         <ItemsControl.ItemTemplate>
@@ -129,13 +129,13 @@
                                         <ColumnDefinition Width="130"/><ColumnDefinition Width="110"/>
                                     </Grid.ColumnDefinitions>
                                     <StackPanel VerticalAlignment="Center">
-                                        <TextBlock Style="{StaticResource FieldValue}" Text="{Binding Label}"/>
-                                        <TextBlock Style="{StaticResource FieldLabel}" Text="{Binding LoadNote}" TextWrapping="Wrap"/>
+                                        <TextBlock Style="{StaticResource FieldValue}" Text="{Binding DisplayLabel}" local:LanguageService.IsUiText="True" TextWrapping="Wrap"/>
+                                        <TextBlock Style="{StaticResource FieldLabel}" Text="{Binding DisplayLoadNote}" local:LanguageService.IsUiText="True" TextWrapping="Wrap"/>
                                     </StackPanel>
                                     <TextBlock Grid.Column="1" Style="{StaticResource FieldValue}" Text="{Binding RatioText}"/>
                                     <TextBlock Grid.Column="2" Style="{StaticResource FieldValue}" Text="{Binding MhzText}"/>
                                     <TextBlock Grid.Column="3" Style="{StaticResource FieldValue}" Text="{Binding CoresText}"/>
-                                    <TextBlock Grid.Column="4" Style="{StaticResource FieldValue}" Text="{Binding TempText}"/>
+                                    <TextBlock Grid.Column="4" Style="{StaticResource FieldValue}" Text="{Binding TempText}" local:LanguageService.IsUiText="True" TextWrapping="Wrap"/>
                                     <TextBlock Grid.Column="5" Style="{StaticResource FieldValue}" Text="{Binding EnergyCounts}"/>
                                 </Grid>
                                 <DataTemplate.Triggers>
@@ -147,7 +147,7 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                     <TextBlock Style="{StaticResource FieldLabel}" Margin="0,8,0,0" TextWrapping="Wrap"
-                               Text="{Binding Ceiling.EnergyText}"/>
+                               Text="{Binding Ceiling.EnergyText}" local:LanguageService.IsUiText="True"/>
                 </StackPanel>
             </Border>
             <!-- ===== 硬性上限 ===== -->
@@ -172,7 +172,7 @@
                     <ItemsControl ItemsSource="{Binding Ceiling.HistoryRows}"
                                   ItemTemplate="{StaticResource CeilingRowTemplate}"/>
                     <TextBlock Style="{StaticResource FieldLabel}" Margin="0,8,0,0" TextWrapping="Wrap"
-                               Text="{Binding Ceiling.ReasonRegText}"/>
+                               Text="{Binding Ceiling.ReasonRegText}" local:LanguageService.IsUiText="True"/>
                 </StackPanel>
             </Border>
         </StackPanel>

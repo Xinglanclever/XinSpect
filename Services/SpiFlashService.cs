@@ -77,6 +77,7 @@ public static class SpiFlashService
             return null;
         }
 
+        mmio = MmioRegionAccess.Bind(mmio, spiBar, 4096, "PCI 00:1f.5 SPIBAR");
         var block = mmio.ReadBlock(spiBar, BlockLength);
         if (block is null || block.Length < BlockLength)
         {

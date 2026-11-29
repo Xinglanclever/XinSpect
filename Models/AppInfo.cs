@@ -21,7 +21,8 @@ public static class AppInfo
         }
     }
 
-    public static string Name => "曦覽 XinSpect";
+    public static string Name => LanguageService.IsEnglish ? "XinSpect" : LanguageService.T("曦覽 XinSpect");
+    public const string Motto = "我們必須更深入一點";
     public static string VersionText => $"版本 {ShortVersion}";
 
     /// <summary>
@@ -48,7 +49,7 @@ public static class AppInfo
     /// <c>Tools/bump-version.py</c> 升版時會與 AboutView 一起改，避免
     /// 「標題寫 Swiss、關於頁寫 Ultima XIII」這種一頁兩答。
     /// </summary>
-    public const string Codename = "ULTIMA XXXIV";
+    public const string Codename = "ULTIMA XXXV";
 
     public static string VersionCodename(bool simplified)
         => Codename;

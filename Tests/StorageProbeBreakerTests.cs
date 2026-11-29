@@ -87,20 +87,20 @@ public class StorageProbeBreakerTests
     }
 
     [Fact]
-    public void 診斷閘關閉時_不記也不跳()
+    public void 環境變數不能關閉正式斷路器()
     {
         StorageProbeBreaker.Reset();
+        string? prior = Environment.GetEnvironmentVariable("XINSPECT_DISK_BREAKER");
         try
         {
-            Environment.SetEnvironmentVariable(StorageProbeBreaker.OffSwitch, "off");
+            Environment.SetEnvironmentVariable("XINSPECT_DISK_BREAKER", "off");
             StorageProbeBreaker.Trip(FakeDrive, "TryReadNvmeIdentify");
-            Assert.False(StorageProbeBreaker.ShouldSkip(FakeDrive, "TryReadNvmeIdentify"),
-                "閘門關閉時必須完全不經斷路器，否則 A/B 對照量不出斷路器自己的貢獻");
-            Assert.Equal(0, StorageProbeBreaker.TrippedCount);
+            Assert.True(StorageProbeBreaker.ShouldSkip(FakeDrive, "TryReadNvmeIdentify"));
+            Assert.Equal(1, StorageProbeBreaker.TrippedCount);
         }
         finally
         {
-            Environment.SetEnvironmentVariable(StorageProbeBreaker.OffSwitch, null);
+            Environment.SetEnvironmentVariable("XINSPECT_DISK_BREAKER", prior);
             StorageProbeBreaker.Reset();
         }
     }

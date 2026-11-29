@@ -104,7 +104,7 @@ public sealed class CeilingService : ObservableObject
     public bool CanStart => !_running;
 
     private string _status = "尚未量測。按「讀取硬性上限」只做靜態讀取；按「開始撞牆量測」會自己製造負載。";
-    public string Status { get => _status; private set => SetProperty(ref _status, value); }
+    public string Status { get => LanguageService.ProductText(_status); private set => SetProperty(ref _status, value); }
 
     private double _progress;
     /// <summary>0～1 的進度，供進度條使用。</summary>
@@ -128,17 +128,17 @@ public sealed class CeilingService : ObservableObject
 
     private string _energyText = "";
     /// <summary>能量計自我驗證的結論——決定本頁敢不敢顯示瓦數。</summary>
-    public string EnergyText { get => _energyText; private set => SetProperty(ref _energyText, value); }
+    public string EnergyText { get => LanguageService.ProductText(_energyText); private set => SetProperty(ref _energyText, value); }
 
     private string _reasonRegText = "";
     /// <summary>哪一顆限制原因暫存器在本機真的有回應（0x64F 或 0x690），以及另一顆的情況。</summary>
-    public string ReasonRegText { get => _reasonRegText; private set => SetProperty(ref _reasonRegText, value); }
+    public string ReasonRegText { get => LanguageService.ProductText(_reasonRegText); private set => SetProperty(ref _reasonRegText, value); }
 
     private string _verdictHeadline = "";
-    public string VerdictHeadline { get => _verdictHeadline; private set => SetProperty(ref _verdictHeadline, value); }
+    public string VerdictHeadline { get => LanguageService.ProductText(_verdictHeadline); private set => SetProperty(ref _verdictHeadline, value); }
 
     private string _verdictDetail = "";
-    public string VerdictDetail { get => _verdictDetail; private set => SetProperty(ref _verdictDetail, value); }
+    public string VerdictDetail { get => LanguageService.ProductText(_verdictDetail); private set => SetProperty(ref _verdictDetail, value); }
 
     private Severity _verdictSeverity = Severity.Neutral;
     public Severity VerdictSeverity { get => _verdictSeverity; private set => SetProperty(ref _verdictSeverity, value); }
@@ -371,7 +371,7 @@ public sealed class CeilingService : ObservableObject
     // ── 靜態讀取 ────────────────────────────────────────────────────────────
 
     /// <summary>一次靜態讀取的全部原始素材。原始值一律留著，畫面上每一列都要附出處。</summary>
-    private sealed record Statics
+    internal sealed record Statics
     {
         public RaplUnits Units { get; init; }
         public ulong UnitsRaw { get; init; }
@@ -507,7 +507,7 @@ public sealed class CeilingService : ObservableObject
 
     // ── 卡片一：硬性上限 ────────────────────────────────────────────────────
 
-    private static List<CeilingRow> BuildLimitRows(Statics s)
+    internal static List<CeilingRow> BuildLimitRows(Statics s)
     {
         var rows = new List<CeilingRow>(20);
 
@@ -778,7 +778,7 @@ public sealed class CeilingService : ObservableObject
     /// 黏滯紀錄位的總表。這些位元設起後<b>不會自己歸零</b>，所以涵蓋的是整個開機期間；
     /// 要清掉必須寫入，而寫入會毀掉別的工具的證據，所以本頁不清。
     /// </summary>
-    private static List<CeilingRow> BuildHistoryRows(Statics s)
+    internal static List<CeilingRow> BuildHistoryRows(Statics s)
     {
         var rows = new List<CeilingRow>(24);
 

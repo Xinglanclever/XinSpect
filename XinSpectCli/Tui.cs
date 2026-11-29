@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using LibreHardwareMonitor.Hardware;
 using XinSpect;
 
@@ -20,6 +20,9 @@ namespace XinSpectCli;
 /// </remarks>
 internal static class Tui
 {
+    // Captured result pages render text themselves; cursor-positioned frames cannot
+    // be replayed as plain text without corrupting borders and overwriting titles.
+    internal static bool IsOutputCaptured { get; set; }
     internal readonly record struct LiveCpuPower(double? VerifiedWatts, double? ReportedWatts)
     {
         internal double? Watts => VerifiedWatts ?? ReportedWatts;
@@ -100,6 +103,8 @@ internal static class Tui
     private static extern bool SetConsoleMode(System.IntPtr hConsoleHandle, uint dwMode);
 
     /// <summary>在輸出任何帶色字串之前呼叫；必須在設定 OutputEncoding 之後——改編碼會重造螢幕緩衝，把 VT 旗標洗掉。</summary>
+    internal static bool AnsiEnabled { get; private set; }
+
     public static void EnableAnsi()
     {
         try
@@ -108,7 +113,7 @@ internal static class Tui
             System.IntPtr h = GetStdHandle(StdOutputHandle);
             if (h == System.IntPtr.Zero || h == (System.IntPtr)(-1)) return;
             if (!GetConsoleMode(h, out uint mode)) return;
-            SetConsoleMode(h, mode | EnableVirtualTerminalProcessing);
+            AnsiEnabled = SetConsoleMode(h, mode | EnableVirtualTerminalProcessing);
         }
         catch { /* 非 Windows 或無主控台：序列會印出來，但程式不該因此死 */ }
     }
@@ -149,7 +154,7 @@ internal static class Tui
                 {
                     i++;
                     while (i < s.Length && s[i] >= '\u0020' && s[i] <= '\u003f') i++;
-                    if (i < s.Length && s[i] >= '\u0040' && s[i] <= '\u007e') i++;
+                    // Leave i on the terminator; the for-loop advances past it once.
                 }
                 else
                 {
@@ -340,16 +345,6 @@ internal static class Tui
     private static readonly string[] SparkFrames = Legacy
         ? ["*", "o", ".", "o"]
         : ["∙", "∘", "○", "◎", "☼", "◎", "○", "∘"];
-
-    /// <summary>採集用俏皮動詞（繁中・硬體語境・每次隨機抽一個）。</summary>
-    private static readonly string[] Verbs =
-    [
-        $"走訪 {FactKeyCatalog.Count:N0} 把靜態事實鍵中", $"展開 {FactKeyDynamicCatalog.Families.Count} 個動態硬體家族中", "隔窗端詳 Ring0 暫存器中",
-        "沿著 PCI 組態空間巡邏中", "旁聽 WMI 與 SMBIOS 事實中", "屏息讀取 LHM 感測器事實中",
-        "敲門詢問 Bridge IPC 管道中", "探詢 Redfish 帶外管理介面中", "逐項核對安全性合規基準中",
-        "計算 Merkle 事實證據樹雜湊中", "對齊 GUI 65 頁結構索引中", "檢索單一硬體事實路徑中",
-        "清點匯流排拓撲與裝置樹中", "確認零寫入唯讀封條狀態中",
-    ];
 
     /// <summary>吉祥物候選。A＝我的設計（原版 9×5 破曉日輪的精修）；B＝Gemini 設計；
     /// C＝旋轉地球完整一圈＋Global Village 打字機（Usenet 1997 取樣＋本專案疊加 27 幀）。
@@ -1158,6 +1153,15 @@ internal static class Tui
     /// 中欄分隔線與右框線都用 CHA 絕對定位——CJK 寬度計算在框線上不可信。</summary>
     public static void Welcome(string version, int staticKeys, int dynamicFamilies)
     {
+        string title = CliLocalization.Translate("曦覽終端機");
+        string brand = CliLocalization.Translate("曦覽 XinSpect Console");
+        string collection = string.Format(CliLocalization.Translate("採集 {0:N0} 靜態鍵＋{1} 動態家族"), staticKeys, dynamicFamilies);
+        string dashboard = CliLocalization.Translate("全螢幕即時儀表板 (q 離開 · sys 與 top [秒])");
+        string pages = CliLocalization.Translate("GUI 全頁對照 (page · domain · keys)");
+        string help = CliLocalization.Translate("指令書：分類功能表＋help <指令> 詳解");
+        string book = CliLocalization.Translate("曦覽百科全書：離線嵌入，部節實數 book 目錄自報");
+        string prompt = CliLocalization.Translate("輸入 facts 採集全機事實，或輸入 sys、dash、pages、msr <索引>…");
+        string shortcuts = CliLocalization.Translate("唯讀 · 不寫硬體 · 不連網  │  ↑↓ 歷史 · Tab 補全 · F2 選單 · help 指令書 · exit 離開");
         if (Legacy)
         {
             // 純文字開場：零色彩、零框線、零定位——右對齊用空格補，不用 CHA。
@@ -1174,19 +1178,19 @@ internal static class Tui
                 Console.WriteLine(new string(' ', Math.Max(1, w - by.Length)) + by);
             }
             Console.WriteLine();
-            Console.WriteLine($"  曦覽終端機 v{version}（純文字相容版：Windows 10／Server 2016、2019、2022）");
+            Console.WriteLine($"  {title} v{version} ({CliLocalization.Translate("純文字相容版：Windows 10／Server 2016、2019、2022")})");
             Console.WriteLine();
-            Console.WriteLine($"  facts    採集 {staticKeys.ToString("N0")} 靜態鍵＋{dynamicFamilies} 動態家族");
-            Console.WriteLine("  dash     全螢幕即時儀表板 (q 離開 · sys 與 top [秒])");
-            Console.WriteLine("  pages    GUI 全頁對照 (page · domain · keys)");
-            Console.WriteLine("  help     指令書：分類功能表＋help <指令> 詳解");
-            Console.WriteLine("  book     曦覽百科全書：離線嵌入，部節實數 book 目錄自報");
+            Console.WriteLine("  facts    " + collection);
+            Console.WriteLine("  dash     " + dashboard);
+            Console.WriteLine("  pages    " + pages);
+            Console.WriteLine("  help     " + help);
+            Console.WriteLine("  book     " + book);
             Console.WriteLine();
             Console.WriteLine("  cwd: " + ShortCwd());
-            Console.WriteLine("  硬體的事實，不編故事。");
+            Console.WriteLine("  Advancements — " + CliLocalization.Translate(AppInfo.Motto));
             Console.WriteLine();
-            Console.WriteLine("  輸入 facts 採集全機事實，或輸入 sys、dash、pages、msr <索引>…");
-            Console.WriteLine("  唯讀 · 不寫硬體 · 不連網  │  ↑↓ 歷史 · Tab 補全 · help 指令書 · exit 離開");
+            Console.WriteLine("  " + prompt);
+            Console.WriteLine("  " + shortcuts);
             Console.WriteLine();
             return;
         }
@@ -1214,9 +1218,9 @@ internal static class Tui
             }
         }
 
-        Console.WriteLine(BoxTop(width, $"{BrandRed}{Bold}☼{Reset} {Bold}曦覽終端機{Reset} {Dim}v{version}{Reset}"));
+        Console.WriteLine(BoxTop(width, $"{BrandRed}{Bold}☼{Reset} {Bold}{title}{Reset} {Dim}v{version}{Reset}"));
 
-        var tip = Tips[Random.Shared.Next(Tips.Length)];
+        var tip = CliLocalization.Translate(Tips[Random.Shared.Next(Tips.Length)]);
         if (wide)
         {
             var left = new List<string>
@@ -1225,25 +1229,25 @@ internal static class Tui
                 Bold + "Welcome back!" + Reset,
                 Dim + "Type facts to scan · help for the book." + Reset,
                 "",
-                Bold + "曦覽終端機" + Reset,
-                Dim + "曦覽 XinSpect Console" + Reset,
+                Bold + title + Reset,
+                Dim + brand + Reset,
                 "",
                 Dim + "cwd: " + ShortCwd() + Reset,
-                Dim + "硬體的事實，不編故事。" + Reset,
+                Dim + "Advancements — " + CliLocalization.Translate(AppInfo.Motto) + Reset,
                 "",
                 Dim + "Ready when you are." + Reset,
             };
             var right = new List<string>
             {
-                SwissRed + Bold + "快速開始" + Reset + Dim + " ・ 全部指令見 help 指令書",
-                Bold + "facts" + Reset + Dim + "    採集 " + staticKeys.ToString("N0") + " 靜態鍵＋" + dynamicFamilies + " 動態家族",
-                Bold + "dash" + Reset + Dim + "     全螢幕即時儀表板 (q 離開 · sys 與 top [秒])",
-                Bold + "pages" + Reset + Dim + "    GUI 全頁對照 (page · domain · keys)",
-                Bold + "help" + Reset + Dim + "     指令書：分類功能表＋help <指令> 詳解",
-                Bold + "book" + Reset + Dim + "     曦覽百科全書：離線嵌入，部節實數 book 目錄自報",
+                SwissRed + Bold + CliLocalization.Translate("快速開始") + Reset + Dim + " ・ " + CliLocalization.Translate("全部指令見 help 指令書"),
+                Bold + "facts" + Reset + Dim + "    " + collection,
+                Bold + "dash" + Reset + Dim + "     " + dashboard,
+                Bold + "pages" + Reset + Dim + "    " + pages,
+                Bold + "help" + Reset + Dim + "     " + help,
+                Bold + "book" + Reset + Dim + "     " + book,
                 "",
                 Dim + new string('─', Math.Max(8, mid - 8)) + Reset,
-                SwissRed + Bold + "小知識" + Reset,
+                SwissRed + Bold + CliLocalization.Translate("小知識") + Reset,
                 Dim + TruncateTip(tip, mid - 4) + Reset,
             };
             int rows = Math.Max(left.Count, right.Count);
@@ -1257,19 +1261,19 @@ internal static class Tui
         else
         {
             Console.WriteLine(BoxRow(width, ""));
-            Console.WriteLine(BoxRow(width, Bold + "曦覽終端機" + Reset + Dim + " v" + version + Reset));
+            Console.WriteLine(BoxRow(width, Bold + title + Reset + Dim + " v" + version + Reset));
             Console.WriteLine(BoxRow(width, ""));
-            Console.WriteLine(BoxRow(width, Bold + "facts" + Reset + Dim + "  採集 " + staticKeys.ToString("N0") + " 靜態鍵＋" + dynamicFamilies + " 家族"));
-            Console.WriteLine(BoxRow(width, Bold + "book" + Reset + Dim + "   曦覽百科全書 ・ help 指令書"));
+            Console.WriteLine(BoxRow(width, Bold + "facts" + Reset + Dim + "  " + collection));
+            Console.WriteLine(BoxRow(width, Bold + "book" + Reset + Dim + "   " + CliLocalization.Translate("曦覽百科全書 ・ help 指令書")));
             Console.WriteLine(BoxRow(width, ""));
             Console.WriteLine(BoxRow(width, Dim + "cwd: " + ShortCwd() + Reset));
-            Console.WriteLine(BoxRow(width, Dim + "硬體的事實，不編故事。" + Reset));
+            Console.WriteLine(BoxRow(width, Dim + "Advancements — " + CliLocalization.Translate(AppInfo.Motto) + Reset));
         }
 
         Console.WriteLine(BoxBot(width));
         Console.WriteLine();
-        Console.WriteLine($"  {Dim}輸入 facts 採集全機事實，或輸入 sys、dash、pages、msr <索引>…{Reset}");
-        Console.WriteLine($"  {Dim}唯讀 · 不寫硬體 · 不連網  │  ↑↓ 歷史 · Tab 補全 · help 指令書 · exit 離開{Reset}");
+        Console.WriteLine($"  {Dim}{prompt}{Reset}");
+        Console.WriteLine($"  {Dim}{shortcuts}{Reset}");
         Console.WriteLine();
     }
 
@@ -1323,7 +1327,7 @@ internal static class Tui
     /// <summary>框頂：╭ + 破折號 + 標題（CHA 覆寫）+ ╮（CHA 釘在 width 列）。</summary>
     public static string BoxTop(int width, string title = "")
     {
-        if (Legacy) return title;   // 純文字版：沒有框，標題一行
+        if (Legacy || IsOutputCaptured) return title;   // 純文字版：沒有框，標題一行
         var sb = new System.Text.StringBuilder();
         sb.Append(BrandRed).Append('╭').Append(new string('─', Math.Max(1, width - 3)));
         sb.Append(Esc).Append('[').Append(width).Append('G').Append('╮').Append(Reset);
@@ -1335,7 +1339,7 @@ internal static class Tui
     /// <summary>框底：╰ + 破折號 + 附註（CHA 覆寫）+ ╯（CHA 釘在 width 列）。</summary>
     public static string BoxBot(int width, string note = "")
     {
-        if (Legacy) return note;   // 純文字版：只留附註
+        if (Legacy || IsOutputCaptured) return note;   // 純文字版：只留附註
         var sb = new System.Text.StringBuilder();
         sb.Append(BrandRed).Append('╰').Append(new string('─', Math.Max(1, width - 3)));
         sb.Append(Esc).Append('[').Append(width).Append('G').Append('╯').Append(Reset);
@@ -1347,11 +1351,11 @@ internal static class Tui
 
     /// <summary>框行：│ + 內文 + │（右框線 CHA 釘在 width 列；內文超寬被框線壓住）。</summary>
     public static string BoxRow(int width, string body)
-        => Legacy ? body : $"{BrandRed}│{Reset} {body}{Esc}[{width}G{BrandRed}│{Reset}";
+        => Legacy || IsOutputCaptured ? body : $"{BrandRed}│{Reset} {body}{Esc}[{width}G{BrandRed}│{Reset}";
 
     /// <summary>雙欄框行：│ 左欄 │ 右欄 │（中欄與右框線都 CHA 釘死）。</summary>
     public static string BoxTwoCol(int width, int mid, string left, string right)
-        => Legacy ? (left.Length == 0 ? right : right.Length == 0 ? left : left + "　" + right)
+        => Legacy || IsOutputCaptured ? (left.Length == 0 ? right : right.Length == 0 ? left : left + "　" + right)
                   : $"{BrandRed}│{Reset} {left}{Esc}[{mid}G{BrandRed}│{Reset} {right}{Esc}[{width}G{BrandRed}│{Reset}";
 
     // ── 2) 帶標題的方框面板 ───────────────────────────────────────────────
@@ -1383,7 +1387,7 @@ internal static class Tui
         // 窄終端防折行：整行超出可用寬時把最後一欄裁短（說明欄被裁好過整表錯位折行）。
         // CHA 釘的是框線不是表格——表格靠等寬字元的 Padding 對齊，折行就是全表錯位。
         int avail;
-        try { avail = Math.Max(40, Console.WindowWidth - 3); }
+        try { avail = IsOutputCaptured ? Math.Max(12, Console.WindowWidth - 7) : Math.Max(40, Console.WindowWidth - 3); }
         catch { avail = 117; }
         int overhead = 3 * (cols - 1) + 2;   // 欄間 " ┆ " 與行首縮排
         int sum = widths.Sum() + overhead;
@@ -1484,162 +1488,174 @@ internal static class Tui
 
     // ── 6) Spinner（Claude Code 式：星芒往返＋俏皮動詞＋計時） ────────────
 
-    private static CancellationTokenSource? _cts;
-    private static Task? _spinnerTask;
-    private static int _spinPad;   // legacy 擦行用：上一拍的可見寬度
+    private static SpinnerAnimation? _spinner;
     private static readonly object Sync = new();
-    private static readonly System.Diagnostics.Stopwatch SpinnerClock = new();
-    private const int ScopeWidth = 24;
-    private static readonly List<double> ScopeSamples = [];
     private static System.Diagnostics.PerformanceCounter? _cpuCounter;
     private static bool _cpuCounterBroken;
+    private static readonly object CpuSampleSync = new();
 
-    /// <summary>取樣 CPU 總負載（0–100）；PerformanceCounter 不可用時回 null，不造假波形。</summary>
+    /// <summary>Real CPU load only; unavailable counters do not produce a trace.</summary>
     private static double? SampleCpuLoad()
     {
-        if (_cpuCounterBroken) return null;
+        if (_cpuCounterBroken || !Monitor.TryEnter(CpuSampleSync)) return null;
         try
         {
             _cpuCounter ??= new System.Diagnostics.PerformanceCounter("Processor", "% Processor Time", "_Total", true);
-            float v = _cpuCounter.NextValue();
-            return double.IsNaN(v) ? null : Math.Clamp(v, 0, 100);
+            float value = _cpuCounter.NextValue();
+            return float.IsFinite(value) ? Math.Clamp(value, 0, 100) : null;
         }
-        catch
-        {
-            _cpuCounterBroken = true;
-            return null;
-        }
+        catch { _cpuCounterBroken = true; return null; }
+        finally { Monitor.Exit(CpuSampleSync); }
     }
 
-    /// <summary>示波器線：最後 width 個取樣畫成高度條（▁▂▃…█），示波器掃描感。</summary>
-    private static string ScopeLine(IReadOnlyList<double> samples, int width)
+    private static int SpinnerWidth()
     {
-        const string levels = " ▁▂▃▄▅▆▇█";
-        var sb = new System.Text.StringBuilder();
-        sb.Append(new string(' ', Math.Max(0, width - samples.Count)));
-        foreach (var v in samples)
-        {
-            int idx = Math.Clamp((int)Math.Round(v / 100.0 * (levels.Length - 1)), 1, levels.Length - 1);
-            sb.Append(SwissRed);
-            sb.Append(levels[idx]);
-            sb.Append(Reset);
-        }
-        return sb.ToString();
+        try { return Math.Max(1, Console.WindowWidth); }
+        catch { return 80; }
     }
 
-    /// <summary>開始轉圈：星芒往返循環＋隨機動詞；2 秒起顯示經過秒數與 esc 提示。label 留空時抽動詞。</summary>
-    // 〔修復 v3.21〕審計 D7：重導輸出（xsc facts > log）時 spinner 的 ESC 幀會汙染 log——
-    // 動畫與游標控制全部跳過（取樣照跑，狀態語意不變），真正的結果行照印。
-    private static bool SpinnerVisuals => !Console.IsOutputRedirected;
+    /// <summary>A single bounded row: never move up into logs or a previous command.</summary>
+    internal static string SpinnerLine(string label, double seconds, int tick, double? load,
+        IReadOnlyList<double> samples, int width, bool legacy)
+    {
+        int cells = Math.Max(0, width - 1); // avoid the terminal's automatic wrap column
+        label = System.Text.RegularExpressions.Regex.Replace(CliLocalization.Translate(label),
+            @"\x1b\[[0-?]*[ -/]*[@-~]|[\x00-\x1f\x7f]", " ");
+        string frame = legacy ? "|/-\\"[(tick % 4 + 4) % 4].ToString() : SparkFrames[(tick % SparkFrames.Length + SparkFrames.Length) % SparkFrames.Length];
+        string hint = width < 65 ? "Ctrl+C" : CliLocalization.Text("Ctrl+C 結束", "Ctrl+C: exit");
+        int track = width >= 100 ? 22 : width >= 70 ? 12 : width >= 45 ? 6 : 0;
+        int pos = (tick / 2) % Math.Max(1, track - 3);
+        string bar = track == 0 ? "" : " [" + new string(Enumerable.Range(0, track)
+            .Select(i => i >= pos && i < pos + 4 ? (legacy ? '#' : '▓') : (legacy ? '.' : '·')).ToArray()) + "]";
+        string tail = $"{bar} {seconds:0.0}s" + (width >= 24 ? " · " + hint : "");
+        if (!legacy && load is double cpu && double.IsFinite(cpu) && width >= 105)
+        {
+            const string levels = "▁▂▃▄▅▆▇█";
+            int n = width >= 140 ? 16 : 8;
+            string trace = new(samples.TakeLast(n).Select(v => levels[Math.Clamp((int)Math.Round(v / 100 * 7), 0, 7)]).ToArray());
+            tail += $"  CPU {cpu:0}% " + trace;
+        }
+        tail = InteractiveMenu.Clip(tail, Math.Max(0, cells - Tui.VisibleLength(frame) - 1));
+        string head = InteractiveMenu.Clip(frame + " " + label, Math.Max(0, cells - VisibleLength(tail)));
+        return legacy ? head + tail : BrandRed + head + Reset + Dim + tail + Reset;
+    }
+
+    internal sealed class SpinnerAnimation(bool legacy, bool visuals, Action<string> write, Func<int> width)
+    {
+        internal readonly CancellationTokenSource Cancellation = new();
+        internal readonly System.Diagnostics.Stopwatch Clock = System.Diagnostics.Stopwatch.StartNew();
+        internal bool Finished;
+        internal bool Visuals => visuals;
+        internal bool Legacy => legacy;
+        internal Action<string> Write => write;
+        internal int Width => Math.Max(1, width());
+        private int _lastCells;
+        private bool _drawn;
+        internal void Draw(string line)
+        {
+            if (!visuals) return;
+            int cells = VisibleLength(line), limit = Math.Max(0, Width - 1);
+            write("\r" + (legacy ? "" : "\x1b[2K") + line
+                + (legacy ? new string(' ', Math.Max(0, Math.Min(_lastCells, limit) - cells)) : ""));
+            _lastCells = cells;
+            _drawn = true;
+        }
+        internal string Clear()
+        {
+            if (!visuals || !_drawn) return "";
+            _drawn = false;
+            return legacy ? "\r" + new string(' ', Math.Min(_lastCells, Math.Max(0, Width - 1))) + "\r" : "\r\x1b[2K";
+        }
+    }
 
     public static void SpinnerStart(string? label = null)
+        => SpinnerStartCore(label, SampleCpuLoad, Console.Write, SpinnerWidth, !Console.IsOutputRedirected, Legacy);
+
+    // Replace terminal IO and sampling only; tests run the production animation lifecycle.
+    internal static Task SpinnerStartCore(string? label, Func<double?> sampleCpu, Action<string> write,
+        Func<int> width, bool visuals, bool legacy)
     {
         lock (Sync)
         {
-            if (_cts is not null) return;
-            _cts = new CancellationTokenSource();
-            var token = _cts.Token;
-            string verb = label ?? Verbs[Random.Shared.Next(Verbs.Length)];
-            ScopeSamples.Clear();
-            SpinnerClock.Restart();
-            _spinPad = 0;
-            if (SpinnerVisuals) Console.Write(HideCursor);
-            _spinnerTask = Task.Run(async () =>
+            if (_spinner is not null) return Task.CompletedTask;
+            var animation = new SpinnerAnimation(legacy, visuals, write, width);
+            _spinner = animation;
+            string verb = label ?? CliLocalization.Text("採集中", "Collecting");
+            if (visuals && !legacy)
             {
-                // 幀序列往返：✢→✶→✻→✽→✻→✶，100ms 一幀（Task.Delay(100)）
-                int[] seq = [0, 1, 2, 3, 2, 1];
-                int i = 0;
-                bool hasScope = false;
-                int scopeTick = 0;
-                var sw = System.Diagnostics.Stopwatch.StartNew();
+                try { write(HideCursor); } catch { /* Collection must survive a closed terminal. */ }
+            }
+            return Task.Run(async () =>
+            {
+                var token = animation.Cancellation.Token;
+                var samples = new List<double>();
+                double? load = null;
+                int tick = 0;
                 try
                 {
                     while (!token.IsCancellationRequested)
                     {
-                        string frame = SparkFrames[seq[i++ % seq.Length]];
-                        double secs = sw.Elapsed.TotalSeconds;
-                        // 掃描式進度條（借部署器經驗）：採集無法預知百分比，亮窗滑動＋計時如實呈現
-                        int track = 22;
-                        int win = 5;
-                        int pos = (int)(sw.Elapsed.TotalMilliseconds / 180) % (track - win + 1);
-                        string bar = "";
-                        for (int t = 0; t < track; t++)
-                            bar += (t >= pos && t < pos + win) ? $"{BrandRed}▓{Reset}" : Dim + "·" + Reset;
-                        if (SpinnerVisuals)
-                            Console.Write(CarriageReturn + ClearLine + $"{BrandRed}{frame}{Reset} {BrandRed}{verb}{Reset}{Dim}…{Reset} "
-                                + $"[{bar}] {Bold}{secs,5:0.0}s{Reset}{Dim} · Ctrl+C 結束{Reset}");
-                        // 示波器線：真實 CPU 負載取樣（PerformanceCounter；不可用時整行略過，不造假波形）
-                        scopeTick++;
-                        if (hasScope && SpinnerVisuals)
-                            Console.Write(Esc + "[1F" + CarriageReturn + ClearLine);   // 回到 spinner 行（scope 行佔了下一行）
-                        bool drewScope = false;
-                        if (scopeTick % 3 == 0)
+                        // Sampling may block in the OS. It owns no render lock; a stopped or
+                        // superseded session cannot write again when that sample returns.
+                        if (++tick % 3 == 0 && visuals && !legacy)
                         {
-                            double? load = SampleCpuLoad();
-                            if (load.HasValue)
+                            load = sampleCpu();
+                            if (load is double value && double.IsFinite(value))
                             {
-                                drewScope = true;
-                                ScopeSamples.Add(load.Value);
-                                if (ScopeSamples.Count > ScopeWidth) ScopeSamples.RemoveAt(0);
-                                string trace = ScopeLine(ScopeSamples, ScopeWidth);
-                                if (SpinnerVisuals)
-                                    Console.Write(Environment.NewLine + $"  {Dim}CPU ╶{Reset}" + trace + $"{Dim}╴{Reset} {Bold}{load:0}%{Reset}");
+                                samples.Add(Math.Clamp(value, 0, 100));
+                                if (samples.Count > 24) samples.RemoveAt(0);
                             }
+                            else load = null;
                         }
-                        // legacy：游標上移（[1F）在舊主控台印不出來，示波器線整段略過
-                        hasScope = drewScope && !Legacy;
-                        if (Legacy && SpinnerVisuals)
+                        lock (Sync)
                         {
-                            // legacy：ClearLine 是空字串——補空白擦掉上一拍的殘尾
-                            string plain = $"{frame} {verb}… [{bar}] {secs,5:0.0}s · Ctrl+C 結束";
-                            int w = VisibleLength(plain);
-                            if (w < _spinPad) Console.Write(new string(' ', _spinPad - w));
-                            _spinPad = w;
+                            if (!ReferenceEquals(_spinner, animation) || token.IsCancellationRequested) break;
+                            if (visuals) animation.Draw(SpinnerLine(verb, animation.Clock.Elapsed.TotalSeconds,
+                                tick, load, samples, width(), legacy));
                         }
                         await Task.Delay(100, token).ConfigureAwait(false);
                     }
                 }
                 catch (OperationCanceledException) { }
-                catch (Exception) { /* 示波器線繪製等 IO 例外：動畫停了就好，程序不能死 */ }
-            }, token);
+                catch (Exception) { /* Animation IO must not terminate collection. */ }
+                finally
+                {
+                    lock (Sync)
+                    {
+                        animation.Finished = true;
+                        if (!ReferenceEquals(_spinner, animation)) animation.Cancellation.Dispose();
+                    }
+                }
+            });
         }
     }
 
-    /// <summary>停止轉圈；doneMessage 非空時以品牌紅 ⏺ 開頭輸出結果行（Claude Code 式）。</summary>
+    /// <summary>Detach before clearing: no late frame can overwrite the result or next spinner.</summary>
     public static void SpinnerStop(string? doneMessage = null, bool ok = true)
     {
         lock (Sync)
         {
-            if (_cts is null) return;
-            _cts.Cancel();
-            try { _spinnerTask?.Wait(250); } catch { }
-            _cts.Dispose();
-            _cts = null;
-            _spinnerTask = null;
-            SpinnerClock.Stop();
-            if (SpinnerVisuals)
+            if (_spinner is not { } animation) return;
+            _spinner = null;
+            animation.Cancellation.Cancel();
+            if (animation.Finished) animation.Cancellation.Dispose();
+            animation.Clock.Stop();
+            try
             {
-                if (Legacy)
-                    Console.Write(CarriageReturn + new string(' ', _spinPad + 2) + CarriageReturn);
-                else
+                if (animation.Visuals)
                 {
-                    Console.Write(Esc + "[1F" + CarriageReturn + ClearLine);
-                    Console.Write(CarriageReturn + ClearLine);
+                    animation.Write(animation.Clear());
+                    double done = animation.Clock.Elapsed.TotalSeconds;
+                    int track = animation.Width >= 55 ? 22 : 6;
+                    string mark = ok ? new string(animation.Legacy ? '#' : '▓', track) : new string(animation.Legacy ? '.' : '░', track);
+                    string state = ok ? "100.0%" : CliLocalization.Text("中斷", "Stopped");
+                    string red = animation.Legacy ? "" : BrandRed, reset = animation.Legacy ? "" : Reset;
+                    string result = InteractiveMenu.Clip($"[{mark}] {state} ({done:0.00}s)", Math.Max(0, animation.Width - 1));
+                    animation.Write(red + result + reset + Environment.NewLine);
                 }
+                if (!string.IsNullOrEmpty(doneMessage)) animation.Write($"{(animation.Legacy ? "" : BrandRed)}{(animation.Legacy ? "*" : "⏺")}{(animation.Legacy ? "" : Reset)} {doneMessage}" + Environment.NewLine);
             }
-            _spinPad = 0;
-            double done = SpinnerClock.Elapsed.TotalSeconds;
-            // 審計 #7：採集無法預知百分比——「100.0%」只有真正跑完才印；失敗印中斷條，不冒充完成
-            if (SpinnerVisuals)
-            {
-                if (ok)
-                    Console.Write($"[{BrandRed}{new string('▓', 22)}{Reset}] {Bold}100.0%{Reset} {Dim}({done:0.00}s){Reset}" + Environment.NewLine);
-                else
-                    Console.Write($"[{Dim}{new string('░', 10)}{SwissRed}✕{Dim}{new string('░', 11)}{Reset}] {Dim}中斷於 {done:0.00}s{Reset}" + Environment.NewLine);
-                Console.Write(ShowCursor);
-            }
-            if (!string.IsNullOrEmpty(doneMessage))
-                Console.WriteLine($"{BrandRed}⏺{Reset} {doneMessage}");
+            finally { if (animation.Visuals && !animation.Legacy) animation.Write(ShowCursor); }
         }
     }
 

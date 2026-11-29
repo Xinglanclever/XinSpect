@@ -17,6 +17,27 @@ namespace XinSpect.Tests;
 public class XinSpectCliTests
 {
     [Fact]
+    public void EnglishWelcomeLocalizesBeforeAddingTerminalDecoration()
+    {
+        var original = Console.Out;
+        using var output = new StringWriter();
+        try
+        {
+            CliLocalization.TrySet("en");
+            Console.SetOut(output);
+            Tui.Welcome("3.35", 1216, 72);
+            string rendered = output.ToString();
+            Assert.Contains("XinSpect CLI", rendered, StringComparison.Ordinal);
+            Assert.Contains("Advancements — We Need to Go Deeper", rendered, StringComparison.Ordinal);
+            Assert.Contains("F2", rendered, StringComparison.Ordinal);
+            // Working-directory data may legitimately contain Han characters.
+            foreach (string line in rendered.Split('\n').Where(line => !line.Contains("cwd:")))
+                Assert.False(System.Text.RegularExpressions.Regex.IsMatch(line, "[\u3400-\u9fff]"), line);
+        }
+        finally { Console.SetOut(original); CliLocalization.TrySet("zh-T"); }
+    }
+
+    [Fact]
     public void 補全清單必須覆蓋分派switch的所有case()
     {
         // 「兩處寫死會漂移」的同款病（RelayLimitParityTests 同款守門）：
@@ -73,8 +94,11 @@ public class XinSpectCliTests
         // 吉祥物 ☼（U+263C 白日光芒＝「曦」）取代 Claude 的 ✻；破曉序列 spinner；> 提示符
         Assert.Contains("╭", tui, StringComparison.Ordinal);
         Assert.Contains("☼", tui, StringComparison.Ordinal);
-                // 〔修復 v3.21〕P4-23：歡迎行改由 FactKeyCatalog 驅動（不再硬編 1,178——鍵數變動不再漂）
-        Assert.Contains("走訪 {FactKeyCatalog.Count:N0} 把靜態事實鍵中", tui, StringComparison.Ordinal);
+        // The spinner label must describe the invoked work, not a random simulated phase.
+        Assert.Contains("採集全機硬體快照", src, StringComparison.Ordinal);
+        Assert.Contains("Collecting full hardware snapshot", src, StringComparison.Ordinal);
+        Assert.DoesNotContain("private static readonly string[] Verbs", tui, StringComparison.Ordinal);
+        Assert.Contains("staticKeys: FactKeyCatalog.Count", src, StringComparison.Ordinal);
         Assert.Contains("∙", tui, StringComparison.Ordinal);   // 破曉序列起始幀
         // ✻ 僅允許出現在寬度註解（VisibleLength 的字元區間註記），介面字串一律用 ☼
         // ✻ 不得出現在歡迎框本體（VisibleLength 的字元區間註解除外）
@@ -124,7 +148,8 @@ public class XinSpectCliTests
 
         string program = File.ReadAllText(Path.Combine(root, "XinSpectCli", "Program.cs"));
         Assert.Contains("Tui.InputFrame();", program, StringComparison.Ordinal);
-        int readLine = program.IndexOf("private static string? ReadLineWithHistory()", StringComparison.Ordinal);
+        int readLine = program.IndexOf("private static string? ReadLineWithHistory(", StringComparison.Ordinal);
+        Assert.True(readLine >= 0, "找不到 CLI 輸入方法");
         int submit = program.IndexOf("if (key.Key == ConsoleKey.Enter)", readLine, StringComparison.Ordinal);
         int separator = program.IndexOf("new string('─', Math.Max(1, w - 1))", submit, StringComparison.Ordinal);
         Assert.True(readLine >= 0 && submit > readLine && separator > submit,
@@ -167,16 +192,28 @@ public class XinSpectCliTests
 
         Assert.True(CliLocalization.TryConsumeOption(["--lang", "zh-T", "help"], out var translated, out var langError), langError);
         Assert.Equal(["help"], translated);
-        Assert.True(CliLocalization.TrySet("en"));
-        Assert.Equal(CliLanguage.English, CliLocalization.Current);
-        Assert.Contains("K", CliLocalization.LanguageCycleLabel, StringComparison.Ordinal);
-        CliLocalization.ToggleEnglishSimplified();
-        Assert.Equal(CliLanguage.Simplified, CliLocalization.Current);
-        CliLocalization.ToggleEnglishSimplified();
-        Assert.Equal(CliLanguage.English, CliLocalization.Current);
-        Assert.Contains("K", CliLocalization.LanguageCycleLabel, StringComparison.Ordinal);
-        CliLocalization.TrySet("zh-T");
-        Assert.Equal(CliLanguage.Traditional, CliLocalization.Current);
+        try
+        {
+            Assert.True(CliLocalization.TrySet("zh-T"));
+            foreach (var (expected, label, summary) in new[]
+            {
+                (CliLanguage.Traditional, "繁體中文", "0 / 1224 把靜態鍵（72 個動態家族另計）。"),
+                (CliLanguage.Simplified, "简体中文", "0 / 1224 把静态键（72 个动态家族另计）。"),
+                (CliLanguage.English, "English", "0 / 1224 static keys (72 dynamic families counted separately)."),
+            })
+            {
+                Assert.Equal(expected, CliLocalization.Current);
+                Assert.Equal(label, CliLocalization.LanguageLabel);
+                Assert.Contains("Alt+K", CliLocalization.LanguageCycleLabel, StringComparison.Ordinal);
+                Assert.Equal(summary, CliLocalization.KeyCatalogSummary(0, 1224, 72));
+                Assert.Contains("lang zh-T | zh-S | en", CliLocalization.LanguageHelp, StringComparison.Ordinal);
+                CliLocalization.CycleLanguage();
+            }
+            Assert.Equal(CliLanguage.Traditional, CliLocalization.Current);
+            Assert.False(CliLocalization.TrySet("unsupported"));
+            Assert.Equal(CliLanguage.Traditional, CliLocalization.Current);
+        }
+        finally { CliLocalization.TrySet("zh-T"); }
     }
 
     [Fact]
@@ -198,6 +235,47 @@ public class XinSpectCliTests
             Assert.Equal("記憶體與快取" + Environment.NewLine + "髮" + Environment.NewLine
                 + "内存与缓存" + Environment.NewLine + "发" + Environment.NewLine,
                 buffer.ToString());
+            CliLocalization.TrySet("en");
+            var at = DateTimeOffset.UtcNow;
+            var dns = NetworkSecurityInventoryFactsService.DnsFact(at, () => new(7, null, null, 3));
+            Assert.Equal("Interface resolvers: 7; DoH policy: Not configured; automatic upgrade: Not configured; active hosts entries: 3. Reads local settings only; no DNS server query or outbound connection.", CliLocalization.ReportFactValue(dns));
+            var bluetooth = FinalInventoryFactsService.BluetoothPairFact(at, () => new(13, 12, 1));
+            Assert.DoesNotMatch("[\u3400-\u9fff]", CliLocalization.ReportFactValue(bluetooth));
+            HardwareFact[] networkSummaries =
+            [
+                dns, bluetooth,
+                NetworkSecurityInventoryFactsService.SmbFact(at, () => new(null, 0, 1, null)),
+                NetworkSecurityInventoryFactsService.FirewallFact(at, () => new(1, 0, 2)),
+                NetworkSecurityInventoryFactsService.CertFact(at, () => new(77, 64, 14, 1)),
+                NetworkSecurityInventoryFactsService.WifiFact(at, () => new(15, 0, 0, 0)),
+                NetworkSecurityInventoryFactsService.NetOffloadFact(at, () => new(1, 0, 2, -1)),
+                NetworkSecurityInventoryFactsService.BluetoothFirmwareFact(at, () => new(0, 0)),
+                NetworkSecurityInventoryFactsService.PrinterFirmwareFact(at, () => new(0, 0)),
+                FinalInventoryFactsService.UsbDescFact(at, () => new(17, 0, 0)),
+                FinalInventoryFactsService.EdidFact(at, () => new(4, 4, 1, 1)),
+                FinalInventoryFactsService.WolPacketFact(at, () => new(0, 0)),
+                InventoryGovernanceFactsService.IccFact(at, () => new(0, 0, 0)),
+                InventoryGovernanceFactsService.HidBatteryFact(at, () => new(27, 0, null)),
+                InventoryGovernanceFactsService.UsbPortMapFact(at, () => new(30, 1, 0)),
+                NetworkSystemInventoryFactsService.PrintFact(at, () => new(1, 0, 0, 0)),
+                NetworkSystemInventoryFactsService.RouteFact(at, () => new(17, 2, 2, int.MaxValue)),
+                NetworkSystemInventoryFactsService.SensorFact(at, () => new(0, 0, 0)),
+                OperationsInventoryFactsService.VirtualAdapterFact(at, () => ["Software Adapter"]),
+            ];
+            Assert.Empty(networkSummaries.Select(summary => (summary.Key, Text: CliLocalization.ReportFactValue(summary)))
+                .Where(summary => System.Text.RegularExpressions.Regex.IsMatch(summary.Text, "[\u3400-\u9fff]"))
+                .Select(summary => summary.Key + ": " + summary.Text));
+            var raw = dns with { Key = "provider.raw", Value = @"C:\用戶\硬體原文.txt" };
+            Assert.Equal(raw.Value, CliLocalization.ReportFactValue(raw));
+            var port = raw with { Key = "net.listen.tcp.80", Value = "TCP:80｜PID 123｜" + raw.Value + "｜簽章未驗證" };
+            Assert.Equal("TCP:80｜PID 123｜" + raw.Value + "｜Signature not verified", CliLocalization.ReportFactValue(port));
+            string program = File.ReadAllText(Path.Combine(RepoRoot(), "XinSpectCli", "Program.cs"));
+            int reportStart = program.IndexOf("private static void DomainReport(", StringComparison.Ordinal);
+            int reportEnd = program.IndexOf("private static void HealthSummary()", reportStart, StringComparison.Ordinal);
+            string report = program[reportStart..reportEnd];
+            Assert.Contains("CliLocalization.ReportFactValue(f)", report, StringComparison.Ordinal);
+            Assert.Contains("Tui.Section(CliLocalization.Translate(title)", report, StringComparison.Ordinal);
+            Assert.Contains("CliLocalization.Translate(\"事實鍵\")", report, StringComparison.Ordinal);
         }
         finally { CliLocalization.TrySet("zh-TW"); }
     }
@@ -369,9 +447,16 @@ public class XinSpectCliTests
     public void CLILanguageKeyAndGlobeMascotDefaultsMatchTheRequestedInteraction()
     {
         string source = File.ReadAllText(Path.Combine(RepoRoot(), "XinSpectCli", "Program.cs"));
-        Assert.Contains("key.Key == ConsoleKey.K && buf.Length == 0", source, StringComparison.Ordinal);
+        Assert.Contains("CliLocalization.IsLanguageToggle(key, buf.Length)", source, StringComparison.Ordinal);
+        Assert.Contains("CliLocalization.KeyCatalogSummary(list.Count, keys.Count, FactKeyDynamicCatalog.Families.Count)", source, StringComparison.Ordinal);
         Assert.Contains("case \"shortcuts\"", source, StringComparison.Ordinal);
-        Assert.DoesNotContain("Shift+K", CliLocalization.LanguageCycleLabel, StringComparison.Ordinal);
+        Assert.Contains("Alt+K", CliLocalization.LanguageCycleLabel, StringComparison.Ordinal);
+        Assert.False(CliLocalization.IsLanguageToggle(new('k', ConsoleKey.K, false, false, false), 0));
+        Assert.False(CliLocalization.IsLanguageToggle(new('K', ConsoleKey.K, true, false, false), 0));
+        Assert.True(CliLocalization.IsLanguageToggle(new('k', ConsoleKey.K, false, true, false), 0));
+        Assert.False(CliLocalization.IsLanguageToggle(new('k', ConsoleKey.K, false, true, false), 1));
+        Assert.False(CliLocalization.IsLanguageToggle(new('k', ConsoleKey.K, false, true, true), 0));
+        Assert.False(CliLocalization.IsLanguageToggle(new('K', ConsoleKey.K, true, true, false), 0));
         Assert.Equal(2, Tui.MascotChoice);
         Assert.Same(Tui.MascotCandidates[2], Tui.MascotFrames);
     }

@@ -36,7 +36,7 @@ public static class StorageProbeBreaker
     /// <summary>已知逾時或失敗的（磁碟, 操作）多久之後再試一次。見類別說明的取捨。</summary>
     public const int CooldownMs = 10 * 60 * 1000;
 
-    /// <summary>診斷閘：<c>XINSPECT_DISK_BREAKER=off</c> 時完全不經斷路器（不記也不跳），供 A/B 對照。</summary>
+    /// <summary>歷史診斷開關名稱；v3.35 起忽略此環境變數，不能停用正式斷路器。</summary>
     public const string OffSwitch = "XINSPECT_DISK_BREAKER";
 
     private static readonly ConcurrentDictionary<(int Index, string Op), long> Tripped = new();
@@ -49,8 +49,8 @@ public static class StorageProbeBreaker
     /// <summary>目前掛著的（磁碟, 查詢）筆數。</summary>
     public static int TrippedCount => Tripped.Count;
 
-    private static bool Enabled =>
-        !string.Equals(Environment.GetEnvironmentVariable(OffSwitch), "off", StringComparison.OrdinalIgnoreCase);
+    // Production behavior cannot be disabled through a process environment variable.
+    private static bool Enabled => true;
 
     /// <summary>診斷閘目前是否啟用；測試用它確保診斷開關不會漏回環境。</summary>
     public static bool IsEnabled => Enabled;

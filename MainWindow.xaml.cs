@@ -122,7 +122,7 @@ public partial class MainWindow : Window
     public void RebuildNavIfNeeded() => BuildNav();
 
     // 以註冊表建立側邊欄項目來源，並依 Group 分組（順序即註冊順序）。
-    private void BuildNav()
+    private void BuildNav(PageDef? includeTarget = null)
     {
 
         // 簡易模式下把進階頁從側邊欄收起來（命令面板照樣搜得到，只是不列在這裡）。
@@ -130,7 +130,8 @@ public partial class MainWindow : Window
         // 目前頁若正好被收起來，保留它——把使用者正在看的東西抽掉比多一個項目更糟。
         bool simple = _vm.Settings.SimpleMode;
         var pages = PageRegistry.Pages
-            .Where(p => (simple ? !p.Advanced : !p.BeginnerOnly) || ReferenceEquals(p, _currentDef))
+            .Where(p => (simple ? !p.Advanced : !p.BeginnerOnly)
+                || ReferenceEquals(p, _currentDef) || ReferenceEquals(p, includeTarget))
             .ToList();
 
         var src = new CollectionViewSource { Source = pages };
@@ -290,8 +291,9 @@ public partial class MainWindow : Window
         if (def is null) return;
         if (_vm.Settings.SimpleMode && def.Advanced && !Nav.Items.Cast<object>().Any(x => ReferenceEquals(x, def)))
         {
-            _currentDef = def;
-            BuildNav();
+            // Include the target without publishing it as the current page. SelectionChanged
+            // must still route through consent checks and ShowPage.
+            BuildNav(def);
         }
         Nav.SelectedItem = def;
     }

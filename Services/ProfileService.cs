@@ -21,6 +21,7 @@ public sealed class Scene : ObservableObject
 {
     public string Key { get; init; } = "";
     public string Name { get; init; } = "";
+    public string DisplayName => ProfileService.LocalizeSceneName(Name);
     /// <summary>卡片上的一句說明。</summary>
     public string Summary { get; init; } = "";
     /// <summary>卡片圖示（24×24 Path 資料）。</summary>
@@ -107,6 +108,11 @@ public sealed class CustomScene : ObservableObject
 /// </summary>
 public sealed class ProfileService : ObservableObject
 {
+    internal static string LocalizeSceneName(string name) => LanguageService.IsEnglish ? name switch
+    {
+        "靜音" => "Quiet", "均衡" => "Balanced", "效能" => "Performance", "自訂" => "Custom",
+        _ => LanguageService.ProductText(name),
+    } : LanguageService.ProductText(name);
     // Windows 內建電源計劃的固定 GUID（缺少者以 powercfg -duplicatescheme 就地建立）
     private const string PlanSaver = "a1841308-3541-4fab-bc81-f71556f20b4a";
     private const string PlanBalanced = "381b4222-f694-41f0-9685-ff5bb260df2e";
@@ -201,16 +207,25 @@ public sealed class ProfileService : ObservableObject
             if (!SetProperty(ref _activeKey, value)) return;
             foreach (var s in Scenes) s.IsActive = s.Key == value;
             OnPropertyChanged(nameof(ActiveName));
+            OnPropertyChanged(nameof(DisplayActiveName));
         }
     }
 
     /// <summary>目前場景名稱（未套用時為「未套用」）。</summary>
     public string ActiveName =>
         Scenes.FirstOrDefault(s => s.Key == _activeKey)?.Name ?? "未套用";
+    public string DisplayActiveName => LocalizeSceneName(ActiveName);
 
     private string _status = "尚未套用任何場景，各項設定維持目前狀態。";
     /// <summary>頁面上的一行狀態摘要（逐項說明剛才實際做了什麼）。</summary>
-    public string StatusText { get => _status; private set => SetProperty(ref _status, value); }
+    public string StatusText
+    {
+        get => _status;
+        private set { if (SetProperty(ref _status, value)) OnPropertyChanged(nameof(DisplayStatusText)); }
+    }
+    public string DisplayStatusText => StatusText == $"上次使用的場景為「{ActiveName}」；重新套用可再次寫入硬體。"
+        ? LanguageService.Format("上次使用的場景為「{0}」；重新套用可再次寫入硬體。", DisplayActiveName)
+        : LanguageService.ProductText(StatusText);
 
     private bool _busy;
     /// <summary>是否正在套用（套用期間停用按鈕）。</summary>

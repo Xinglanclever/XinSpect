@@ -22,7 +22,15 @@
         <Border Grid.Row="0" Background="{DynamicResource HeaderGradientBrush}"
                 BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="0,0,0,1">
             <Grid Margin="24,15">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <StackPanel Grid.RowSpan="2" Orientation="Horizontal" VerticalAlignment="Center">
                     <Border Width="10" Height="30" CornerRadius="4" Background="{DynamicResource AccentGradientBrush}"
                             Margin="0,0,15,0">
                         <Border.Effect>
@@ -49,7 +57,7 @@
                                Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center"
                                Margin="18,0,0,0" Visibility="Collapsed"/>
                 </StackPanel>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                     <Button x:Name="PaletteButton" Style="{StaticResource ToolButton}" Click="Palette_Click"
                             VerticalAlignment="Center" Margin="0,0,10,0" ToolTip="命令面板（Ctrl+K）：搜尋任何頁面、工具與動作">
                         <StackPanel Orientation="Horizontal">
@@ -85,15 +93,16 @@
                         </StackPanel>
                     </Button>
                     <ComboBox Style="{StaticResource DarkCombo}" Width="184" VerticalAlignment="Center"
-                              Margin="0,0,18,0" ToolTip="切換日期紀年方式"
-                              ItemsSource="{Binding EraNames}" SelectedIndex="{Binding EraIndex, Mode=TwoWay}"/>
-                    <StackPanel>
-                        <TextBlock Style="{StaticResource FieldValue}" Text="{Binding Clock}"
-                                   HorizontalAlignment="Right" FontSize="14"/>
-                        <TextBlock Style="{StaticResource Subtitle}" Text="{Binding System.HostName}"
-                                   HorizontalAlignment="Right"/>
-                    </StackPanel>
+                              Margin="0" ToolTip="{Binding EraDescription}"
+                              local:LanguageService.RefreshSelectionOnItemsChange="True"
+                              ItemsSource="{Binding EraNames, NotifyOnTargetUpdated=True}" SelectedItem="{Binding SelectedEraName, Mode=TwoWay}"/>
                 </StackPanel>
+                    <StackPanel Grid.Column="1" Grid.Row="1" Margin="0,7,0,0" Orientation="Horizontal" HorizontalAlignment="Right">
+                        <TextBlock Style="{StaticResource FieldValue}" Text="{Binding Clock}"
+                                   ToolTip="{Binding EraDescription}" FontSize="14"/>
+                        <TextBlock Style="{StaticResource Subtitle}" Text="{Binding System.HostName}"
+                                   Margin="16,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
             </Grid>
         </Border>
         <!-- ===== 主體：導覽 + 內容 ===== -->

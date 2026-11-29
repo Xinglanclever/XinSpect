@@ -200,8 +200,8 @@ public static class ReportService
     };
 
     /// <summary>遮蔽可識別資訊；關閉時原值輸出。空值一律回「—」以免出現空白格。</summary>
-    private static string Id(string? value, bool mask)
-        => mask ? "（已遮蔽）" : string.IsNullOrWhiteSpace(value) ? "—" : value;
+    internal static string Id(string? value, bool mask)
+        => string.IsNullOrWhiteSpace(value) ? "—" : mask ? "（已遮蔽）" : value;
 
     /// <summary>
     /// 任何「值」只要讀不到就寫「—」。

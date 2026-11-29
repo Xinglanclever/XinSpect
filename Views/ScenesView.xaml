@@ -93,7 +93,7 @@
                     <TextBlock Text="真實寫入硬體" Foreground="White" FontSize="11" FontWeight="SemiBold"/>
                 </Border>
             </StackPanel>
-            <TextBlock Style="{StaticResource Subtitle}" Margin="2,0,0,14"
+            <TextBlock Style="{StaticResource Subtitle}" Margin="2,0,0,14" TextWrapping="Wrap"
                        Text="一鍵把風扇曲線、Windows 電源計劃與顯示卡功耗／溫度上限調成同一個取向。缺少的能力（例如無可控風扇或非 NVIDIA 顯示卡）會自動略過並如實說明。"/>
 
             <!-- 目前狀態 -->
@@ -104,15 +104,15 @@
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                             <TextBlock Style="{StaticResource FieldLabel}" Text="場景" VerticalAlignment="Center"/>
                             <Border Background="{DynamicResource AccentBrush}" CornerRadius="5" Padding="8,2" Margin="8,0,0,0">
-                                <TextBlock Text="{Binding ActiveName}" Foreground="White" FontSize="11.5" FontWeight="SemiBold"/>
+                                <TextBlock Text="{Binding DisplayActiveName, Converter={x:Static local:ProductTextConverter.Instance}}" Foreground="White" FontSize="11.5" FontWeight="SemiBold"/>
                             </Border>
                             <TextBlock Style="{StaticResource FieldLabel}" Text="電源計劃" Margin="16,0,0,0" VerticalAlignment="Center"/>
-                            <TextBlock Text="{Binding PowerPlanText}" Margin="8,0,0,0" VerticalAlignment="Center"
+                            <TextBlock Text="{Binding PowerPlanText, Converter={x:Static local:ProductTextConverter.Instance}, ConverterParameter=Known}" Margin="8,0,0,0" VerticalAlignment="Center"
                                        FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryInkBrush}"/>
                         </StackPanel>
                     </Grid>
                     <TextBlock Margin="0,8,0,0" TextWrapping="Wrap" FontSize="12.5"
-                               Foreground="{DynamicResource SecondaryInkBrush}" Text="{Binding StatusText}"/>
+                               Foreground="{DynamicResource SecondaryInkBrush}" Text="{Binding DisplayStatusText, Converter={x:Static local:ProductTextConverter.Instance}}"/>
                 </StackPanel>
             </Border>
 
@@ -126,7 +126,7 @@
                                     <StackPanel Orientation="Horizontal">
                                         <Path Width="22" Height="22" Stretch="Uniform" VerticalAlignment="Center"
                                               Fill="{DynamicResource AccentBrush}" Data="{Binding IconData}"/>
-                                        <TextBlock Style="{StaticResource SectionHeader}" Text="{Binding Name}" Margin="10,0,0,0"/>
+                                        <TextBlock Style="{StaticResource SectionHeader}" Text="{Binding DisplayName, Converter={x:Static local:ProductTextConverter.Instance}}" Margin="10,0,0,0"/>
                                         <local:HelpDot HelpKey="scenes/場景"/>
                                         <Border Background="{DynamicResource AccentBrush}" CornerRadius="5" Padding="7,1" Margin="10,1,0,0"
                                                 VerticalAlignment="Center"
@@ -135,22 +135,22 @@
                                         </Border>
                                     </StackPanel>
                                     <Button Style="{StaticResource PrimaryButton}" HorizontalAlignment="Right" VerticalAlignment="Center"
-                                            Content="{Binding ActionText}" Tag="{Binding Key}" Click="Apply_Click"
+                                            Content="{Binding ActionText, Converter={x:Static local:ProductTextConverter.Instance}}" Tag="{Binding Key}" Click="Apply_Click"
                                             IsEnabled="{Binding DataContext.NotBusy, RelativeSource={RelativeSource AncestorType=ScrollViewer}}"/>
                                 </Grid>
                                 <TextBlock Margin="0,8,0,0" TextWrapping="Wrap" FontSize="12.5"
-                                           Foreground="{DynamicResource SecondaryInkBrush}" Text="{Binding Summary}"/>
+                                           Foreground="{DynamicResource SecondaryInkBrush}" Text="{Binding Summary, Converter={x:Static local:ProductTextConverter.Instance}}"/>
 
                                 <!-- 內建場景：逐項列出會動到什麼 -->
                                 <ItemsControl Margin="0,10,0,0" ItemsSource="{Binding Details}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                            <DockPanel Margin="0,2,0,0">
                                                 <Ellipse Width="5" Height="5" Margin="2,0,9,0" VerticalAlignment="Center"
                                                          Fill="{DynamicResource AccentBrush}"/>
-                                                <TextBlock Text="{Binding}" FontSize="12.5" TextWrapping="Wrap"
+                                                <TextBlock Text="{Binding Converter={x:Static local:ProductTextConverter.Instance}}" FontSize="12.5" TextWrapping="Wrap"
                                                            Foreground="{DynamicResource PrimaryInkBrush}"/>
-                                            </StackPanel>
+                                            </DockPanel>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
@@ -169,7 +169,7 @@
                                         <ComboBox Grid.Column="1" Style="{StaticResource DarkCombo}" Width="150" HorizontalAlignment="Left"
                                                   IsEnabled="{Binding ApplyFan}"
                                                   ItemsSource="{Binding Source={x:Static local:FanCurveService.PresetNames}}"
-                                                  SelectedIndex="{Binding FanPreset, Mode=TwoWay}"/>
+                                                  SelectedIndex="{Binding FanPreset, Mode=TwoWay}"><ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Converter={x:Static local:ProductTextConverter.Instance}}"/></DataTemplate></ComboBox.ItemTemplate></ComboBox>
                                     </Grid>
                                     <Grid Margin="0,10,0,0">
                                         <Grid.ColumnDefinitions>
@@ -181,7 +181,7 @@
                                         <ComboBox Grid.Column="1" Style="{StaticResource DarkCombo}" Width="150" HorizontalAlignment="Left"
                                                   IsEnabled="{Binding ApplyPowerPlan}"
                                                   ItemsSource="{Binding Source={x:Static local:ProfileService.PowerPlanNames}}"
-                                                  SelectedIndex="{Binding PowerPlanIndex, Mode=TwoWay}"/>
+                                                  SelectedIndex="{Binding PowerPlanIndex, Mode=TwoWay}"><ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Converter={x:Static local:ProductTextConverter.Instance}}"/></DataTemplate></ComboBox.ItemTemplate></ComboBox>
                                     </Grid>
                                     <CheckBox Margin="0,12,0,0" Style="{StaticResource SceneCheck}"
                                               Content="顯示卡功耗與溫度上限（需 NVIDIA + NVML）"

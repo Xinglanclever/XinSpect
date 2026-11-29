@@ -57,18 +57,18 @@ public static class SpiFitFactsService
         if (table is null)
             return
             [
-                Unavailable(SummaryKey, at, FactAvailability.NotApplicable,
-                    $"尾端 {FitDecoder.TailSearchBytes} 位元組內沒有 FIT 簽名——老平台沒有 FIT 是正常答案，不猜"),
-                Unavailable(CountKey, at, FactAvailability.NotApplicable, "沒有 FIT 簽名"),
+                Unavailable(SummaryKey, at, FactAvailability.Unknown,
+                    $"尾端 {FitDecoder.TailSearchBytes} 位元組內未找到 FIT；表可能在搜尋範圍外，不能判定沒有 FIT"),
+                Unavailable(CountKey, at, FactAvailability.Unknown, "限定搜尋範圍未找到 FIT"),
                 Unavailable(BootGuardKey, at, FactAvailability.NotSupported,
                     "Boot Guard profile 需要 flash descriptor（FLMAP／FMLF）佈局——未對準出處前不出值"),
             ];
 
         string entries = string.Join("；", table.Entries.Take(12).Select(e =>
-                $"0x{e.Type:X4} {e.TypeName}（位移 0x{e.Offset:X}／{e.Size}B）"))
+                $"0x{e.Type:X4} {e.TypeName}（表內位移 0x{e.Offset:X}／位址 0x{e.Address:X}／原始 Size 0x{e.Size:X}）"))
             + (table.Entries.Count > 12 ? "；等 " + (table.Entries.Count - 12) + " 條" : "")
             + (table.TruncatedReason is null ? "" : "；" + table.TruncatedReason);
-        int microcode = table.Entries.Count(e => e.Type == 0x00);
+        int microcode = table.Entries.Count(e => e.Type == 0x01);
         int acm = table.Entries.Count(e => e.Type == 0x02 || e.Type == 0x07);
 
         return
@@ -76,9 +76,9 @@ public static class SpiFitFactsService
             new HardwareFact(SummaryKey, Category, "FIT 表（開機信任根目錄）",
                 $"快閃 {map.FlashSizeBytes / 1048576} MiB・條目 {table.Entries.Count} 條（微碼 {microcode}／ACM·Startup {acm}）：{entries}・"
                 + "界線：只呈現目錄上有什麼，不判「是否被繞過」、不驗 ACM 簽章",
-                "條", Source, FactTrustLevel.Measured, false, at, table.Entries.Count),
+                "條", Source, FactTrustLevel.Measured, false, at, table.Entries.Count, table.TruncatedReason is null ? FactAvailability.Present : FactAvailability.Unknown, table.TruncatedReason),
             new HardwareFact(CountKey, Category, "FIT 條目數", table.Entries.Count + " 條", "條", Source,
-                FactTrustLevel.Measured, false, at, table.Entries.Count),
+                FactTrustLevel.Measured, false, at, table.Entries.Count, table.TruncatedReason is null ? FactAvailability.Present : FactAvailability.Unknown, table.TruncatedReason),
             new HardwareFact(BootGuardKey, Category, "Boot Guard profile", "", "", Source,
                 FactTrustLevel.Unknown, false, at, null, FactAvailability.NotSupported,
                 "Boot Guard profile 需要 flash descriptor（FLMAP／FMLF）佈局——未對準出處前不出值；"

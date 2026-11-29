@@ -36,7 +36,7 @@ using System.Threading;
 internal static class Install
 {
     // 部署器自己的版本號（UserAgent 與開場面板共用）。跟著主專案版號走，發版時順手改這裡。
-    private const string Version = "3.34";
+    private const string Version = "3.35";
     private const string EncyclopediaAsset = "XinSpect-Encyclopedia.html";
     private const long EncyclopediaMaxBytes = 20L * 1024L * 1024L;
     private static bool ChineseExecutable;
@@ -1855,8 +1855,8 @@ internal static class Install
 
         public static int Width()
         {
-            // 下限 58＝雙欄框＋中文說明的最小可用寬；上限 96 免得超寬終端上框線稀稀拉拉。
-            try { return Math.Max(58, Math.Min(96, Console.WindowWidth - 1)); }
+            // 依實際終端縮放，不能把 58 欄下限硬塞進較窄視窗；上限 96 免得超寬終端上框線稀稀拉拉。
+            try { return Math.Max(1, Math.Min(96, Console.WindowWidth - 1)); }
             catch { return 78; }
         }
 
@@ -1865,7 +1865,7 @@ internal static class Install
         // CHA（ESC[<col>G）把游標釘到絕對欄位，永不折行、永不錯位。
         public static string BoxTop(int width, string title)
         {
-            if (!Fancy) return "  " + title + "  " + new string('-', Math.Max(4, width - VisibleLength(title) - 8));
+            if (!Fancy) return "  " + title + "  " + new string('-', Math.Max(0, width - VisibleLength(title) - 4));
             var sb = new StringBuilder();
             sb.Append(BrandRed).Append('╭').Append(new string('─', Math.Max(1, width - 3)));
             sb.Append(Esc).Append('[').Append(width).Append('G').Append('╮').Append(Reset);
@@ -1895,10 +1895,153 @@ internal static class Install
         public static void Panel(int width, string title, IEnumerable<string> lines, string note)
         {
             title = Localize(title);
-            Console.WriteLine(BoxTop(width, title));
+            if (width < 20)
+            {
+                int compactWidth = Math.Max(1, width);
+                foreach (string titleLine in WrapText(title, compactWidth)) Console.WriteLine(titleLine);
+                foreach (string l in lines)
+                {
+                    string body = Localize(l == null ? "" : l);
+                    foreach (string bodyLine in WrapText(body, compactWidth)) Console.WriteLine(bodyLine);
+                }
+                string compactNote = Localize(note ?? "");
+                foreach (string noteLine in WrapText(compactNote, compactWidth)) Console.WriteLine(noteLine);
+                return;
+            }
+
+            int contentWidth = Math.Max(1, width - 3);
+            if (VisibleLength(title) <= width - 5)
+            {
+                Console.WriteLine(BoxTop(width, title));
+            }
+            else
+            {
+                Console.WriteLine(BoxTop(width, ""));
+                foreach (string titleLine in WrapText(title, contentWidth))
+                    Console.WriteLine(BoxRow(width, titleLine));
+            }
             foreach (string l in lines)
-                Console.WriteLine(BoxRow(width, Localize(l == null ? "" : l)));
-            Console.WriteLine(BoxBot(width, Localize(note ?? "")));
+            {
+                string body = Localize(l == null ? "" : l);
+                foreach (string bodyLine in WrapText(body, contentWidth))
+                    Console.WriteLine(BoxRow(width, bodyLine));
+            }
+
+            string localizedNote = Localize(note ?? "");
+            if (VisibleLength(localizedNote) > width - 6)
+            {
+                foreach (string noteLine in WrapText(Dim + localizedNote + Reset, contentWidth))
+                    Console.WriteLine(BoxRow(width, noteLine));
+                localizedNote = "";
+            }
+            Console.WriteLine(BoxBot(width, localizedNote));
+        }
+
+        /// <summary>按可見欄寬折行；忽略 ANSI 控碼寬度，延續樣式並在每列重設，避免顏色洩漏。</summary>
+        private static string[] WrapText(string text, int maxWidth)
+        {
+            if (text == null) text = "";
+            if (maxWidth < 1) maxWidth = 1;
+            List<string> result = new List<string>();
+            StringBuilder line = new StringBuilder();
+            int lineWidth = 0;
+            int lastSpace = -1;
+            string styleAtSpace = "";
+            string activeStyle = "";
+            int i = 0;
+
+            while (i < text.Length)
+            {
+                int start = i;
+                int tokenWidth = 0;
+                bool isSpace = false;
+                string token;
+
+                if (text[i] == '\x1b')
+                {
+                    i++;
+                    if (i < text.Length && text[i] == '[')
+                    {
+                        i++;
+                        while (i < text.Length && text[i] >= '\u0020' && text[i] <= '\u003f') i++;
+                        if (i < text.Length && text[i] >= '\u0040' && text[i] <= '\u007e') i++;
+                    }
+                    else
+                    {
+                        while (i < text.Length && text[i] != '\u0007') i++;
+                        if (i < text.Length) i++;
+                    }
+                    token = text.Substring(start, i - start);
+                    line.Append(token);
+                    if (token.Length >= 2 && token[1] == '[' && token[token.Length - 1] == 'm')
+                    {
+                        if (token == "\x1b[m" || token == "\x1b[0m") activeStyle = "";
+                        else activeStyle += token;
+                    }
+                    continue;
+                }
+
+                if (text[i] == '\r' || text[i] == '\n')
+                {
+                    if (text[i] == '\r' && i + 1 < text.Length && text[i + 1] == '\n') i += 2;
+                    else i++;
+                    result.Add(line.ToString());
+                    line = new StringBuilder(activeStyle);
+                    lineWidth = 0;
+                    lastSpace = -1;
+                    continue;
+                }
+
+                if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+                {
+                    token = text.Substring(i, 2);
+                    tokenWidth = 2;
+                    i += 2;
+                }
+                else
+                {
+                    char c = text[i++];
+                    token = c.ToString();
+                    isSpace = c == ' ';
+                    tokenWidth = char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.OtherLetter
+                                 || (c >= '\uFF01' && c <= '\uFF60')
+                                 || (c >= '\u3000' && c <= '\u303F')
+                                 ? 2 : 1;
+                }
+
+                if (lineWidth + tokenWidth > maxWidth && lineWidth > 0)
+                {
+                    if (lastSpace >= 0)
+                    {
+                        string beforeBreak = line.ToString(0, lastSpace);
+                        result.Add(beforeBreak + (styleAtSpace.Length > 0 ? Reset : ""));
+                        string remainder = line.ToString(lastSpace + 1, line.Length - lastSpace - 1);
+                        line = new StringBuilder(styleAtSpace).Append(remainder);
+                        lineWidth = VisibleLength(remainder);
+                    }
+                    else
+                    {
+                        result.Add(line.ToString() + (activeStyle.Length > 0 ? Reset : ""));
+                        line = new StringBuilder(activeStyle);
+                        lineWidth = 0;
+                    }
+                    lastSpace = -1;
+                    if (isSpace) continue;
+                    i = start;   // 回退後可能仍放不下（例如剩 3 欄再遇全形字），重新量這個字元。
+                    continue;
+                }
+
+                if (isSpace)
+                {
+                    lastSpace = line.Length;
+                    styleAtSpace = activeStyle;
+                }
+                line.Append(token);
+                lineWidth += tokenWidth;
+            }
+
+            if (line.Length > 0 || result.Count == 0) result.Add(line.ToString());
+            return result.ToArray();
         }
 
         // ── 節區標頭／條目／結果行 ──

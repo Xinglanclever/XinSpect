@@ -259,7 +259,7 @@ public static class TpmFactsService
         if (result != TbsSuccess)
             return Unavailable(key, name, source, at, FactAvailability.ReadError, $"TBS 錯誤 0x{result:X8}");
         var trimmed = outputLen is > 0 and <= int.MaxValue and var n ? output[..(int)Math.Min(n, output.Length)] : [];
-        var digest = Tpm2.DecodePcrResponse(trimmed, out uint tpmRc);
+        var digest = Tpm2.DecodePcrResponse(trimmed, out uint tpmRc, hashAlg, index);
         if (digest is null)
             return Unavailable(key, name, source, at, FactAvailability.NotSupported,
                 tpmRc == 0 ? "回應過短或格式不明——不解碼垃圾" : $"TPM 拒絕（TPM_RC 0x{tpmRc:X8}）");

@@ -169,7 +169,9 @@ public static class AutomationAndGuidanceFactsService
     // ── SG-001 boot guidance ─────────────────────────────────────────────────
 
     public static string BuildBootGuidance(uint? bootMs, int? startupItems)
-        => $"開機事件回報 {((bootMs ?? 0) / 1000.0).ToString("F1", System.Globalization.CultureInfo.InvariantCulture)} 秒"
+        => (bootMs is uint ms
+            ? $"開機事件回報 {(ms / 1000.0).ToString("F1", System.Globalization.CultureInfo.InvariantCulture)} 秒"
+            : "開機事件讀不到（不假裝 0 秒）")
          + (startupItems is { } n ? $"；啟動登錄項約 {n} 筆" : "；啟動項讀不到（不假裝 0）")
          + "。界線：這是導航不是診斷，快慢由使用者與服務明細判斷。";
 

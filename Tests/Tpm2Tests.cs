@@ -112,10 +112,10 @@ public class Tpm2Tests
     public void PCRRead命令_金標位元組釘死()
     {
         var cmd = Tpm2.BuildPcrReadCommand(0);
-        // tag 8001、paramSize 00000014、cc 0000017E、pcr 00000000、alg 000B、select 03 01 00 00
+        // tag 8001、paramSize 00000014、cc 0000017E、selection count 00000001、alg 000B、select 03 01 00 00
         Assert.Equal(
             new byte[] { 0x80, 0x01, 0x00, 0x00, 0x00, 0x14, 0x00, 0x00, 0x01, 0x7E,
-                         0x00, 0x00, 0x00, 0x00, 0x00, 0x0B, 0x03, 0x01, 0x00, 0x00 },
+                         0x00, 0x00, 0x00, 0x01, 0x00, 0x0B, 0x03, 0x01, 0x00, 0x00 },
             cmd);
 
         var cmd7 = Tpm2.BuildPcrReadCommand(7);
@@ -132,13 +132,8 @@ public class Tpm2Tests
     [Fact]
     public void 回應解析_成功與錯誤碼與邊界()
     {
-        // 成功：tag、paramSize、rc=0、digest size=32、32 位元組
-        var resp = new byte[12 + 2 + 32];
-        resp[0] = 0x80; resp[1] = 0x01;                       // tag（大端）
-        resp[2] = (byte)(resp.Length >> 24); resp[3] = (byte)(resp.Length >> 16); resp[4] = (byte)(resp.Length >> 8); resp[5] = (byte)resp.Length;
-        resp[10] = 0x00; resp[11] = 0x20;                     // digest size 32（大端 u16，不污染 rc）
-        for (int i = 0; i < 32; i++) resp[12 + i] = (byte)i;
-        var digest = Tpm2.DecodePcrResponse(resp, out uint rc);
+        var resp = TpmWireFixture.Pcr(Enumerable.Range(0, 32).Select(i => (byte)i).ToArray());
+        var digest = Tpm2.DecodePcrResponse(resp, out uint rc, Tpm2.AlgSha256, 0);
         Assert.Equal(0u, rc);
         Assert.NotNull(digest);
         Assert.Equal(32, digest!.Length);

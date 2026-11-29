@@ -58,11 +58,12 @@ public class XhciFactsTests
         }
     }
 
-    private sealed class FakePci(bool available, uint? bar0, string? why = null) : IPciConfigReader
+    private sealed class FakePci(bool available, uint? bar0, string? why = null, uint? barHigh = 0) : IPciConfigReader
     {
         public bool Available => available;
         public string? UnavailableReason => why;
-        public uint? ReadDword(byte bus, byte device, byte function, uint register) => bar0;
+        public uint? ReadDword(byte bus, byte device, byte function, uint register)
+            => register switch { 0x10 => bar0, 0x14 => barHigh, _ => null };
     }
 
     private sealed class FakeMmio(bool available, byte[]? block, string? why = null) : IMmioReader
@@ -349,5 +350,24 @@ public class XhciFactsTests
             new FakePci(true, 0xFE000004), new FakeMmio(true, Capability()));
         Assert.NotNull(s.Mmio);
         Assert.Equal(0xFE000000UL, s.BarAddress);   // 低位元型別位被遮掉
+    }
+
+    [Fact]
+    public void SixtyFourBitBarRetainsHighAddress()
+    {
+        var s = XhciControllerReader.Read(@"PCI\VEN_1\0:1F.5",
+            new FakePci(true, 0xFE000004, barHigh: 2), new FakeMmio(true, Capability()));
+        Assert.NotNull(s.Mmio);
+        Assert.Equal(0x2FE000000UL, s.BarAddress);
+    }
+
+    [Fact]
+    public void MissingHighBarDoesNotReadLowAddress()
+    {
+        var s = XhciControllerReader.Read(@"PCI\VEN_1\0:1F.5",
+            new FakePci(true, 0xFE000004, barHigh: null), new FakeMmio(true, Capability()));
+        Assert.Null(s.Mmio);
+        Assert.Null(s.BarAddress);
+        Assert.Contains("高 32 位讀取失敗", s.Why);
     }
 }

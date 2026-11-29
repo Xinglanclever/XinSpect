@@ -124,7 +124,7 @@
         </Border>
 
         <!-- ══ 統計列：這張圖到底畫了幾顆、涵蓋率多少 ══ -->
-        <TextBlock Text="{Binding SummaryText, ElementName=HeatRoot}" FontSize="12" Margin="2,8,2,0"
+        <TextBlock Text="{Binding SummaryText, ElementName=HeatRoot, Converter={x:Static local:ProductTextConverter.Instance}, ConverterParameter=Composite}" FontSize="12" Margin="2,8,2,0"
                    TextAlignment="Center" TextWrapping="Wrap"
                    Foreground="{DynamicResource MutedInkBrush}"/>
 

@@ -5,6 +5,25 @@ using System.Windows.Media;
 
 namespace XinSpect;
 
+/// <summary>Explicit opt-in for application-owned prose, including nested product labels.
+/// Never use on provider identifiers, user content, or raw evidence.</summary>
+public sealed class ProductTextConverter : IValueConverter
+{
+    public static readonly ProductTextConverter Instance = new();
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        if (value is not string text) return value ?? "";
+        return (parameter as string) switch
+        {
+            "Known" => ProductTextProjection.LocalizeKnown(text),
+            "Composite" => string.Join(" ・ ", text.Split(" ・ ").Select(LanguageService.ProductText)),
+            _ => LanguageService.ProductText(text),
+        };
+    }
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+        => Binding.DoNothing;
+}
+
 /// <summary>true → Collapsed，false → Visible（用於空狀態訊息）。</summary>
 public sealed class InverseBoolToVisibilityConverter : IValueConverter
 {

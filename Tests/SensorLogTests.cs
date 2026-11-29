@@ -233,7 +233,7 @@ public sealed class SensorLogTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void WriteOrFlushFailuresCloseSessionAndRemainVisibleAfterStop(bool failOnFlush)
+    public async Task WriteOrFlushFailuresCloseSessionAndRemainVisibleAfterStop(bool failOnFlush)
     {
         var writer = new FailingWriter();
         var logger = new SensorLogService(() => Start, () => ReadTime, (_, _) => ("memory.csv", writer));
@@ -242,18 +242,20 @@ public sealed class SensorLogTests
         // Allow header initialization; fail when the data record or its flush is attempted.
         writer.FailDataWrite = !failOnFlush; writer.FailFlushNumber = failOnFlush ? 2 : int.MaxValue;
         logger.SampleFrame(settings, Frame(1, Start, reading));
+        await logger.DrainPendingAsync();
         Assert.False(logger.IsLogging); Assert.True(writer.Disposed); Assert.Equal(0, logger.RowCount);
         string fault = logger.StatusText; Assert.Contains("injected", fault); Assert.Contains("injected", logger.LastError);
         logger.StopLogging(); Assert.Equal(fault, logger.StatusText);
     }
 
     [Fact]
-    public void StopFlushFailureDoesNotClaimSuccessfulStopAndKeepsCompletedCounts()
+    public async Task StopFlushFailureDoesNotClaimSuccessfulStopAndKeepsCompletedCounts()
     {
         var writer = new FailingWriter();
         var logger = new SensorLogService(() => Start, () => ReadTime, (_, _) => ("memory.csv", writer));
         var settings = new SettingsService(false); var reading = Reading();
         logger.StartFrames(settings, [reading]); logger.SampleFrame(settings, Frame(1, Start, reading));
+        await logger.DrainPendingAsync();
         Assert.Equal(1, logger.RowCount); writer.FailFlushNumber = 3;
         logger.StopLogging();
         Assert.False(logger.IsLogging); Assert.True(writer.Disposed); Assert.Equal(1, logger.RowCount);
@@ -261,18 +263,19 @@ public sealed class SensorLogTests
     }
 
     [Fact]
-    public void FileCreationFailureIsVisibleAndDoesNotClaimAnOpenedFile()
+    public async Task FileCreationFailureIsVisibleAndDoesNotClaimAnOpenedFile()
     {
         var logger = new SensorLogService(() => Start, () => ReadTime, (_, _) => throw new IOException("injected create failure"));
         var settings = new SettingsService(false);
         logger.StartFrames(settings, [Reading()]); logger.SampleFrame(settings, Frame(1, Start, Reading()));
+        await logger.DrainPendingAsync();
         Assert.False(logger.IsLogging); Assert.Equal("—", logger.CurrentFile); Assert.Equal(0, logger.RowCount);
         Assert.Contains("injected create failure", logger.StatusText);
         logger.StopLogging(); Assert.Contains("injected create failure", logger.StatusText);
     }
 
     [Fact]
-    public void MixedFailureStatusLocalizesOnlyTheProductPrefixAcrossLanguages()
+    public async Task MixedFailureStatusLocalizesOnlyTheProductPrefixAcrossLanguages()
     {
         const string raw = "C:\\記憶體\\sensor.csv: access denied";
         var logger = new SensorLogService(() => Start, () => ReadTime, (_, _) => throw new IOException(raw));
@@ -280,6 +283,7 @@ public sealed class SensorLogTests
         var reading = Reading();
         logger.StartFrames(settings, [reading]);
         logger.SampleFrame(settings, Frame(1, Start, reading));
+        await logger.DrainPendingAsync();
         Assert.Equal(raw, logger.LastError);
 
         var oldEnglish = LanguageService.IsEnglish;
@@ -299,15 +303,79 @@ public sealed class SensorLogTests
     }
 
     [Fact]
-    public void HeaderFlushFailureClosesWriterAndKeepsPrimaryFailure()
+    public async Task HeaderFlushFailureClosesWriterAndKeepsPrimaryFailure()
     {
         var writer = new FailingWriter { FailFlushNumber = 1 };
         var logger = new SensorLogService(() => Start, () => ReadTime, (_, _) => ("memory.csv", writer));
         var settings = new SettingsService(false);
         logger.StartFrames(settings, [Reading()]); logger.SampleFrame(settings, Frame(1, Start, Reading()));
+        await logger.DrainPendingAsync();
         Assert.False(logger.IsLogging); Assert.True(writer.Disposed); Assert.Equal(0, logger.RowCount);
         Assert.Contains("injected flush failure", logger.StatusText);
         logger.StopLogging(); Assert.Contains("injected flush failure", logger.StatusText);
+    }
+
+    [Fact]
+    public async Task BlockedFileCreationDoesNotBlockSamplingAndStopDrainsAcceptedFrames()
+    {
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var output = new StringWriter();
+        long now = Start;
+        var logger = new SensorLogService(() => now, () => ReadTime, (_, _) =>
+        {
+            entered.Set(); release.Wait(); return ("memory.csv", output);
+        });
+        var settings = new SettingsService(false);
+        logger.StartFrames(settings, [Reading()]);
+        try
+        {
+            await Task.Run(() => logger.SampleFrame(settings, Frame(1, Start, Reading()))).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(entered.Wait(5000));
+            now += Stopwatch.Frequency * 2;
+            logger.SampleFrame(settings, Frame(2, now, Reading(value: 51)));
+            Task stop = logger.StopLoggingAsync();
+            Assert.False(stop.IsCompleted);
+            Assert.Equal(0, logger.RowCount); // Queued frames are not claimed as flushed records.
+            release.Set();
+            await stop.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(logger.IsLogging); Assert.Equal(2, logger.RowCount);
+            Assert.Equal(new[] { "45.25", "51" }, Data(output.ToString()).Select(row => row["Value"]));
+        }
+        finally { release.Set(); await logger.StopLoggingAsync(); }
+    }
+
+    [Fact]
+    public async Task FullQueueStopsExplicitlyWithoutLosingPreviouslyAcceptedFrames()
+    {
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var output = new StringWriter();
+        long now = Start;
+        var logger = new SensorLogService(() => now, () => ReadTime, (_, _) =>
+        {
+            entered.Set(); release.Wait(); return ("memory.csv", output);
+        });
+        var settings = new SettingsService(false);
+        logger.StartFrames(settings, [Reading()]);
+        try
+        {
+            logger.SampleFrame(settings, Frame(1, now, Reading()));
+            Assert.True(entered.Wait(5000));
+            for (int i = 0; i <= SensorLogService.QueueCapacity; i++)
+            {
+                now += Stopwatch.Frequency * 2;
+                logger.SampleFrame(settings, Frame(i + 2, now, Reading()));
+            }
+            Assert.Contains("queue is full", logger.LastError);
+            release.Set();
+            await logger.StopLoggingAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(logger.IsLogging);
+            Assert.Equal(SensorLogService.QueueCapacity + 1, logger.RowCount);
+            Assert.Equal(logger.RowCount, Data(output.ToString()).Count);
+            Assert.Contains("rejected frame was not written", logger.StatusText);
+        }
+        finally { release.Set(); await logger.StopLoggingAsync(); }
     }
 
     private sealed class FailingWriter : StringWriter

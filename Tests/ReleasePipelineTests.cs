@@ -51,6 +51,7 @@ public class ReleasePipelineTests
         Assert.Contains("$P-bridge\\BlueSquadronBridge.exe", s, StringComparison.Ordinal); // 不得回用舊版固定目錄
         Assert.Contains("& cmd /c $driverBat", s, StringComparison.Ordinal); // XsRegProbe.sys 每版重編
         Assert.Contains("publish_release.py", s, StringComparison.Ordinal);       // gh 已死，走 REST
+        Assert.Contains("--publish-when-complete", s, StringComparison.Ordinal); // 所有資產逐一驗完才公開 release
         Assert.Contains("verify-release.ps1", s, StringComparison.Ordinal);       // 發佈後驗證
         Assert.Contains("docs：README 主程式位元組數", s, StringComparison.Ordinal); // 位元組數 docs commit
         Assert.Contains("RELEASE-FAIL", s, StringComparison.Ordinal);      // 任一步失敗立即中止
@@ -107,10 +108,9 @@ public class ReleasePipelineTests
         Assert.Contains("XinSpect-Encyclopedia.html", release, StringComparison.Ordinal);
         Assert.Contains("百科.html", release, StringComparison.Ordinal);
         Assert.Contains("eleven assets + SHA256SUMS.txt", release, StringComparison.Ordinal);
-        Assert.Contains("XinSpectDeploy-zh.zip", release, StringComparison.Ordinal);
-        Assert.Contains("CreateEntryFromFile", release, StringComparison.Ordinal);
-        Assert.Contains("@('XinSpectDeploy-zh.zip', $zhZip)", release, StringComparison.Ordinal);
-        Assert.DoesNotContain("@('XinSpect部署器.exe', 'Installer\\XinSpect部署器.exe')", release, StringComparison.Ordinal);
+        Assert.Contains("@('XinSpect部署器.exe', $zhExe)", release, StringComparison.Ordinal);
+        Assert.DoesNotContain("XinSpectDeploy-zh.zip", release, StringComparison.Ordinal);
+        Assert.DoesNotContain("CreateEntryFromFile", release, StringComparison.Ordinal);
 
         string mirrors = ReadAll(RepoFile("Tools", "sync-mirrors.py"));
         Assert.Contains("XinSpect-Encyclopedia.html", mirrors, StringComparison.Ordinal);

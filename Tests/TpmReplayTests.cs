@@ -118,9 +118,10 @@ public class TpmReplayTests
             createContext: () => (nint)1,
             submit: (ctx, cmd) =>
             {
-                // PCR read 命令的 handle 在位移 10（u32 大端）——只有被 log 覆蓋的 PCR 會被查
+                // PCR_Read has no handle. Count@10=1; PCR1 is bit1 of the selection mask.
                 uint idx = (uint)((cmd[10] << 24) | (cmd[11] << 16) | (cmd[12] << 8) | cmd[13]);
                 Assert.Equal(1u, idx);
+                Assert.Equal(2, cmd[17]);
                 var resp = BuildPcrResponse(expected);
                 return (0u, resp, (uint)resp.Length);
             },
@@ -204,14 +205,5 @@ public class TpmReplayTests
     private static readonly DateTimeOffset At = new(2026, 10, 11, 0, 0, 0, TimeSpan.Zero);
 
     /// <summary>合成 TPM2 PCR read 回應（tag u16 + paramSize u32 + rc u32 + updateCounter u32 + digest）。</summary>
-    private static byte[] BuildPcrResponse(byte[] digest)
-    {
-        var b = new List<byte>();
-        void U16(ushort v) { b.Add((byte)(v >> 8)); b.Add((byte)v); }
-        void U32(uint v) { b.Add((byte)(v >> 24)); b.Add((byte)(v >> 16)); b.Add((byte)(v >> 8)); b.Add((byte)v); }
-        U16(0x8002); U32((uint)(12 + digest.Length)); U32(0);
-        U16((ushort)digest.Length);
-        b.AddRange(digest);
-        return b.ToArray();
-    }
+    private static byte[] BuildPcrResponse(byte[] digest) => TpmWireFixture.Pcr(digest, 1);
 }

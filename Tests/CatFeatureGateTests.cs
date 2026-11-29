@@ -5,6 +5,22 @@ namespace XinSpect.Tests;
 public sealed class CatFeatureGateTests
 {
     [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(null, false)]
+    public void 所有語言都必須明確同意而取消或關閉預設拒絕(bool? response, bool expected)
+        => Assert.Equal(expected, CatFeatureGate.EvaluateConsent(() => response));
+
+    [Fact]
+    public void 英語風險提示完整且不含中文()
+    {
+        string text = CatFeatureGate.ConsentPrompt(AppLanguage.English);
+        Assert.Contains("data loss", text, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("hardware damage", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotMatch("[\u3400-\u9fff]", text);
+    }
+
+    [Theory]
     [InlineData("oc")]
     [InlineData("gpuoc")]
     public void 超頻頁必須先通過貓咪確認(string key)

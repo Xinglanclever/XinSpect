@@ -2,146 +2,116 @@ using Xunit;
 
 namespace XinSpect.Tests;
 
-/// <summary>
-/// WinRing0 實體記憶體後端與 MMIO 後端裁決鏈的<b>降級契約</b>。
-/// </summary>
-/// <remarks>
-/// 慣例同 <see cref="WinRing0BridgeTests"/>：特權層只測降級路徑，成功路徑會真的開核心驅動，
-/// 測試套件不做這種事（裁決鏈的預設工廠也因此絕不在測試中呼叫——那會觸發 Ring0.Open()）；
-/// 成功路徑的正確性由服務層假件測試（SpiFlashTests／MchbarTests／EcamAerTests）覆蓋。
-/// 釘住的重點：橋接失敗時不得聲稱可讀，裁決鏈落空時原因必須把每個後端為什麼不行說清楚——
-/// 假的「可讀」會讓服務層把 0／0xFF 當資料解讀，正是驗機功能最不能犯的錯。
-/// </remarks>
-public class WinRing0MmioReaderTests
+public sealed class WinRing0MmioReaderTests
 {
     [Fact]
-    public void 失敗橋接不得聲稱支援實體記憶體讀取()
+    public void 失敗橋接必須三態並保留原因()
     {
-        using var bridge = WinRing0Bridge.CreateFailed("測試用的失敗橋接");
-
+        using var bridge = WinRing0Bridge.CreateFailed("橋接掛了");
+        using var reader = new WinRing0MmioReader(bridge);
         Assert.False(bridge.MemoryReadAvailable);
         Assert.Null(bridge.ReadMemoryBlock(0xFED10000, 0x88));
-    }
-
-    [Fact]
-    public void 失敗橋接下的讀取者必須三態並帶原因()
-    {
-        using var reader = new WinRing0MmioReader(WinRing0Bridge.CreateFailed("橋接掛了"));
-
         Assert.False(reader.Available);
-        Assert.Equal("橋接掛了", reader.UnavailableReason);
-
-        var block = reader.ReadBlock(0xFED10000, 0x88);
-        Assert.Null(block);
+        Assert.Null(reader.ReadBlock(0xFED10000, 0x88));
         Assert.Equal("橋接掛了", reader.LastFailReason);
     }
 
-    private sealed class FakeMmio : IMmioReader, IDisposable
+    [Theory]
+    [InlineData(KernelBackendMode.Auto)]
+    [InlineData(KernelBackendMode.SandboxOnly)]
+    public void 非通用模式不得建立WinRing0或執行探測(KernelBackendMode mode)
     {
-        /// <summary>Readable=false 用來模擬「方法存在、Available 為真，但實際讀取一律失敗」——
-        /// 2026-11-01 在實機上看到的 WinRing0 行為。</summary>
-        public FakeMmio(bool available, string reason, bool readable = false)
-        {
-            Available = available; UnavailableReason = reason; Readable = readable;
-        }
+        int creates = 0, probes = 0;
+        var fallback = new FakeMmio(true, true);
+        var chosen = MmioBackendSelector.Select(() => { creates++; return new FakeMmio(true, true); },
+            () => fallback, _ => { probes++; return true; }, () => mode);
+        Assert.Same(fallback, chosen); Assert.Equal(0, creates); Assert.Equal(0, probes);
+        Assert.Equal(0, fallback.ReadCount);
+    }
 
-        public bool Available { get; }
-        public string? UnavailableReason { get; }
-        public bool Readable { get; }
+    [Fact]
+    public void 通用模式仍拒絕未綁定範圍且每次讀取重查撤銷()
+    {
+        var mode = KernelBackendMode.UniversalAllowed;
+        int reads = 0;
+        using var reader = new WinRing0MmioReader((_, length) => { reads++; return new byte[length]; }, () => mode);
+        Assert.True(reader.Available);
+        Assert.Null(reader.ReadBlock(0, 16)); Assert.Null(reader.ReadBlock(0x100000, 16));
+        Assert.Null(reader.ReadBlock(0xFED10000, 16)); Assert.Equal(0, reads);
+        var scoped = MmioRegionAccess.Bind(reader, 0xFED10000, 4096, "PCI SPIBAR fixture");
+        Assert.Equal(16, scoped.ReadBlock(0xFED10020, 16)!.Length); Assert.Equal(1, reads);
+        mode = KernelBackendMode.Auto;
+        Assert.False(reader.Available); Assert.Null(scoped.ReadBlock(0xFED10020, 16)); Assert.Equal(1, reads);
+    }
+
+    [Theory]
+    [InlineData(0xFED0FFFFUL, 16)]
+    [InlineData(0xFED10FFFUL, 2)]
+    [InlineData(0xFED10000UL, 0)]
+    [InlineData(0xFED10000UL, -1)]
+    [InlineData(0xFED10000UL, 4097)]
+    [InlineData(ulong.MaxValue, 2)]
+    public void 越界溢位或過大讀取在碰驅動前拒絕(ulong address, int length)
+    {
+        var backend = new FakeMmio(true, true);
+        var scoped = MmioRegionAccess.Bind(backend, 0xFED10000, 0x1000, "PCI BAR fixture");
+        Assert.Null(scoped.ReadBlock(address, length)); Assert.Equal(0, backend.ReadCount);
+        Assert.Contains("範圍", scoped.LastFailReason);
+    }
+
+    [Fact]
+    public void 無效來源範圍不讀取而邊界內完整4096可讀()
+    {
+        var backend = new FakeMmio(true, true);
+        Assert.False(MmioRegionAccess.Bind(backend, ulong.MaxValue - 1, 4, "overflow").Available);
+        Assert.Null(MmioRegionAccess.Bind(backend, 0, 4096, "RAM").ReadBlock(0, 16));
+        Assert.Equal(0, backend.ReadCount);
+        var scoped = MmioRegionAccess.Bind(backend, 0xFED10000, 4096, "BAR");
+        Assert.Equal(4096, scoped.ReadBlock(0xFED10000, 4096)!.Length);
+        Assert.Equal(1, backend.ReadCount);
+    }
+
+    [Fact]
+    public void 主力實讀失敗才讀同一授權範圍的備援而不探低位RAM()
+    {
+        var primary = new FakeMmio(true, false); var fallback = new FakeMmio(true, true);
+        var chosen = MmioBackendSelector.Select(() => primary, () => fallback, readMode: () => KernelBackendMode.UniversalAllowed);
+        Assert.Equal(0, primary.ReadCount); Assert.Equal(0, fallback.ReadCount);
+        var scoped = MmioRegionAccess.Bind(chosen, 0xFED10000, 4096, "PCI SPIBAR fixture");
+        Assert.Equal(16, scoped.ReadBlock(0xFED10020, 16)!.Length);
+        Assert.Equal(new[] { 0xFED10020UL }, primary.Addresses);
+        Assert.Equal(primary.Addresses, fallback.Addresses);
+        ((IDisposable)chosen).Dispose(); Assert.Equal(1, primary.DisposeCount); Assert.Equal(1, fallback.DisposeCount);
+    }
+
+    [Fact]
+    public void 可讀主力成功時不向備援發出讀取()
+    {
+        var primary = new FakeMmio(true, true); var fallback = new FakeMmio(true, true);
+        var chosen = MmioBackendSelector.Select(() => primary, () => fallback, readMode: () => KernelBackendMode.UniversalAllowed);
+        Assert.NotNull(MmioRegionAccess.Bind(chosen, 0xFED10000, 4096, "BAR").ReadBlock(0xFED10000, 16));
+        Assert.Equal(1, primary.ReadCount); Assert.Equal(0, fallback.ReadCount);
+        ((IDisposable)chosen).Dispose();
+    }
+
+    [Fact]
+    public void 兩者皆不可用時帶完整原因並交還資源()
+    {
+        var primary = new FakeMmio(false, false, "HVCI 封鎖"); var fallback = new FakeMmio(false, false, "驅動裝置不存在");
+        var chosen = MmioBackendSelector.Select(() => primary, () => fallback, readMode: () => KernelBackendMode.UniversalAllowed);
+        Assert.False(chosen.Available); Assert.Contains("HVCI 封鎖", chosen.UnavailableReason);
+        Assert.Contains("驅動裝置不存在", chosen.UnavailableReason);
+        Assert.Equal(1, primary.DisposeCount); Assert.Equal(1, fallback.DisposeCount);
+    }
+
+    private sealed class FakeMmio(bool available, bool readable, string? reason = null) : IMmioReader, IDisposable
+    {
+        public bool Available => available; public string? UnavailableReason => reason;
+        public string? LastFailReason => readable ? null : "讀取失敗（假件）";
         public int DisposeCount { get; private set; }
-        public int ReadCount { get; private set; }
-        public string? LastFailReason => Readable ? null : "讀取失敗（假件）";
-
-        public byte[]? ReadBlock(ulong physicalAddress, int length)
-        {
-            ReadCount++;
-            return Readable ? new byte[length] : null;
-        }
-
+        public int ReadCount => Addresses.Count;
+        public List<ulong> Addresses { get; } = [];
+        public byte[]? ReadBlock(ulong address, int length) { Addresses.Add(address); return readable ? new byte[length] : null; }
         public void Dispose() => DisposeCount++;
-    }
-
-    [Fact]
-    public void 主力可用時直接回主力且不打擾備援()
-    {
-        var primary = new FakeMmio(true, "", readable: true);
-        var fallback = new FakeMmio(true, "");
-        try
-        {
-            var chosen = MmioBackendSelector.Select(() => primary, () => fallback);
-
-            Assert.Same(primary, chosen);
-            Assert.Equal(0, primary.DisposeCount);
-            Assert.Equal(0, fallback.DisposeCount); // 主力可用 → 備援工廠根本不該被呼叫
-        }
-        finally { primary.Dispose(); fallback.Dispose(); }
-    }
-
-    [Fact]
-    public void 主力不可用時備援接手且主力被交還()
-    {
-        var primary = new FakeMmio(false, "主力掛了");
-        var fallback = new FakeMmio(true, "");
-        var chosen = MmioBackendSelector.Select(() => primary, () => fallback);
-        try
-        {
-            Assert.Same(fallback, chosen);
-            Assert.Equal(1, primary.DisposeCount);
-            Assert.Equal(0, fallback.DisposeCount);
-        }
-        finally { fallback.Dispose(); }
-    }
-
-    [Fact]
-    public void 主力聲稱可讀但探測失敗時備援接手()
-    {
-        // 這就是 2026-11-01 實機上的 WinRing0：MemoryReadAvailable=true、MSR 也通，
-        // 但實體記憶體讀取一律回 false。只看 Available 會讓這條路永遠選不到備援。
-        var primary = new FakeMmio(true, "", readable: false);
-        var fallback = new FakeMmio(true, "", readable: true);
-        var chosen = MmioBackendSelector.Select(() => primary, () => fallback);
-        try
-        {
-            Assert.Same(fallback, chosen);
-            Assert.Equal(1, primary.DisposeCount);
-            // 探測打兩個位址（0x0、0x100000）就夠了，不該把整條備援也拿來試讀。
-            Assert.Equal(2, primary.ReadCount);
-            Assert.Equal(0, fallback.ReadCount);
-        }
-        finally { fallback.Dispose(); }
-    }
-
-    [Fact]
-    public void 探測失敗且備援也不可用時原因要說明宣稱可讀但讀失敗()
-    {
-        var primary = new FakeMmio(true, "", readable: false);
-        var fallback = new FakeMmio(false, "驅動裝置不存在");
-        var chosen = MmioBackendSelector.Select(() => primary, () => fallback);
-        try
-        {
-            Assert.IsType<UnavailableMmioReader>(chosen);
-            Assert.Contains("宣稱可讀", chosen.UnavailableReason);
-            Assert.Contains("0x100000", chosen.UnavailableReason);
-            Assert.Contains("驅動裝置不存在", chosen.UnavailableReason);
-        }
-        finally { fallback.Dispose(); }
-    }
-
-    [Fact]
-    public void 兩者皆不可用時回帶完整原因的三態件()
-    {
-        var primary = new FakeMmio(false, "HVCI 封鎖");
-        var fallback = new FakeMmio(false, "驅動裝置不存在");
-        var chosen = MmioBackendSelector.Select(() => primary, () => fallback);
-        try
-        {
-            Assert.IsType<UnavailableMmioReader>(chosen);
-            Assert.False(chosen.Available);
-            Assert.Equal("WinRing0 實體記憶體不可用（HVCI 封鎖）；XsRegProbe 不可用（驅動裝置不存在）", chosen.UnavailableReason);
-            Assert.Null(chosen.ReadBlock(0xFED10000, 0x88));
-            Assert.Equal(1, primary.DisposeCount);
-            Assert.Equal(1, fallback.DisposeCount);
-        }
-        finally { primary.Dispose(); fallback.Dispose(); }
     }
 }

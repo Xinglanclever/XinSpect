@@ -7,7 +7,7 @@ namespace XinSpect;
 /// 未收錄的字串保留原文；不得以通用文字取代裝置身份、使用者內容或未知來源資料。
 /// Tests/EnglishCatalogCoverageTests.cs 檢查可見 XAML、英文殘留與模板引數。
 /// </summary>
-public static class EnglishStrings
+public static partial class EnglishStrings
 {
     private static readonly Dictionary<string, string> Map = new()
     {
@@ -1604,7 +1604,7 @@ public static class EnglishStrings
         ["延伸 CPUID"] = "Extended CPUID",
         ["影像資料率"] = "Video data rate",
         ["感測器初始化失敗（溫度/頻率不可用）："] = "Sensor initialization failed (temperature/clock unavailable): ",
-        ["授權通道"] = "Licensed channels",
+        ["授權通道"] = "License channel",
         ["接收（主機 → 卡）"] = "Received (host → card)",
         ["描述"] = "Description",
         ["支援指令集"] = "Supported instruction sets",
@@ -2325,6 +2325,7 @@ public static class EnglishStrings
         ["清除選取"] = "Clear selection",
         ["版本 3.33 ・ ULTIMA XXXIII ・ 便攜單一執行檔"] = "Version 3.33 · ULTIMA XXXIII · Portable single-file executable",
         ["版本 3.34 ・ ULTIMA XXXIV ・ 便攜單一執行檔"] = "Version 3.34 · ULTIMA XXXIV · Portable single-file executable",
+        ["版本 3.35 ・ ULTIMA XXXV ・ 便攜單一執行檔"] = "Version 3.35 · ULTIMA XXXV · Portable single-file executable",
         ["獨立桌面視窗 · 不會注入遊戲"] = "Separate desktop window · No game injection",
         ["現值 "] = "Current ",
         ["由人類和多個 AI 模型協力完成。"] = "Created by a human working with several AI models.",
@@ -3869,8 +3870,20 @@ public static class EnglishStrings
 
     private static Dictionary<string, string>? _reverse;
 
+    static EnglishStrings()
+    {
+        AddV335ScreenText();
+        AddV335CeilingResults();
+    }
+
     /// <summary>查英文翻譯；未收錄回 null（呼叫方回退繁中原文）。</summary>
     public static string? Lookup(string zh) => Map.TryGetValue(zh, out var en) ? en : null;
+
+    /// <summary>Translate a product label or formatted template without changing the active language.</summary>
+    public static string TranslateUi(string text) => UiTextTranslation.ToEnglish(text);
+
+    /// <summary>Application-owned prose only; never pass device identities, paths or user content.</summary>
+    public static string TranslateProductText(string text) => UiTextTranslation.ToEnglishProductText(text);
 
     /// <summary>
     /// 反查：英文字串 → 對應的繁中原文鍵；查不到回 null。

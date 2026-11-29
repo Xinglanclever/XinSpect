@@ -21,6 +21,7 @@ internal static class WpfLocalizationBridge
         internal bool WatchNonvisual;
         internal bool WindowCloseHooked;
         internal bool PopupLifecycleHooked;
+        internal bool InlineRefreshPending;
         internal EventHandler? PanelLayoutUpdated;
         internal readonly HashSet<UIElement> PanelChildren = [];
         internal readonly Dictionary<FrameworkElement, RoutedEventHandler> PanelPendingLoads = [];
@@ -178,8 +179,15 @@ internal static class WpfLocalizationBridge
                     if (States.TryGetValue(node, out var state))
                     {
                         state.Simplified = LanguageService.IsSimplified;
-                        foreach (var property in state.Watches.Keys.ToArray())
-                            BindingOperations.GetBindingExpressionBase(node, property)?.UpdateTarget();
+                        // A Run may still be updating its TextContainer when its binding
+                        // raises a property notification. Translate only after transfer ends.
+                        _updating++;
+                        try
+                        {
+                            foreach (var property in state.Watches.Keys.ToArray())
+                                BindingOperations.GetBindingExpressionBase(node, property)?.UpdateTarget();
+                        }
+                        finally { _updating--; }
                     }
                     Process(node, LanguageService.IsSimplified);
                 }
@@ -266,7 +274,12 @@ internal static class WpfLocalizationBridge
             switch (target)
             {
                 case SectionHead: Translate(target, SectionHead.TextProperty, state); break;
-                case FieldRow: Translate(target, FieldRow.LabelProperty, state); break;
+                case FieldRow:
+                    Translate(target, FieldRow.LabelProperty, state);
+                    if (BindingOperations.GetBinding(target, FieldRow.ValueProperty)?.Converter
+                        is ProductTextConverter or ChineseConverter or LangFormatConverter)
+                        Translate(target, FieldRow.ValueProperty, state);
+                    break;
                 case RadialGauge:
                     Translate(target, RadialGauge.CaptionProperty, state);
                     Translate(target, RadialGauge.UnitProperty, state); break;
@@ -295,6 +308,9 @@ internal static class WpfLocalizationBridge
         var binding = BindingOperations.GetBindingBase(target, property);
         bool defaultWritesBack = property.GetMetadata(target.GetType()) is FrameworkPropertyMetadata { BindsTwoWayByDefault: true };
         if (CanWriteSource(binding, defaultWritesBack)) return;
+        // Product converters own the complete projection, including Known/raw preservation.
+        // Keep the watch above for language refresh, but never convert their output twice.
+        if (binding is Binding { Converter: ProductTextConverter }) return;
         if (bound && ((!LanguageService.GetIsUiText(target) && !CanTranslateBinding(binding))
                       || !UiTextTranslation.ContainsChinese(text))) return;
         string localized = LanguageService.FromOriginal(target, property.Name, text, state.Simplified,
@@ -320,6 +336,17 @@ internal static class WpfLocalizationBridge
         EventHandler handler = (_, _) =>
         {
             if (_updating != 0) return;
+            if (target is Run)
+            {
+                if (state.InlineRefreshPending) return;
+                state.InlineRefreshPending = true;
+                target.Dispatcher.BeginInvoke(DispatcherPriority.DataBind, new Action(() =>
+                {
+                    state.InlineRefreshPending = false;
+                    if (target is FrameworkContentElement { IsLoaded: true }) Process(target, state.Simplified);
+                }));
+                return;
+            }
             Process(target, state.Simplified);
             if (property == FrameworkElement.ToolTipProperty || property == FrameworkElement.ContextMenuProperty
                 || property == Popup.ChildProperty)
@@ -422,7 +449,7 @@ internal static class WpfLocalizationBridge
         if (binding is MultiBinding multi) return multi.Bindings.All(CanTranslateBinding);
         if (binding is PriorityBinding priority) return priority.Bindings.All(CanTranslateBinding);
         if (binding is not Binding single) return true;
-        if (single.Converter is ChineseConverter or LangFormatConverter) return true;
+        if (single.Converter is ChineseConverter or LangFormatConverter or ProductTextConverter) return true;
         // 只自動處理具名呈現欄位。硬體、Registry、對話或未知來源資料須保留，不能靠黑名單猜。
         // 其他產品文案可明確選用 Lang converter 或 IsUiText。
         string path = single.Path?.Path ?? "";

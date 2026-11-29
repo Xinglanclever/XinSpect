@@ -158,7 +158,7 @@
                                     <DataTemplate>
                                         <Border Background="{DynamicResource Surface2Brush}" CornerRadius="5"
                                                 Padding="10,5" Margin="0,0,6,6">
-                                            <TextBlock Style="{StaticResource FieldValue}" Text="{Binding}"/>
+                                            <TextBlock Style="{StaticResource FieldValue}" Text="{Binding Converter={x:Static local:ProductTextConverter.Instance}}"/>
                                         </Border>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
@@ -188,7 +188,7 @@
                             <ItemsControl ItemsSource="{Binding CpuTopology.Caches}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <local:FieldRow Label="{Binding Label}" Value="{Binding Detail}"/>
+                                        <local:FieldRow Label="{Binding Label}" Value="{Binding Detail, Converter={x:Static local:ProductTextConverter.Instance}}"/>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
@@ -205,12 +205,12 @@
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0" Margin="0,0,10,0">
-                                <local:FieldRow Label="實體封裝 (插槽)" Value="{Binding CpuTopology.PackagesText}"/>
-                                <local:FieldRow Label="同步多執行緒" Value="{Binding CpuTopology.SmtText}"/>
+                                <local:FieldRow Label="實體封裝 (插槽)" Value="{Binding CpuTopology.PackagesText, Converter={x:Static local:ProductTextConverter.Instance}}"/>
+                                <local:FieldRow Label="同步多執行緒" Value="{Binding CpuTopology.SmtText, Converter={x:Static local:ProductTextConverter.Instance}}"/>
                             </StackPanel>
                             <StackPanel Grid.Column="1" Margin="10,0,0,0">
-                                <local:FieldRow Label="NUMA 節點" Value="{Binding CpuTopology.NumaText}"/>
-                                <local:FieldRow Label="處理器群組" Value="{Binding CpuTopology.GroupsText}"/>
+                                <local:FieldRow Label="NUMA 節點" Value="{Binding CpuTopology.NumaText, Converter={x:Static local:ProductTextConverter.Instance}}"/>
+                                <local:FieldRow Label="處理器群組" Value="{Binding CpuTopology.GroupsText, Converter={x:Static local:ProductTextConverter.Instance}}"/>
                             </StackPanel>
                         </Grid>
                     </StackPanel>
@@ -233,7 +233,7 @@
                                 <DataTemplate>
                                     <Border Background="{DynamicResource Surface2Brush}" CornerRadius="5"
                                             Padding="10,5" Margin="0,0,6,6">
-                                        <TextBlock Style="{StaticResource FieldValue}" Text="{Binding}"/>
+                                        <TextBlock Style="{StaticResource FieldValue}" Text="{Binding Converter={x:Static local:ProductTextConverter.Instance}}"/>
                                     </Border>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
@@ -595,7 +595,7 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                     <TextBlock Style="{StaticResource FieldLabel}" Margin="0,6,0,0" TextWrapping="Wrap"
-                               Text="「共用上界」是 CPUID 給的可定址邏輯處理器數（EAX 25:14＋1），硬體會向上取到 2 的冪次，只能當上界看：18 核 36 執行緒的 L3 會回「最多 64 執行緒」，那不代表有 64 個核心。「含括下層」讀 EDX 位 1；L1 之下沒有更低階快取，這一欄對它沒有意義，故留「—」。"/>
+                               local:LanguageService.IsUiText="True" Text="「共用上界」是 CPUID 給的可定址邏輯處理器數（EAX 25:14＋1），硬體會向上取到 2 的冪次，只能當上界看：18 核 36 執行緒的 L3 會回「最多 64 執行緒」，那不代表有 64 個核心。「含括下層」讀 EDX 位 1；L1 之下沒有更低階快取，這一欄對它沒有意義，故留「—」。"/>
 
                     <TextBlock Style="{StaticResource FieldLabel}" Margin="0,12,0,4" Text="{Binding CpuId.FrequencyText, Converter={x:Static local:LangFormatConverter.Instance}, ConverterParameter='標稱頻率：{0}'}"/>
 
@@ -613,7 +613,7 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                     <TextBlock Style="{StaticResource FieldLabel}" Margin="0,6,0,0" TextWrapping="Wrap"
-                               Text="每一列的數字是「該層在上一層範圍內的邏輯處理器數」（EBX 15:0），不是那一層有幾個實例：SMT 層是每個核心的執行緒數，核心層是每個封裝的邏輯處理器數（18 核 36 執行緒會回 36）。"/>
+                               local:LanguageService.IsUiText="True" Text="每一列的數字是「該層在上一層範圍內的邏輯處理器數」（EBX 15:0），不是那一層有幾個實例：SMT 層是每個核心的執行緒數，核心層是每個封裝的邏輯處理器數（18 核 36 執行緒會回 36）。"/>
 
                     <TextBlock Style="{StaticResource FieldLabel}" Margin="0,12,0,4"
                                Text="{Binding CpuId.Features.Count, Mode=OneWay, Converter={x:Static local:LangFormatConverter.Instance}, ConverterParameter='指令集與功能位元（{0} 項支援）'}"/>

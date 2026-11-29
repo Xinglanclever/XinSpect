@@ -65,6 +65,8 @@ internal static class Book
                 int sp = head.IndexOf(' ');
                 string number = sp > 0 ? head[..sp] : "";
                 string title = sp > 0 ? head[(sp + 1)..] : head;
+                var appendix = System.Text.RegularExpressions.Regex.Match(head, @"^附錄\s+([A-Z](?:-\d+)?)\s+(.+)$");
+                if (appendix.Success) { number = appendix.Groups[1].Value; title = appendix.Groups[2].Value; }
                 current = new Section(number, title, part, i, Markdown.Length - 1);
                 Sections.Add(current);
             }
@@ -134,7 +136,7 @@ internal static class Book
         Console.WriteLine();
 
         int width;
-        try { width = Math.Max(80, Console.WindowWidth - 2); }
+        try { width = Tui.IsOutputCaptured ? Math.Max(12, Console.WindowWidth - 5) : Math.Max(80, Console.WindowWidth - 2); }
         catch { width = 100; }   // 重定向輸出時 WindowWidth 會丟 IOException，退回 100 欄
         for (int i = sec.StartLine + 1; i <= sec.EndLine; i++)
         {
@@ -211,6 +213,8 @@ internal static class Book
         arg = arg.Trim();
         if (arg.EndsWith('.'))
             arg = arg[..^1];
+        if (Sections.Any(s => s.Number.Equals(arg, StringComparison.OrdinalIgnoreCase)))
+        { ShowSection(arg); return; }
         if (int.TryParse(arg, out int part) && !arg.Contains('.'))
         {
             ShowPart(part);
@@ -223,6 +227,34 @@ internal static class Book
         }
         Search(arg);
     }
+
+    internal static MenuResultInfo ResultInfo(string? arg)
+    {
+        string title = InteractiveMenu.Text("曦覽百科", "ENCYCLOPEDIA");
+        arg = arg?.Trim().TrimEnd('.') ?? "";
+        MenuCommand Link(string number, string label) => new("book " + number, "", label, Replay: "book " + number);
+        if (arg.Length == 0) return new MenuResultInfo(title, Sections.GroupBy(s => s.PartTitle)
+            .Where(g => PartNumber(g.Key) is not null).Select(g => Link(PartNumber(g.Key)!.Value.ToString(), g.Key)).ToArray());
+        if (int.TryParse(arg, out int part) && !arg.Contains('.')) return new MenuResultInfo(title,
+            Sections.Where(s => PartNumber(s.PartTitle) == part).Select(s => Link(s.Number, s.Title)).ToArray(), "book");
+        if (Sections.Any(s => s.Number.Equals(arg, StringComparison.OrdinalIgnoreCase))
+            || (arg.Contains('.') && arg.Split('.')[0].Length <= 2 && int.TryParse(arg.Split('.')[0], out _)))
+        {
+            int index = Sections.FindIndex(s => s.Number.Equals(arg, StringComparison.OrdinalIgnoreCase));
+            return index < 0 ? new MenuResultInfo(title, ParentCommand: "book")
+                : new MenuResultInfo(title, ParentCommand: "book " + PartNumber(Sections[index].PartTitle),
+                    PreviousCommand: index > 0 ? "book " + Sections[index - 1].Number : null,
+                    NextCommand: index + 1 < Sections.Count ? "book " + Sections[index + 1].Number : null);
+        }
+        return new MenuResultInfo(title, Sections.Where(s => s.Title.Contains(arg, StringComparison.OrdinalIgnoreCase)
+            || s.Number.Contains(arg, StringComparison.OrdinalIgnoreCase) || s.PartTitle.Contains(arg, StringComparison.OrdinalIgnoreCase))
+            .Take(30).Select(s => Link(s.Number, s.Title)).ToArray(), "book");
+    }
+
+    internal static IReadOnlyList<string> CompletionArguments(string prefix)
+        => Sections.GroupBy(s => s.PartTitle).Where(g => PartNumber(g.Key) is not null)
+            .Select(g => PartNumber(g.Key)!.Value.ToString()).Concat(Sections.Select(s => s.Number))
+            .Where(value => value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).Distinct().ToArray();
 
     // ── markdown 輕量渲染 ────────────────────────────────────────────────
 

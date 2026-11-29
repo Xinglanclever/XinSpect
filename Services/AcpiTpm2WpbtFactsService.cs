@@ -39,28 +39,21 @@ public static class AcpiTpm2WpbtFactsService
     public const string Tpm2MethodKey = "ac.tpm2.method";
     public const string WpbtKey = "ac.wpbt";
 
-    /// <summary>ACPI TPM2 表的固定部分長度（表頭 36 ＋ 平台類別 2 ＋ 保留 2 ＋ 位址 8 ＋ 長度 4）。</summary>
+    /// <summary>ACPI TPM2 表至起始方法欄位結尾的長度。</summary>
     private const int Tpm2MinLength = 52;
 
-    /// <summary>TPM2 表的起始方法（Starts at @0x30，u32）。</summary>
+    /// <summary>TPM2 表的起始方法（@0x30，u32）。</summary>
     public static string StartMethodName(uint method) => method switch
     {
-        0 => "未指定",
-        1 => "記憶體映射（MMIO）",
-        2 => "命令列（CMD）",
-        3 => "韌體 TPM 介面（FIFO）",
-        4 => "CRB（命令回應緩衝區）",
-        5 => "FIFO ＋ CRB 兩者皆可",
-        6 => "FIFO 優先、可退回 CRB",
-        7 => "CRB 優先、可退回 FIFO",
-        8 => "FIFO 8042（僅限 TPM 1.2）",
-        9 => "CRB 搭配 ACPI 啟動",
-        10 => "CRB 搭配 ACPI 啟動（無 8042）",
-        11 => "FIFO 搭配 ACPI 啟動",
-        12 => "FIFO 搭配 ACPI 啟動（無 8042）",
-        13 => "MMIO 搭配 ACPI 啟動",
-        14 => "MMIO 搭配 ACPI 啟動（無 8042）",
-        15 => "CRB 搭配 5.0 版介面",
+        0 => "不允許的方法（0）",
+        1 or 3 or 4 or 5 or 9 or 10 or 12 or 14 => $"保留方法（{method}）",
+        2 => "ACPI 起始方法",
+        6 => "記憶體映射（TIS／FIFO）",
+        7 => "CRB（命令回應緩衝區）",
+        8 => "CRB 搭配 ACPI 起始方法",
+        11 => "CRB 搭配 ARM SMC",
+        13 => "CRB 搭配 Pluton",
+        15 => "CRB 搭配 ARM FF-A",
         _ => $"方法 {method}",
     };
 
@@ -99,7 +92,7 @@ public static class AcpiTpm2WpbtFactsService
         ushort platformClass = (ushort)(t[36] | (t[37] << 8));
         ulong address = 0;
         for (int k = 0; k < 8; k++) address |= (ulong)t[40 + k] << (8 * k);
-        uint length = (uint)(t[48] | (t[49] << 8) | (t[50] << 16) | (t[51] << 24));
+        uint method = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(t.AsSpan(0x30, 4));
 
         string className = platformClass switch
         {
@@ -109,8 +102,8 @@ public static class AcpiTpm2WpbtFactsService
         };
 
         return new HardwareFact(Tpm2Key, Category, "TPM2 表",
-            $"平台類別 {className}；控制區域 0x{address:X}，長度 {length} bytes", "",
-            Source + "（平台類別@0x24、控制區域位址@0x28、長度@0x30）",
+            $"平台類別 {className}；控制區域位址 0x{address:X}；韌體宣告起始方法 {StartMethodName(method)}（{method}）", "",
+            Source + "（平台類別@0x24、控制區域位址@0x28、起始方法@0x30）",
             FactTrustLevel.Measured, false, at, address, FactAvailability.Present,
             "**這張表只描述「TPM 在哪、怎麼跟它講話」**，不判斷它是否可用——"
             + "那是 tpm.*（問 TPM 本身）與 sb.tpmdev（問韌體在 SMBIOS 裡寫了什麼）的事。"
@@ -119,22 +112,20 @@ public static class AcpiTpm2WpbtFactsService
 
     private static HardwareFact Tpm2Method(DateTimeOffset at, byte[]? t)
     {
-        if (t is null || t.Length < Tpm2MinLength)
+        if (t is null)
             return new HardwareFact(Tpm2MethodKey, Category, "TPM2 起始方法", "", "", Source,
                 FactTrustLevel.Unknown, false, at, null, FactAvailability.NotApplicable,
-                t is null ? "沒有 TPM2 表" : "TPM2 表長度不足");
+                "沒有 TPM2 表");
 
-        // 起始方法在 @0x30 之後——但本服務已用 @0x30 當控制區域長度。
-        // 依規格：平台類別@0x24、保留@0x26、控制區域位址@0x28、長度@0x30、
-        // 控制區域最後位址@0x34、起始方法@0x38（u32）。
-        if (t.Length < 0x3C)
+        // TPM2 ACPI: platform class@0x24, control address@0x28, start method@0x30.
+        if (t.Length < 0x34)
             return new HardwareFact(Tpm2MethodKey, Category, "TPM2 起始方法", "", "", Source,
                 FactTrustLevel.Unknown, false, at, null, FactAvailability.ReadError,
-                $"TPM2 表只有 {t.Length} bytes，短於起始方法所在的 0x38——如實拒解");
+                $"TPM2 表只有 {t.Length} bytes，短於起始方法欄位結尾 0x34——如實拒解");
 
-        uint method = (uint)(t[0x38] | (t[0x39] << 8) | (t[0x3A] << 16) | (t[0x3B] << 24));
+        uint method = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(t.AsSpan(0x30, 4));
         return new HardwareFact(Tpm2MethodKey, Category, "TPM2 起始方法",
-            StartMethodName(method), "", Source + " 起始方法@0x38",
+            StartMethodName(method), "", Source + " 起始方法@0x30",
             FactTrustLevel.Measured, false, at, method, FactAvailability.Present,
             "起始方法是**韌體宣告的溝通協定**——它決定 OS 要用哪一種介面去跟 TPM 講話；"
             + "協定宣告與實際可用是兩件事（實際可用要看 TBS 的回應）");

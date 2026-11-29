@@ -37,7 +37,8 @@ public sealed class WinRing0KernelBackend : IKernelBackend
             if (_bridge.PciAvailable) c |= KernelCapability.PciRead;
             if (_bridge.PciWriteAvailable) c |= KernelCapability.PciWrite;
             if (_bridge.IoPortAvailable) c |= KernelCapability.IoPortRead | KernelCapability.IoPortWrite;
-            if (_bridge.MemoryReadAvailable) c |= KernelCapability.MmioRead;
+            // Raw-address IKernelBackend calls cannot carry a source region. MMIO is exposed only
+            // through WinRing0MmioReader's scoped path, so this adapter must not advertise it.
             return c;
         }
     }

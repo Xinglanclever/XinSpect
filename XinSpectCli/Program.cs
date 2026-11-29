@@ -50,6 +50,7 @@ internal static class Program
     private static IReadOnlyList<HardwareFact>? _cache;
     private static int _frameWidth = 100;   // 輸入框兩條長線的固定寬度（啟動時定，resize 才更新）
     private static SettingsService? _settings;
+    private static bool _inTui;
 
     private static int Main(string[] args)
     {
@@ -121,6 +122,9 @@ internal static class Program
             }
         }
 
+        bool startInTui = args.Length == 1 && args[0].ToLowerInvariant() is "tui" or "--tui";
+        if (startInTui && (Console.IsInputRedirected || Console.IsOutputRedirected)) return RunTui();
+        if (startInTui) args = [];
         if (args.Length > 0)
         {
             if (args[0].Equals("surface", StringComparison.OrdinalIgnoreCase))
@@ -181,6 +185,12 @@ internal static class Program
             return failures > 0 ? 1 : 0;
         }
 
+        if (startInTui)
+        {
+            int result = RunTui();
+            if (result == -1) return 0;
+            if (result != 0) return result;
+        }
         try
         {
             Tui.Welcome(AppInfo.ShortVersion,
@@ -193,7 +203,7 @@ internal static class Program
         }
         _frameWidth = Tui.CurrentWidth();   // 提交後分隔線的固定寬度
         try { _lastWidth = Console.WindowWidth; } catch { }
-        Tui.Footer(CliLocalization.FooterLabel, "曦覽 XinSpect Console v" + AppInfo.ShortVersion);
+        Tui.Footer(CliLocalization.FooterLabel, CliLocalization.Translate("曦覽 XinSpect Console") + " v" + AppInfo.ShortVersion);
         var startupStatus = StatusLine();
         int scol = Math.Max(1, _frameWidth - Tui.VisibleLength(startupStatus) - 1);
         if (Tui.Legacy) Console.WriteLine(Tui.Dim + startupStatus + Tui.Reset);
@@ -230,6 +240,30 @@ internal static class Program
     // 〔修復 v3.20〕審計 D3：Execute 改回「成敗可觀察」——回傳 0＝成功（繼續）、1＝失敗（繼續）、
     // -1＝結束（exit/quit/提權接手）。原本永遠回 true，管線模式的失敗計數對指令例外與
     // RunCli 退出碼全盲，「批次可偵測失敗」宣稱空洞。
+    private static int RunTui()
+    {
+        if (Console.IsInputRedirected || Console.IsOutputRedirected)
+        {
+            Console.Error.WriteLine(CliLocalization.Translate("TUI 需要互動終端；管線請使用 CLI 命令。"));
+            return 1;
+        }
+        var entries = CommandBook.Commands.Where(c => c.Name is not ("tui" or "cli"))
+            .Select(c => new MenuCommand(c.Name, c.Category, c.Summary, c.Usage, c.Examples)).ToArray();
+        _inTui = true;
+        try { return InteractiveMenu.Run(entries, new ConsoleMenuTerminal(
+            (initial, render, firstKey) => ReadLineWithHistory(initial, true, render, firstKey), CommandBook.ResultInfo),
+            command =>
+            {
+                if (History.Count == 0 || History[^1] != command) History.Add(command);
+                if (History.Count > 200) History.RemoveAt(0);
+                return Execute(command);
+            }, () => CliLocalization.CycleLanguage(),
+            () => new MenuSession(_cache?.Count, History.Count,
+                _settings?.AdvancedDiagnosticsEnabled ?? false,
+                _settings?.CanUseHighRiskHardwareOperations ?? false, History)); }
+        finally { _inTui = false; }
+    }
+
     private static int Execute(string line)
     {
         string[] parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -239,6 +273,10 @@ internal static class Program
         {
             switch (cmd)
             {
+                case "tui":
+                    if (rest.Length > 0) { Console.Error.WriteLine("Usage: tui"); return 1; }
+                    return _inTui ? 0 : RunTui();
+                case "cli": return 0;
                 case "help" or "?": CommandBook.Run(rest.Length > 0 ? rest : null); return 0;
                 case "book" or "百科": Book.Run(rest.Length > 0 ? rest : null); return 0;
                 case "手冊":
@@ -248,33 +286,27 @@ internal static class Program
                 case "lang" or "language":
                     if (string.IsNullOrWhiteSpace(rest))
                     {
-                        string language = CliLocalization.Current switch
-                        {
-                            CliLanguage.English => "English",
-                            CliLanguage.Simplified => "简体中文",
-                            _ => "繁體中文",
-                        };
-                        Console.WriteLine($"目前語言：{language}。用 lang zh-T 或 zh-S 切換；按 K 可切換 English／简体中文。");
+                        Console.WriteLine(CliLocalization.LanguageHelp);
                         return 0;
                     }
                     if (!CliLocalization.TrySet(rest))
                     {
-                        Console.WriteLine("用法：lang zh-T | zh-S | en");
+                        Console.WriteLine(CliLocalization.Text("用法：lang zh-T | zh-S | en", "Usage: lang zh-T | zh-S | en"));
                         return 1;
                     }
                     Console.WriteLine(CliLocalization.Current switch
                     {
-                        CliLanguage.English => "已切換至 English。",
+                        CliLanguage.English => "Switched to English.",
                         CliLanguage.Simplified => "已切换到简体中文。",
                         _ => "已切換至繁體中文。",
                     });
                     return 0;
                 case "ver":
-                    Tui.Frame($"曦覽 XinSpect v{AppInfo.Version}",
+                    Tui.Frame(CliLocalization.Translate("曦覽 XinSpect Console") + $" v{AppInfo.Version}",
                     [
-                        $"代號：{AppInfo.Codename}",
-                        "形式：便攜單一執行檔（GUI）＋ xsc 終端機（本程式）",
-                        "承諾：唯讀 ・ 不寫硬體 ・ 不連網",
+                        string.Format(CliLocalization.Translate("代號：{0}"), AppInfo.Codename),
+                        CliLocalization.Translate("形式：便攜單一執行檔（GUI）＋ xsc 終端機（本程式）"),
+                        CliLocalization.Translate("承諾：唯讀 ・ 不寫硬體 ・ 不連網"),
                     ]);
                     return 0;
 
@@ -344,7 +376,7 @@ internal static class Program
                     [CliService.SensorCrossCheckArg, .. CliLocalization.SplitCommandLine(rest)], Collect,
                     CliLocalization.MachineWriter(Console.Out), Console.Error);
                 case "net": DomainReport("網路", ["net", "nw"],
-                    "net.* ＝ 傾聽埠／offload/WMI 缺口；nw.* ＝ 藍牙／DNS／Wi-Fi／WoL／USB 等週邊摘要。"); return 0;
+                    CliLocalization.Text("net.* ＝ 傾聽埠／offload/WMI 缺口；nw.* ＝ 藍牙／DNS／Wi-Fi／WoL／USB 等週邊摘要。", "net.*: listening ports, offload and WMI gaps; nw.*: Bluetooth, DNS, Wi-Fi, WoL, USB and peripheral summaries.")); return 0;
                 case "security": DomainReport("安全姿態", ["sec"],
                     "sec.* ＝ VBS／Credential Guard 等安全事實。即時防護分數走 ipc posture（藍色中隊引擎）。"); return 0;
                 case "ec": DomainReport("EC／嵌入式控制器", ["ec"],
@@ -532,10 +564,10 @@ internal static class Program
     {
         if (_cache is not null)
         {
-            Console.WriteLine($"{Dim}（使用現有快取；重採用 facts --refresh 或 refresh）{Reset}");
+            Console.WriteLine($"{Dim}{CliLocalization.Text("（使用現有快取；重採用 facts --refresh 或 refresh）", "Using the session cache; use facts --refresh or refresh to collect again.")}{Reset}");
             return;
         }
-        Tui.SpinnerStart();
+        Tui.SpinnerStart(CliLocalization.Text("採集全機硬體快照", "Collecting full hardware snapshot"));
         var sw = System.Diagnostics.Stopwatch.StartNew();
         try
         {
@@ -543,13 +575,13 @@ internal static class Program
         }
         catch
         {
-            Tui.SpinnerStop("採集中斷——沒有事實進快取。", ok: false);
+            Tui.SpinnerStop(CliLocalization.Text("採集中斷——沒有事實進快取。", "Collection failed; no facts were cached."), ok: false);
             throw;
         }
         sw.Stop();
-        Tui.SpinnerStop($"facts ({FactKeyCatalog.Count:N0} 靜態鍵 · {FactKeyDynamicCatalog.Families.Count} 動態家族 · 耗時 {sw.Elapsed.TotalSeconds:0.00}s)");
+        Tui.SpinnerStop(string.Format(CliLocalization.Text("facts ({0:N0} 靜態鍵 · {1} 動態家族 · 耗時 {2:0.00}s)", "facts ({0:N0} static keys · {1} dynamic families · {2:0.00}s)"), FactKeyCatalog.Count, FactKeyDynamicCatalog.Families.Count, sw.Elapsed.TotalSeconds));
         // ⎿ 結果行：快取筆數是真實收集到的數量（含動態展開），與靜態鍵數是兩個口徑，都如實報
-        Console.WriteLine($"  {Dim}⎿{Reset}  已進快取 {_cache.Count:N0} 筆事實 · fact <關鍵字> 查單一 · dash 開全螢幕儀表板");
+        Console.WriteLine($"  {Dim}⎿{Reset}  " + string.Format(CliLocalization.Text("已進快取 {0:N0} 筆事實 · fact <關鍵字> 查單一 · dash 開全螢幕儀表板", "Cached {0:N0} facts · fact <keyword>: inspect · dash: live dashboard"), _cache.Count));
         Console.WriteLine();
     }
 
@@ -685,7 +717,7 @@ internal static class Program
         if (query.Length > 0) rows = rows.Where(k => k.Contains(query, StringComparison.OrdinalIgnoreCase));
         var list = rows.Take(40).ToList();
         foreach (var k in list) Console.WriteLine("  " + k);
-        Console.WriteLine($"{Dim}{list.Count} / {keys.Count} 把靜態鍵（{FactKeyDynamicCatalog.Families.Count} 個動態家族另計）。{Reset}");
+        Console.WriteLine(Dim + CliLocalization.KeyCatalogSummary(list.Count, keys.Count, FactKeyDynamicCatalog.Families.Count) + Reset);
     }
 
     private static void ShowSettings()
@@ -845,20 +877,20 @@ internal static class Program
         EnsureFacts();
         var rows = _cache!.Where(f => prefixes.Any(p => f.Key == p || f.Key.StartsWith(p + ".", StringComparison.Ordinal)))
             .OrderBy(f => f.Key, StringComparer.Ordinal).ToList();
-        Tui.Section(title, string.Join("・", prefixes) + ".* ・ fact <關鍵字> 看單鍵全文");
+        Tui.Section(CliLocalization.Translate(title), string.Join("・", prefixes) + CliLocalization.Text(".* ・ fact <關鍵字> 看單鍵全文", ".* · fact <keyword>: full value"));
         if (rows.Count == 0)
         {
-            Console.WriteLine($"{Dim}快取裡沒有這個域的事實——先 facts 採一輪；沒有也可能是真的沒有（如桌上型沒有電池）。{Reset}");
+            Console.WriteLine($"{Dim}{CliLocalization.Text("快取裡沒有這個域的事實——先 facts 採一輪；沒有也可能是真的沒有（如桌上型沒有電池）。", "No facts for this domain in the snapshot. Missing data may also reflect absent hardware, such as no battery in a desktop.")}{Reset}");
             return;
         }
-        Tui.Table(["事實鍵", "值", "狀態"],
+        Tui.Table([CliLocalization.Translate("事實鍵"), CliLocalization.Translate("值"), CliLocalization.Translate("狀態")],
             rows.Select(f => new[]
             {
                 Trim(f.Key, 34),
-                f.Availability == FactAvailability.Present ? Trim(f.Value + (f.Unit.Length > 0 ? " " + f.Unit : ""), 44) : "——",
-                f.Availability == FactAvailability.Present ? "✓" : $"{f.Availability}{(string.IsNullOrEmpty(f.UnavailableReason) ? "" : "：" + Trim(f.UnavailableReason, 30))}",
+                f.Availability == FactAvailability.Present ? Trim(CliLocalization.ReportFactValue(f) + (f.Unit.Length > 0 ? " " + CliLocalization.Text(f.Unit, f.Unit switch { "個" or "台" => "devices", "條" => "entries", "筆" => "records", "張" => "certificates", _ => f.Unit }) : ""), 44) : "——",
+                f.Availability == FactAvailability.Present ? "✓" : $"{f.Availability}{(string.IsNullOrEmpty(f.UnavailableReason) ? "" : "：" + Trim(CliLocalization.Current == CliLanguage.English ? EnglishStrings.TranslateUi(f.UnavailableReason) : CliLocalization.Translate(f.UnavailableReason), 30))}",
             }));
-        Console.WriteLine($"  {Dim}共 {rows.Count} 把鍵（值欄截 44 字；單鍵全文：fact <完整鍵名>）。{Reset}");
+        Console.WriteLine($"  {Dim}" + string.Format(CliLocalization.Text("共 {0} 把鍵（值欄截 44 字；單鍵全文：fact <完整鍵名>）。", "{0} keys (values clipped to 44 characters; full value: fact <exact-key>)."), rows.Count) + Reset);
         if (note != null) Console.WriteLine($"  {Dim}{note}{Reset}");
     }
 
@@ -1837,128 +1869,110 @@ internal static class Program
         }
     }
 
-    private static string? ReadLineWithHistory()
+    private static string? ReadLineWithHistory(string initial = "", bool inMenu = false,
+        Action<string, int, string?>? renderInput = null, ConsoleKeyInfo? firstKey = null)
     {
-        // 輸入被重導向（管線／指令稿）時沒有按鍵事件可拿：退回普通 ReadLine，
-        // 讓 `echo "help" | xsc` 這種批次用法也能跑。歷史與 Tab 只在真 TTY 有。
         if (Console.IsInputRedirected) return Console.ReadLine();
-
-        var buf = new StringBuilder();
-        int hist = History.Count;
-        int pos = 0;
+        var buf = new StringBuilder(initial);
+        var completion = new CommandCompletionSession();
+        int hist = History.Count, pos = buf.Length;
+        string draft = initial;
+        void Paint(string? hint = null)
+        {
+            if (renderInput is not null) renderInput(buf.ToString(), pos, hint);
+            else Redraw(buf, pos);
+        }
+        if (renderInput is not null) Paint();
         while (true)
         {
             try
             {
-                if (CheckResize())
+                if (!inMenu && CheckResize())
                 {
-                    _frameWidth = Tui.CurrentWidth();
-                    Console.Write($"{Tui.BrandRed}{Tui.Bold}>{Tui.Reset} " + buf.ToString());
-                    if (pos < buf.Length)
+                    _frameWidth = Tui.CurrentWidth(); Paint(); continue;
+                }
+                var key = firstKey ?? Console.ReadKey(intercept: true);
+                firstKey = null;
+                if (key.Key != ConsoleKey.Tab) completion.Reset();
+                if (key.Key == ConsoleKey.F2 && (inMenu || buf.Length == 0))
+                {
+                    if (renderInput is null) Console.WriteLine();
+                    return inMenu ? "cli" : "tui";
+                }
+                if (key.Key == ConsoleKey.Escape) return "";
+                if (key.Key == ConsoleKey.Enter)
+                {
+                    if (renderInput is null)
                     {
-                        if (Tui.Legacy) Console.Write(new string('\b', buf.Length - pos));
-                        else Console.Write($"\x1b[{buf.Length - pos}D");
+                        Console.WriteLine(); int w = Tui.CurrentWidth(); _frameWidth = w;
+                        Console.WriteLine($"{Tui.Dim}{new string('─', Math.Max(1, w - 1))}{Tui.Reset}");
+                    }
+                    return buf.ToString();
+                }
+                if (CliLocalization.IsLanguageToggle(key, buf.Length) || (key.Key == ConsoleKey.F6 && buf.Length == 0))
+                {
+                    CliLocalization.CycleLanguage();
+                    if (renderInput is null) { Console.WriteLine(); Console.WriteLine(Tui.Dim + CliLocalization.LanguageCycleLabel + Tui.Reset); }
+                    Paint(CliLocalization.LanguageCycleLabel); continue;
+                }
+                if (key.Key == ConsoleKey.U && key.Modifiers.HasFlag(ConsoleModifiers.Control))
+                { buf.Clear(); pos = 0; Paint(); continue; }
+                if (key.Key == ConsoleKey.Backspace)
+                {
+                    if (pos > 0)
+                    {
+                        int count = pos > 1 && char.IsLowSurrogate(buf[pos - 1]) && char.IsHighSurrogate(buf[pos - 2]) ? 2 : 1;
+                        buf.Remove(pos - count, count); pos -= count; Paint();
                     }
                     continue;
                 }
-            }
-            catch { /* resize 重繪失敗不影響輸入 */ }
-            try
-            {
-                // 〔修復 v3.21〕審計 D5：ReadKey 移進 try——主控台句柄失效時在 try 外拋
-                // IOException，被外層主迴圈 catch 接住後下一輪再拋，無限紅字轟炸。
-                var key = Console.ReadKey(intercept: true);
-            if (key.Key == ConsoleKey.Enter)
-            {
-                // 輸入欄底線：先如實換行，把 Enter 落到提示符列尾——底線若從游標半路起畫
-                // （打過字就不在第 1 欄），整段溢出折行，殘段掉進下一行、狀態行跟著錯位
-                // （2026-11-21 使用者實測：`> help` 後底線黏在同列、複製出 `> help────…`）。
-                // 換行後從第 1 欄畫、寬度即時取，任何視窗寬度、任何輸入長度都恰好一整行。
-                Console.WriteLine();
-                int w = Tui.CurrentWidth();
-                _frameWidth = w;
-                Console.WriteLine($"{Tui.Dim}{new string('─', Math.Max(1, w - 1))}{Tui.Reset}");   // 輸入欄底線（整行・不折行）
-                return buf.ToString();
-            }
-            // 空提示符按 K 切換 English／简体中文；快捷鍵清單另可用 shortcuts 呼叫。
-            if (key.Key == ConsoleKey.K && buf.Length == 0)
-            {
-                CliLocalization.ToggleEnglishSimplified();
-                Console.WriteLine();
-                Console.WriteLine(Tui.Dim + CliLocalization.LanguageCycleLabel + Tui.Reset);
-                Console.Write($"{Tui.BrandRed}{Tui.Bold}>{Tui.Reset} ");
-                continue;
-            }
-            if (key.Key == ConsoleKey.Backspace)
-            {
-                if (pos > 0)
+                if (key.Key == ConsoleKey.Delete)
                 {
-                    buf.Remove(pos - 1, 1);
-                    pos--;
-                    Redraw(buf, pos);
+                    if (pos < buf.Length)
+                    { int count = char.IsHighSurrogate(buf[pos]) && pos + 1 < buf.Length ? 2 : 1; buf.Remove(pos, count); Paint(); }
+                    continue;
                 }
-                continue;
-            }
-            if (key.Key == ConsoleKey.LeftArrow) { if (pos > 0) { pos--; Console.Write("\b"); } continue; }
-            if (key.Key == ConsoleKey.RightArrow)
-            {
-                if (pos < buf.Length)
+                if (key.Key == ConsoleKey.LeftArrow)
+                { if (pos > 0) { pos -= pos > 1 && char.IsLowSurrogate(buf[pos - 1]) ? 2 : 1; Paint(); } continue; }
+                if (key.Key == ConsoleKey.RightArrow)
+                { if (pos < buf.Length) { pos += char.IsHighSurrogate(buf[pos]) && pos + 1 < buf.Length ? 2 : 1; Paint(); } continue; }
+                if (key.Key == ConsoleKey.Home) { pos = 0; Paint(); continue; }
+                if (key.Key == ConsoleKey.End) { pos = buf.Length; Paint(); continue; }
+                if (key.Key == ConsoleKey.UpArrow)
                 {
-                    pos++;
-                    if (Tui.Legacy) Redraw(buf, pos);   // 純文字版沒有右移控制碼，整行重畫
-                    else Console.Write("\x1b[1C");
+                    if (History.Count == 0) continue;
+                    if (hist == History.Count) draft = buf.ToString();
+                    hist = Math.Max(0, hist - 1); buf.Clear(); buf.Append(History[hist]); pos = buf.Length; Paint(); continue;
                 }
-                continue;
-            }
-            if (key.Key == ConsoleKey.Home) { pos = 0; Redraw(buf, pos); continue; }
-            if (key.Key == ConsoleKey.End) { pos = buf.Length; Redraw(buf, pos); continue; }
-            if (key.Key == ConsoleKey.UpArrow)
-            {
-                if (History.Count == 0) continue;
-                hist = Math.Max(0, hist - 1);
-                buf.Clear(); buf.Append(History[hist]); pos = buf.Length; Redraw(buf, pos);
-                continue;
-            }
-            if (key.Key == ConsoleKey.DownArrow)
-            {
-                if (History.Count == 0) continue;
-                hist = Math.Min(History.Count, hist + 1);
-                buf.Clear();
-                if (hist < History.Count) buf.Append(History[hist]);
-                pos = buf.Length; Redraw(buf, pos);
-                continue;
-            }
-            if (key.Key == ConsoleKey.Tab)
-            {
-                string prefix = buf.ToString(0, pos);
-                var hits = Commands.Where(c => c.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList();
-                if (hits.Count == 1)
+                if (key.Key == ConsoleKey.DownArrow)
                 {
-                    string done = hits[0];
-                    buf.Clear(); buf.Append(done); pos = done.Length;
-                    Redraw(buf, pos);
+                    if (History.Count == 0) continue;
+                    hist = Math.Min(History.Count, hist + 1); buf.Clear();
+                    buf.Append(hist < History.Count ? History[hist] : draft); pos = buf.Length; Paint(); continue;
                 }
-                else if (hits.Count > 1)
+                if (key.Key == ConsoleKey.Tab)
                 {
-                    Console.WriteLine();
-                    Console.WriteLine($"{Dim}" + string.Join("  ", hits) + Reset);
-                    Console.Write($"{Tui.BrandRed}{Tui.Bold}>{Tui.Reset} ");
-                    Console.Write(buf.ToString());
+                    var next = completion.Next(buf.ToString(), key.Modifiers.HasFlag(ConsoleModifiers.Shift),
+                        text => CommandBook.Complete(text, Commands));
+                    buf.Clear(); buf.Append(next.Text); pos = buf.Length;
+                    if (renderInput is null) { Console.WriteLine(); Console.WriteLine(Dim + next.Hint + Reset); }
+                    Paint(next.Hint); continue;
                 }
-                continue;
-            }
-            if (key.KeyChar == '\0') continue;
-            if (char.IsControl(key.KeyChar)) continue;
-            buf.Insert(pos, key.KeyChar);
-            pos++;
-            Redraw(buf, pos);
+                if (key.KeyChar == '\0' || char.IsControl(key.KeyChar)) continue;
+                if (key.Modifiers.HasFlag(ConsoleModifiers.Alt) && !key.Modifiers.HasFlag(ConsoleModifiers.Control)) continue;
+                buf.Insert(pos, key.KeyChar); pos++; Paint();
             }
             catch (Exception ex)
             {
+                if (renderInput is not null)
+                {
+                    renderInput(buf.ToString(), pos, CliLocalization.Text("輸入錯誤；Esc 返回，Enter 重試。", "Input error; Esc returns, Enter retries.") + " " + ex.GetType().Name);
+                    return "";
+                }
                 try { Console.CursorVisible = true; } catch { }
                 Console.WriteLine();
                 Console.WriteLine($"{Red}輸入行錯誤（已攔下）：{ex.GetType().Name} {ex.Message}{Reset}");
-                return buf.ToString();   // 已輸入的內容如實帶回，不輸掉
+                return buf.ToString();
             }
         }
     }

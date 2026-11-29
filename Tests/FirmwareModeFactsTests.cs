@@ -24,6 +24,14 @@ public class FirmwareModeFactsTests
         string? biosDate = null, string? systemVendor = null)
         => new(fwType, biosVendor, biosVersion, biosDate, systemVendor);
 
+    [Theory]
+    [InlineData(true, 1, 1)]
+    [InlineData(true, 2, 2)]
+    [InlineData(true, 0, 0)]
+    [InlineData(false, 2, null)]
+    public void Native成功旗與輸出型別分開處理(bool success, int nativeType, int? expected)
+        => Assert.Equal(expected, FirmwareModeFactsService.InterpretFirmwareTypeResult(success, nativeType));
+
     // ── 開機模式 ────────────────────────────────────────────────────────
 
     [Fact]

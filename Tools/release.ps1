@@ -186,7 +186,7 @@ try {
     # 2) GUI XinSpect-full.exe（self-contained 單檔，免裝 .NET）
     & dotnet publish XinSpect.csproj -c Release -r win-x64 --self-contained true -m:1 `
         -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
-        -p:UseSharedCompilation=false `
+        -p:UseSharedCompilation=false -p:BaseOutputPath="obj/_pub_${Version}_full_$stamp/" `
         -o "$P-guifull" | Out-Null
     if ($LASTEXITCODE -ne 0) { Fail 'publish gui-full failed' }
     Copy-Item "$P-guifull\XinSpect.exe" "$P\XinSpect-full.exe" -Force
@@ -238,21 +238,12 @@ try {
     if (-not (Test-Path $driverSys)) { Fail "driver asset missing after build: $driverSys" }
     Ok "driver $driverSys = $((Get-Item $driverSys).Length) bytes"
 
-    # 中文部署器以 ZIP 發佈（可保留中文字檔名）；百科 HTML 是 Desktop 點擊下載的獨立資產。
-    $zhZip = Join-Path $P 'XinSpectDeploy-zh.zip'
-    if (Test-Path -LiteralPath $zhZip) { Remove-Item -LiteralPath $zhZip -Force }
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $zip = [IO.Compression.ZipFile]::Open($zhZip, [IO.Compression.ZipArchiveMode]::Create)
-    try {
-        [IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
-            $zip, (Resolve-Path 'Installer\XinSpect部署器.exe').Path, 'XinSpect部署器.exe',
-            [IO.Compression.CompressionLevel]::Optimal) | Out-Null
-    } finally {
-        $zip.Dispose()
-    }
-    Ok "Chinese deployer archive $zhZip = $((Get-Item $zhZip).Length) bytes"
+    # 中文部署器以獨立 EXE 發佈；保留中文字檔名，讓程式依名稱選擇繁中介面。
+    $zhExe = 'Installer\XinSpect部署器.exe'
+    if (-not (Test-Path -LiteralPath $zhExe)) { Fail "Chinese deployer missing: $zhExe" }
+    Ok "Chinese deployer $zhExe = $((Get-Item $zhExe).Length) bytes"
 
-    # 十一件資產清單（英語部署器＋繁中部署器 ZIP；百科 HTML 是 Desktop 獨立資產）
+    # 十一件資產清單（英語與繁中部署器均為獨立 EXE；百科 HTML 是 Desktop 獨立資產）
     $assets = @(
         @('XinSpect.exe', "$P\XinSpect.exe"),
         @('XinSpect-full.exe', "$P\XinSpect-full.exe"),
@@ -262,7 +253,7 @@ try {
         @('XinSpectConsole-legacy-nort.exe', "$P\XinSpectConsole-legacy-nort.exe"),
         @('BlueSquadronBridge.exe', "$P-bridge\BlueSquadronBridge.exe"),
         @('XinSpectDeploy.exe', 'Installer\XinSpectDeploy.exe'),
-        @('XinSpectDeploy-zh.zip', $zhZip),
+        @('XinSpect部署器.exe', $zhExe),
         @('XsRegProbe.sys', 'XsRegProbe\Driver\x64build\XsRegProbe.sys'),
         @('XinSpect-Encyclopedia.html', '百科.html')
     )
@@ -326,7 +317,8 @@ try {
     $up = @()
     foreach ($a in $assets) { $up += '--asset'; $up += "$($a[0])=$($a[1])" }
     $up += '--asset'; $up += "SHA256SUMS.txt=$sums"
-    & python Tools/publish_release.py --tag "v$Version" --title $Title --body-file $BodyFile @up
+    & python Tools/publish_release.py --tag "v$Version" --title $Title --body-file $BodyFile `
+        --publish-when-complete @up
     if ($LASTEXITCODE -ne 0) { Fail 'asset upload failed' }
 
     # ---------- post-release verifier ----------

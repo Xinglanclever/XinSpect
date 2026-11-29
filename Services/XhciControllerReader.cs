@@ -90,9 +90,18 @@ public static class XhciControllerReader
                 $"BAR0 標成 I/O 空間（0x{bar0:X8}）——xHCI 能力區應在記憶體空間，這個值不可用");
 
         ulong baseAddr = bar0 & 0xFFFFFFF0u;
+        if (bar0 == uint.MaxValue || (bar0 & 0x06) is 0x02 or 0x06)
+            return new XhciControllerSample(controllerId, null, "BAR0 無回應或記憶體型別不支援；未讀取 MMIO");
+        if ((bar0 & 0x06) == 0x04)
+        {
+            if (pci.ReadDword(loc.Bus, loc.Device, loc.Function, 0x14) is not uint high)
+                return new XhciControllerSample(controllerId, null, "64-bit BAR0 高 32 位讀取失敗；未以零補值");
+            baseAddr |= (ulong)high << 32;
+        }
         if (baseAddr == 0)
             return new XhciControllerSample(controllerId, null, "BAR0 是 0——控制器沒有宣告記憶體基底");
 
+        mmio = MmioRegionAccess.Bind(mmio, baseAddr, (ulong)XhciCapabilityDecoder.CapabilityBytes, "PCI xHCI BAR0");
         var block = mmio.ReadBlock(baseAddr, XhciCapabilityDecoder.CapabilityBytes);
         if (block is null)
             return new XhciControllerSample(controllerId, null,

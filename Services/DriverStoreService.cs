@@ -69,8 +69,8 @@ public sealed class DriverStoreService
             ValidateDestination(root);
             runDirectory = Path.Combine(root, "XinSpect-drivers-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..12]);
             CreateNewDirectory(runDirectory);
-            directoryPins.Add(PinDirectory(runDirectory));
             manifestPath = Path.Combine(runDirectory, "manifest.json");
+            directoryPins.Add(PinDirectory(runDirectory));
             int completed = 0;
             foreach (var entry in manifest.Packages)
             {
@@ -116,7 +116,7 @@ public sealed class DriverStoreService
         {
             manifest.CompletedAtUtc = DateTimeOffset.UtcNow;
             foreach (var pending in manifest.Packages.Where(p => p.Status == "Pending")) pending.Status = "NotAttempted";
-            if (runDirectory != null)
+            if (runDirectory != null && manifestPath != null)
             {
                 try
                 {
@@ -128,7 +128,8 @@ public sealed class DriverStoreService
                 }
                 catch (Exception ex)
                 {
-                    availability = FactAvailability.ReadError; manifest.Status = "Failed";
+                    if (availability == FactAvailability.Present) availability = FactAvailability.ReadError;
+                    manifest.Status = "Failed";
                     manifest.Detail += " manifest 寫入失敗：" + ex.Message; manifestPath = null;
                 }
             }

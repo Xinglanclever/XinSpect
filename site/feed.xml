@@ -5,7 +5,19 @@
   <description>唯讀的 Windows 硬體事實採集器——版本更新紀錄（最新 20 筆，全程見官網）</description>
   <language>zh-Hant</language>
   <generator>XinSpect site tools (Tools/gen-site-data.py)</generator>
-  <lastBuildDate>2026-11-22T00:00:00Z</lastBuildDate>
+  <lastBuildDate>2026-11-29T00:00:00Z</lastBuildDate>
+    <item>
+      <title>3.35 — 三語 CLI／TUI 融合、鍵盤導航與徽章可讀性修正</title>
+      <link>https://xinspect.de5.net/#log-v3.35</link>
+      <guid isPermaLink="false">xinspect-3.35</guid>
+      <pubDate>2026-11-29T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>3.34 — 硬體工具整合與多語介面修正</title>
+      <link>https://xinspect.de5.net/#log-v3.34</link>
+      <guid isPermaLink="false">xinspect-3.34</guid>
+      <pubDate>2026-11-28T00:00:00Z</pubDate>
+    </item>
     <item>
       <title>3.33 — 貓貓語、即時監控與雙語部署器</title>
       <link>https://xinspect.de5.net/#log-v3.33</link>
@@ -113,17 +125,5 @@
       <link>https://xinspect.de5.net/#log-v3.15</link>
       <guid isPermaLink="false">xinspect-3.15</guid>
       <pubDate>2026-11-03T00:00:00Z</pubDate>
-    </item>
-    <item>
-      <title>3.14 — 企業證據出口：合規、Merkle、推測、CI／SIEM 與族群基線</title>
-      <link>https://xinspect.de5.net/#log-v3.14</link>
-      <guid isPermaLink="false">xinspect-3.14</guid>
-      <pubDate>2026-11-03T00:00:00Z</pubDate>
-    </item>
-    <item>
-      <title>3.13 — 監控工程規劃＋藍色中隊新基線</title>
-      <link>https://xinspect.de5.net/#log-v3.13</link>
-      <guid isPermaLink="false">xinspect-3.13</guid>
-      <pubDate>2026-11-01T00:00:00Z</pubDate>
     </item>
 </channel></rss>

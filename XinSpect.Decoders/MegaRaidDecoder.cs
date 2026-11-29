@@ -9,7 +9,7 @@ public sealed record MegaRaidMfiFrame(
     byte SenseLength,
     byte CommandStatus,
     string CommandStatusName, // 0x00＝OK；其餘如實帶原始碼
-    byte Flags,
+    ushort Flags,
     uint DataTransferLength);
 
 /// <summary>
@@ -21,19 +21,20 @@ public sealed record MegaRaidMfiFrame(
 public static class MegaRaidDecoder
 {
     /// <summary>MFI 訊框標頭解碼。</summary>
-    [SpecRef("Broadcom MegaRAID MFI 介面與 Linux megaraid_sas／FreeBSD mfi(4)：訊框標頭 cmd/sense_len/cmd_status/flags（各 1 byte）＋reserved u16＋data_xfer_len u32 LE")]
+    [SpecRef("Linux megaraid_sas 與 FreeBSD mfi：MFI frame header，flags u16@0x10、data_len u32 LE@0x14；frame 至少 0x18 bytes")]
     public static MegaRaidMfiFrame? DecodeMfiFrame(byte[] frame)
     {
-        if (frame.Length < 10) return null; // 標頭欄位（0–9）不足——不解碼垃圾
+        if (frame is null || frame.Length < 0x18) return null;
         byte cmd = frame[0];
-        uint dataLen = (uint)(frame[6] | (frame[7] << 8) | (frame[8] << 16) | (frame[9] << 24));
+        ushort flags = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(frame.AsSpan(0x10, 2));
+        uint dataLen = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(frame.AsSpan(0x14, 4));
         return new MegaRaidMfiFrame(
             cmd,
             CommandName(cmd),
             frame[1],
             frame[2],
             CommandStatusName(frame[2]),
-            frame[3],
+            flags,
             dataLen);
     }
 

@@ -5,6 +5,10 @@
         Title="曦覽 XinSpect — 特殊型號徽章一覽" Width="920" SizeToContent="Height" MaxHeight="1180"
         WindowStartupLocation="CenterScreen" Background="#0E1116">
     <Window.Resources>
+        <!-- This gallery has a fixed dark canvas; its text must use the same local palette
+             even when the application theme supplies black ink (Swiss / Light). -->
+        <SolidColorBrush x:Key="PrimaryInkBrush" Color="#F2F5F8"/>
+        <SolidColorBrush x:Key="MutedInkBrush" Color="#9FB0C0"/>
         <Style x:Key="Sec" TargetType="TextBlock">
             <Setter Property="Foreground" Value="#9FB0C0"/>
             <Setter Property="FontSize" Value="12.5"/>
@@ -56,8 +60,11 @@
         <!-- 底部固定頁腳：關閉鈕常駐可見（不隨內容捲動） -->
         <Border DockPanel.Dock="Bottom" Background="#0E1116"
                 BorderBrush="#242B35" BorderThickness="0,1,0,0" Padding="18,12">
-            <Button Content="朕知道了" Style="{StaticResource CloseBtn}"
-                    HorizontalAlignment="Right" Click="Close_Click"/>
+            <Button Style="{StaticResource CloseBtn}"
+                    HorizontalAlignment="Right" Click="Close_Click">
+                <TextBlock x:Name="CloseText" Text="朕知道了"
+                           Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+            </Button>
         </Border>
         <ScrollViewer VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="18,14,18,20">

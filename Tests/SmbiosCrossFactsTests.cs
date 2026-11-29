@@ -70,6 +70,15 @@ public class SmbiosCrossFactsTests
         string? brv = null, string? brp = null, int? cpus = null)
         => new(bv, bver, sv, sp, brv, brp, cpus);
 
+    [Fact]
+    public void 摘要會計入Unknown態的雙邊矛盾()
+    {
+        var facts = SmbiosCrossFactsService.Collect(At, Os(bv: "不同廠商"), () => [Type0("AMI", "1.0")]);
+        var summary = Assert.Single(facts, f => f.Key == SmbiosCrossFactsService.ComparableKey);
+        Assert.Contains("可對照 1 組", summary.Value);
+        Assert.Contains("一致 0、不一致 1", summary.Value);
+    }
+
     // ── 三態 ────────────────────────────────────────────────────────────
 
     [Fact]

@@ -33,6 +33,7 @@ public enum ToolRisk
 public sealed class ToolItem : ObservableObject
 {
     public required string Name { get; init; }
+    public string DisplayName => IsCustom ? Name : LanguageService.T(Name);
     public required string Description { get; init; }
     public required ToolKind Kind { get; init; }
     /// <summary>System：可執行檔 / .msc / .cpl 名稱；WebLink／DetectApp：URL；CustomApp：本機 EXE 路徑。</summary>

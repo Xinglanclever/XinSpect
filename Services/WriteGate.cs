@@ -30,6 +30,10 @@ public static class WriteGate
 
     private static readonly object Lock = new();
     private static readonly List<Entry> SessionLog = [];
+    private static long _droppedAfterCap;
+
+    /// <summary>Number of writes that occurred after the bounded in-memory ledger filled.</summary>
+    public static long DroppedAfterCap { get { lock (Lock) return _droppedAfterCap; } }
 
     /// <summary>本 session 的寫入稽核（快照）。</summary>
     public static IReadOnlyList<Entry> Session
@@ -50,7 +54,7 @@ public static class WriteGate
     {
         lock (Lock)
         {
-            if (SessionLog.Count >= Cap) return;   // 截斷；Describe 會說「已達上限」
+            if (SessionLog.Count >= Cap) { _droppedAfterCap++; return; }
             SessionLog.Add(new Entry(target, caller, detail, succeeded, DateTimeOffset.UtcNow));
         }
     }
@@ -61,6 +65,7 @@ public static class WriteGate
         lock (Lock)
         {
             SessionLog.Clear();
+            _droppedAfterCap = 0;
         }
     }
 
@@ -71,11 +76,10 @@ public static class WriteGate
         {
             if (SessionLog.Count == 0)
                 return "本次執行沒有對硬體的寫入（唯讀收集）。";
-            int truncated = SessionLog.Count >= Cap ? 1 : 0;
             var head = SessionLog.Take(detailLimit)
                 .Select(e => $"  {e.AtUtc:HH:mm:ss.fff} {e.Target}（{e.Caller}）→ {(e.Succeeded ? "成功" : "失敗")}：{e.Detail}");
             return $"本次執行對硬體寫入 {SessionLog.Count} 筆" +
-                   (truncated == 1 ? "（已達帳本上限，後續未記）" : "") +
+                   (_droppedAfterCap > 0 ? $"（已達帳本上限 {Cap} 筆，另有 {_droppedAfterCap} 筆未收錄）" : "") +
                    (SessionLog.Count > detailLimit ? $"，僅列前 {detailLimit} 筆" : "") + "：\n" +
                    string.Join("\n", head);
         }

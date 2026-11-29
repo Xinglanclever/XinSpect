@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Threading.Channels;
 
 namespace XinSpect;
 
@@ -10,7 +11,12 @@ public sealed class SensorLogService : ObservableObject
     private readonly Func<long> _timestamp;
     private readonly Func<DateTimeOffset> _utcNow;
     private readonly Func<string, DateTimeOffset, (string Path, TextWriter Writer)> _createFile;
-    private SensorCsvSession? _session;
+    internal const int QueueCapacity = 64;
+    private Channel<QueuedFrame>? _queue;
+    private Task _worker = Task.CompletedTask;
+    private bool _stopping;
+    private sealed record QueuedFrame(SensorFrame? Frame, long Timestamp, TimeSpan Interval,
+        TimeSpan MaxAge, string Folder, DateTimeOffset CreatedAtUtc, TaskCompletionSource? Barrier = null);
     private SensorLogSensorDefinition[]? _pendingSensors;
     private long _startedTimestamp;
     private bool _isLogging;
@@ -52,7 +58,7 @@ public sealed class SensorLogService : ObservableObject
         ArgumentNullException.ThrowIfNull(settings);
         lock (_gate)
         {
-            if (_isLogging) return;
+            if (_isLogging || !_worker.IsCompleted) return;
             ResetSessionState();
             IsLogging = true;
             SetStatus("等待感測器取樣與記錄選取…");
@@ -65,7 +71,7 @@ public sealed class SensorLogService : ObservableObject
         ArgumentNullException.ThrowIfNull(live);
         lock (_gate)
         {
-            if (_isLogging) return;
+            if (_isLogging || !_worker.IsCompleted) return;
             ResetSessionState();
             var sensors = CaptureSelection(live);
             if (sensors.Length == 0) { SetStatus("請先在感測器頁勾選要記錄的感測器。"); return; }
@@ -86,23 +92,33 @@ public sealed class SensorLogService : ObservableObject
         LastError = ""; CurrentFile = "—"; RowCount = 0; CsvRecordCount = 0; SelectedSensorCount = 0;
         _primaryError = ""; _closeError = null;
         _pendingSensors = null;
+        _queue = null; _stopping = false;
         _startedTimestamp = _timestamp();
     }
 
-    public void StopLogging()
+    public void StopLogging() => StopLoggingAsync().GetAwaiter().GetResult();
+
+    /// <summary>Stop accepting frames, then drain and close the file on the background worker.</summary>
+    public Task StopLoggingAsync()
     {
         lock (_gate)
         {
-            if (!_isLogging && _session is null) return;
-            CloseSession();
-            IsLogging = false;
-            _pendingSensors = null;
-            if (LastError.Length != 0) { SetErrorStatus(); return; }
-            var elapsed = TimeSpan.FromSeconds(Math.Max(0, ((double)_timestamp() - _startedTimestamp) / Stopwatch.Frequency));
-            SetStatus(_rowCount > 0
-                ? $@"已停止 ・ 共 {_rowCount} 次取樣／{_csvRecordCount} 筆感測值 ・ 歷時 {elapsed:hh\:mm\:ss}"
-                : "已停止；未取得取樣");
+            if (!_isLogging || _stopping) return _worker;
+            _stopping = true;
+            if (_queue is null) CompleteSession();
+            else _queue.Writer.TryComplete();
+            return _worker;
         }
+    }
+
+    private void CompleteSession()
+    {
+        IsLogging = false; _stopping = false; _pendingSensors = null;
+        if (LastError.Length != 0) { SetErrorStatus(); return; }
+        var elapsed = TimeSpan.FromSeconds(Math.Max(0, ((double)_timestamp() - _startedTimestamp) / Stopwatch.Frequency));
+        SetStatus(_rowCount > 0
+            ? $@"已停止 ・ 共 {_rowCount} 次取樣／{_csvRecordCount} 筆感測值 ・ 歷時 {elapsed:hh\:mm\:ss}"
+            : "已停止；未取得取樣");
     }
 
     public void Sample(SensorService live, SettingsService settings)
@@ -111,8 +127,8 @@ public sealed class SensorLogService : ObservableObject
         ArgumentNullException.ThrowIfNull(settings);
         lock (_gate)
         {
-            if (!_isLogging) return;
-            if (_pendingSensors is null && _session is null)
+            if (!_isLogging || _stopping) return;
+            if (_pendingSensors is null && _queue is null)
             {
                 _pendingSensors = CaptureSelection(live);
                 SelectedSensorCount = _pendingSensors.Length;
@@ -130,7 +146,7 @@ public sealed class SensorLogService : ObservableObject
     {
         lock (_gate)
         {
-            if (_isLogging) return;
+            if (_isLogging || !_worker.IsCompleted) return;
             ResetSessionState();
             if (selected.Count == 0) { SetStatus("請先在感測器頁勾選要記錄的感測器。"); return; }
             _pendingSensors = selected.Select(SensorLogSensorDefinition.FromReading).ToArray();
@@ -142,59 +158,92 @@ public sealed class SensorLogService : ObservableObject
     {
         lock (_gate)
         {
-            if (!_isLogging || frame.Sequence <= 0 || _pendingSensors is null && _session is null) return;
-            try
+            if (!_isLogging || _stopping || frame.Sequence <= 0 || _pendingSensors is null && _queue is null) return;
+            if (_queue is null)
             {
-                long now = _timestamp();
-                if (_session is null)
-                {
-                    var (path, writer) = _createFile(settings.LogFolder, _utcNow());
-                    CurrentFile = path;
-                    try { _session = new SensorCsvSession(writer, _pendingSensors!, _startedTimestamp); }
-                    catch
-                    {
-                        try { writer.Dispose(); } catch { /* Preserve the primary initialization failure. */ }
-                        throw;
-                    }
-                    _pendingSensors = null;
-                }
-                var maxAge = TimeSpan.FromSeconds(Math.Max(5, settings.UpdateIntervalSec * 3));
-                if (_session.TryWriteFrame(frame, now, TimeSpan.FromSeconds(settings.LogIntervalSec), maxAge))
-                {
-                    RowCount = _session.FrameCount; CsvRecordCount = _session.RecordCount;
-                    SetStatus($"記錄中… {_session.SensorCount} 個感測器；選取變更於下次記錄生效");
-                }
+                var queue = Channel.CreateBounded<QueuedFrame>(new BoundedChannelOptions(QueueCapacity)
+                { SingleReader = true, SingleWriter = false, FullMode = BoundedChannelFullMode.Wait, AllowSynchronousContinuations = false });
+                var selected = _pendingSensors!;
+                long started = _startedTimestamp;
+                _queue = queue; _pendingSensors = null;
+                _worker = Task.Run(() => WriteFramesAsync(queue, selected, started));
             }
-            catch (Exception ex)
+            // Capture mutable inputs on the producer thread; the worker never touches live sensor rows or settings.
+            var snapshot = frame with { Readings = Array.AsReadOnly(frame.Readings.ToArray()) };
+            var item = new QueuedFrame(snapshot, _timestamp(), TimeSpan.FromSeconds(settings.LogIntervalSec),
+                TimeSpan.FromSeconds(Math.Max(5, settings.UpdateIntervalSec * 3)), settings.LogFolder, _utcNow());
+            if (!_queue.Writer.TryWrite(item))
             {
-                LastError = ex.Message;
-                _statusRawPrefix = null;
-                _statusRawSuffix = "";
-                _primaryError = ex.Message;
-                CloseSession();
-                _pendingSensors = null; IsLogging = false;
-                SetErrorStatus();
+                RecordError("CSV write queue is full; logging stopped. The rejected frame was not written.");
+                _stopping = true; _queue.Writer.TryComplete();
             }
         }
     }
 
-    private void CloseSession()
+    private async Task WriteFramesAsync(Channel<QueuedFrame> queue, SensorLogSensorDefinition[] sensors, long started)
     {
-        var session = _session; _session = null;
-        try { session?.Dispose(); }
-        catch (Exception ex)
+        SensorCsvSession? session = null;
+        try
         {
-            if (LastError.Length == 0)
+            await foreach (var item in queue.Reader.ReadAllAsync().ConfigureAwait(false))
             {
-                LastError = ex.Message;
-                _primaryError = ex.Message;
-            }
-            else
-            {
-                LastError += "；關閉檔案：" + ex.Message;
-                _closeError = ex.Message;
+                if (item.Barrier is { } barrier) { barrier.TrySetResult(); continue; }
+                if (session is null)
+                {
+                    var (path, writer) = _createFile(item.Folder, item.CreatedAtUtc);
+                    lock (_gate) CurrentFile = path;
+                    try { session = new SensorCsvSession(writer, sensors, started); }
+                    catch
+                    {
+                        try { writer.Dispose(); } catch { /* Preserve the initialization failure. */ }
+                        throw;
+                    }
+                }
+                bool written = session.TryWriteFrame(item.Frame!, item.Timestamp, item.Interval, item.MaxAge);
+                lock (_gate)
+                {
+                    if (!written) continue;
+                    RowCount = session.FrameCount; CsvRecordCount = session.RecordCount;
+                    if (LastError.Length == 0)
+                        SetStatus($"記錄中… {sensors.Length} 個感測器；選取變更於下次記錄生效");
+                }
             }
         }
+        catch (Exception ex) { lock (_gate) RecordError(ex.Message); }
+        finally
+        {
+            queue.Writer.TryComplete();
+            try { session?.Dispose(); }
+            catch (Exception ex) { lock (_gate) RecordError(ex.Message, closing: true); }
+            lock (_gate)
+            {
+                while (queue.Reader.TryRead(out var remaining)) remaining.Barrier?.TrySetResult();
+                CompleteSession();
+            }
+        }
+    }
+
+    private void RecordError(string error, bool closing = false)
+    {
+        if (LastError.Length == 0) { LastError = error; _primaryError = error; }
+        else if (closing) { LastError += "；關閉檔案：" + error; _closeError = error; }
+        SetErrorStatus();
+    }
+
+    // A barrier through the real queue lets integration tests await completed writes without stopping the session.
+    internal async Task DrainPendingAsync()
+    {
+        Channel<QueuedFrame>? queue; Task worker;
+        lock (_gate) { queue = _queue; worker = _worker; }
+        if (queue is null || worker.IsCompleted) { await worker.ConfigureAwait(false); return; }
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            await queue.Writer.WriteAsync(new(null, 0, default, default, "", default, done)).ConfigureAwait(false);
+            await Task.WhenAny(done.Task, worker).ConfigureAwait(false);
+        }
+        catch (ChannelClosedException) { await worker.ConfigureAwait(false); }
+        if (queue.Reader.Completion.IsCompleted || !IsLogging) await worker.ConfigureAwait(false);
     }
 
     public void OpenFolder(SettingsService settings)

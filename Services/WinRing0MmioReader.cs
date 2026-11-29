@@ -1,57 +1,52 @@
 namespace XinSpect;
 
-/// <summary>
-/// WinRing0 實體記憶體後端的 <see cref="IMmioReader"/>（V7 §2 驅動裁決：WinRing0 為主力）。
-/// 底層是 LHM 0.9.4 內嵌 WinRing0 驅動的 ReadMemory（IOCTL_OLS_READ_MEMORY：位址＋UnitSize＋Count），
-/// 能讀任意實體位址——與 XsRegProbe 的白名單路徑相比能力最寬、防護最薄。
-/// 讀不到回 null 由上層標三態，絕不以 0／0xFF 頂替。
-/// </summary>
-/// <remarks>
-/// ⚠ 防線在呼叫方：各服務的位址一律來自 PCI BAR／MCFG／MSR 對帳的真實來源，不自造位址、
-/// 不做任意掃描。位址正確但該範圍未映射時驅動會回失敗——那也是誠實的讀不到，照實上拋。
-/// </remarks>
+/// <summary>WinRing0 MMIO requires explicit Universal mode and a source-bound region for every read.</summary>
 public sealed class WinRing0MmioReader : IMmioReader, IDisposable
 {
-    private readonly WinRing0Bridge _bridge;
+    private readonly WinRing0Bridge? _bridge;
+    private readonly Func<KernelBackendMode> _readMode;
+    private readonly Func<MmioReadRegion, ulong, int, byte[]?> _read;
     private string? _lastFailReason;
+    private bool _disposed;
+    internal const string ModeReason = "WinRing0 MMIO 需要明確選擇 Universal 模式；目前模式不載入此後端";
 
-    public WinRing0MmioReader() : this(WinRing0Bridge.Create()) { }
+    public WinRing0MmioReader() : this(KernelBackendHost.CurrentMode == KernelBackendMode.UniversalAllowed
+        ? WinRing0Bridge.Create() : WinRing0Bridge.CreateFailed(ModeReason)) { }
 
-    /// <summary>注入既有橋接（測試／共用會話用）；取得所有權，Dispose 時交還。</summary>
-    public WinRing0MmioReader(WinRing0Bridge bridge) => _bridge = bridge;
-
-    public bool Available => _bridge.MemoryReadAvailable;
-
-    public string? BackendName => "WinRing0 實體記憶體";
-
-    public string? UnavailableReason =>
-        !_bridge.Available ? _bridge.Error
-        : !_bridge.MemoryReadAvailable ? "WinRing0 驅動未提供實體記憶體讀取（Ring0.ReadMemory 缺少）"
-        : null;
-
-    public string? LastFailReason => _lastFailReason;
-
-    public byte[]? ReadBlock(ulong physicalAddress, int length)
+    public WinRing0MmioReader(WinRing0Bridge bridge)
     {
-        _lastFailReason = null;
-        if (!Available)
-        {
-            _lastFailReason = UnavailableReason;
-            return null;
-        }
-        if (length <= 0)
-        {
-            _lastFailReason = $"長度 {length} 不合法（須為正）";
-            return null;
-        }
-        var data = _bridge.ReadMemoryBlock(physicalAddress, length);
-        if (data is null)
-        {
-            _lastFailReason = $"讀取實體記憶體 0x{physicalAddress:X}+{length} 失敗（驅動回報映射或複製失敗——位址未映射或不允許）";
-            return null;
-        }
-        return data;
+        _bridge = bridge; _readMode = () => KernelBackendHost.CurrentMode;
+        _read = bridge.ReadMemoryRegion;
     }
 
-    public void Dispose() => _bridge.Dispose();
+    internal WinRing0MmioReader(Func<ulong, int, byte[]?> read, Func<KernelBackendMode> readMode)
+    { _read = (_, address, length) => read(address, length); _readMode = readMode; }
+
+    public bool Available => !_disposed && (_bridge is null || _bridge.MemoryReadAvailable)
+        && _readMode() == KernelBackendMode.UniversalAllowed;
+    public string? BackendName => "WinRing0 實體記憶體";
+    public string? UnavailableReason => _disposed ? "MMIO 會話已關閉"
+        : _bridge is { Available: false } ? _bridge.Error
+        : _readMode() != KernelBackendMode.UniversalAllowed ? ModeReason
+        : _bridge is { MemoryReadAvailable: false } ? "WinRing0 驅動未提供實體記憶體讀取" : null;
+    public string? LastFailReason => _lastFailReason;
+
+    public byte[]? ReadBlock(ulong address, int length)
+    {
+        _lastFailReason = !Available ? UnavailableReason : "MMIO 必須先綁定 PCI BAR／MCFG／快閃映射來源範圍";
+        return null;
+    }
+
+    internal byte[]? ReadRegion(MmioReadRegion region, ulong address, int length)
+    {
+        _lastFailReason = null;
+        if (!Available) { _lastFailReason = UnavailableReason; return null; }
+        if (!region.Contains(address, length))
+        { _lastFailReason = "MMIO 範圍／長度未通過來源閘門"; return null; }
+        var data = _read(region, address, length);
+        if (data?.Length == length) return data;
+        _lastFailReason = $"MMIO 0x{address:X}+{length} 讀取失敗或短讀（{region.Source}）";
+        return null;
+    }
+    public void Dispose() { _disposed = true; _bridge?.Dispose(); }
 }

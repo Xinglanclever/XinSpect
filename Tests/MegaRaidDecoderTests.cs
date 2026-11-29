@@ -10,22 +10,21 @@ namespace XinSpect.Tests;
 public class MegaRaidDecoderTests
 {
     [Fact]
-    public void MFI訊框_金標向量_DCMD狀態OK傳輸256位元組()
+    public void MFI訊框_欄位依標準偏移解碼而不讀入保留區()
     {
-        // 手算向量：cmd=0x05（DCMD）、sense_len=0x20、cmd_status=0x00（OK）、flags=0x00、
-        // reserved=0x0000、data_xfer_len=0x00000100（256，LE）。
-        var frame = new byte[]
-        {
-            0x05, 0x20, 0x00, 0x00,
-            0x00, 0x00,
-            0x00, 0x01, 0x00, 0x00,
-        };
+        // MFI fixed header: flags@0x10 and data_len@0x14; decoy values in cdb/context.
+        var frame = new byte[0x18];
+        frame[0] = 0x05; frame[1] = 0x20;
+        frame[6] = 0xFF; frame[7] = 0xFE;
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(0x10), 0x1234);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(frame.AsSpan(0x14), 0x100);
 
         var f = MegaRaidDecoder.DecodeMfiFrame(frame);
         Assert.NotNull(f);
         Assert.Equal(0x05, f!.Command);
         Assert.Equal("DCMD", f.CommandName);
         Assert.Equal(0x20, f.SenseLength);
+        Assert.Equal((ushort)0x1234, f.Flags);
         Assert.Equal("OK", f.CommandStatusName);
         Assert.Equal(256u, f.DataTransferLength);
     }
@@ -33,9 +32,9 @@ public class MegaRaidDecoderTests
     [Fact]
     public void MFI訊框_過短拒解_狀態非OK如實帶碼_未知命令如實標()
     {
-        Assert.Null(MegaRaidDecoder.DecodeMfiFrame(new byte[9]));
+        Assert.Null(MegaRaidDecoder.DecodeMfiFrame(new byte[0x17]));
 
-        var frame = new byte[] { 0x99, 0x00, 0x42, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00 };
+        var frame = new byte[0x18]; frame[0] = 0x99; frame[2] = 0x42;
         var f = MegaRaidDecoder.DecodeMfiFrame(frame);
         Assert.NotNull(f);
         Assert.Contains("0x99", f!.CommandName);

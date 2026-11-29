@@ -147,13 +147,10 @@ public static class LifecycleMaintenanceFactsService
                 loaded++;
                 string? path = m.FileName;
                 if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) { notChecked++; continue; }
-                try
-                {
-                    using var cert = System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadCertificateFromFile(path);
-                    _ = cert;
-                    signed++;
-                }
-                catch { unsigned++; }
+                var verdict = KernelModuleService.VerifyGenericAuthenticode(path);
+                if (verdict.Ok == true) signed++;
+                else if (verdict.Ok == false) unsigned++;
+                else notChecked++;
             }
         }
         catch { }

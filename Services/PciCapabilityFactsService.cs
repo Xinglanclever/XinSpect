@@ -35,8 +35,10 @@ public static class PciCapabilityFactsService
         ulong baseAddr = ecam.Base;
         PageReader read = pageReader ?? ((bus, dev, fn) =>
         {
-            ulong addr = baseAddr + ((ulong)bus << 20 | (ulong)dev << 15 | (ulong)fn << 12);
-            return mmio.ReadBlock(addr, 4096);
+            ulong offset = (ulong)bus << 20 | (ulong)dev << 15 | (ulong)fn << 12;
+            if (baseAddr > ulong.MaxValue - offset || baseAddr + offset > ulong.MaxValue - 4095) return null;
+            ulong addr = baseAddr + offset;
+            return MmioRegionAccess.Bind(mmio, addr, 4096, "ACPI MCFG configuration page").ReadBlock(addr, 4096);
         });
 
         var scanned = new List<(byte Dev, byte Fn, byte[] Page)>();

@@ -417,13 +417,16 @@ public sealed class WinRing0Bridge : IDisposable
     /// {位址, UnitSize=1, Count=length} 送 IOCTL_OLS_READ_MEMORY，驅動負責映射與複製，
     /// 位址支援 64 位元。回 false 代表驅動端映射或複製失敗，<b>呼叫方必須標三態</b>，
     /// 不得以全 0／全 0xFF 頂替。</para>
-    /// <para>⚠ 能力面：這條路徑<b>沒有位址白名單</b>（與 XsRegProbe 的差別就在這）。
-    /// 防線在呼叫方：各服務的位址一律來自 PCI BAR／MCFG／MSR 對帳的真實來源，不自造位址、
-    /// 不做任意掃描。位址正確但該範圍未映射時驅動會回失敗——那也是誠實的讀不到。</para>
+    /// <para>此未綁定範圍的相容入口不執行讀取。正式 MMIO 路徑須帶來源範圍，
+    /// 在最後一層重新檢查 Universal 模式、溢位與 4096 bytes 單次上限。</para>
     /// </remarks>
     public byte[]? ReadMemoryBlock(ulong address, int length)
+        => null; // Unscoped physical-memory reads are deliberately unavailable.
+
+    internal byte[]? ReadMemoryRegion(MmioReadRegion region, ulong address, int length)
     {
-        if (_m?.ReadMemoryArray is null || _disposed || length <= 0) return null;
+        if (KernelBackendHost.CurrentMode != KernelBackendMode.UniversalAllowed
+            || !region.Contains(address, length) || _m?.ReadMemoryArray is null || _disposed) return null;
         try
         {
             var args = new object?[] { address, new byte[length] };

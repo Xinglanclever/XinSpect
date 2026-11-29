@@ -23,13 +23,12 @@ public class AcpiTpm2WpbtFactsTests
         return t;
     }
 
-    private static byte[] Tpm2(ushort platformClass, ulong address, uint length, uint method)
+    private static byte[] Tpm2(ushort platformClass, ulong address, uint method)
     {
-        var t = Table("TPM2", 0x3C);
+        var t = Table("TPM2", 0x34);
         BitConverter.GetBytes(platformClass).CopyTo(t, 0x24);
         BitConverter.GetBytes(address).CopyTo(t, 0x28);
-        BitConverter.GetBytes(length).CopyTo(t, 0x30);
-        BitConverter.GetBytes(method).CopyTo(t, 0x38);
+        BitConverter.GetBytes(method).CopyTo(t, 0x30);
         return t;
     }
 
@@ -79,15 +78,15 @@ public class AcpiTpm2WpbtFactsTests
     // ── TPM2 內容 ───────────────────────────────────────────────────────
 
     [Fact]
-    public void TPM2要報出控制區域位址與長度()
+    public void TPM2要報出控制區域位址與韌體宣告方法()
     {
         var facts = AcpiTpm2WpbtFactsService.Collect(At,
-            Tables(Tpm2(0, 0xFED40000, 0x5000, 4)));
+            Tables(Tpm2(0, 0xFED40000, 7)));
         var t = facts.Single(f => f.Key == AcpiTpm2WpbtFactsService.Tpm2Key);
 
         Assert.Contains("客戶端（Client）", t.Value);
         Assert.Contains("0xFED40000", t.Value);
-        Assert.Contains("20480 bytes", t.Value);
+        Assert.Contains("起始方法 CRB（命令回應緩衝區）", t.Value);
         Assert.Equal((double)0xFED40000, t.NumericValue);
     }
 
@@ -95,7 +94,7 @@ public class AcpiTpm2WpbtFactsTests
     public void 伺服器平台類別要認得()
     {
         var facts = AcpiTpm2WpbtFactsService.Collect(At,
-            Tables(Tpm2(1, 0xFED40000, 0x5000, 2)));
+            Tables(Tpm2(1, 0xFED40000, 2)));
         var t = facts.Single(f => f.Key == AcpiTpm2WpbtFactsService.Tpm2Key);
 
         Assert.Contains("伺服器（Server）", t.Value);
@@ -105,7 +104,7 @@ public class AcpiTpm2WpbtFactsTests
     public void TPM2要說出它是第三個獨立來源()
     {
         var facts = AcpiTpm2WpbtFactsService.Collect(At,
-            Tables(Tpm2(0, 0xFED40000, 0x5000, 4)));
+            Tables(Tpm2(0, 0xFED40000, 7)));
         var t = facts.Single(f => f.Key == AcpiTpm2WpbtFactsService.Tpm2Key);
 
         // **Present 的事實不得帶理由欄**（HardwareFact 的不變式）：說明被併進了 Value，
@@ -120,18 +119,30 @@ public class AcpiTpm2WpbtFactsTests
     public void 起始方法要解出CRB()
     {
         var facts = AcpiTpm2WpbtFactsService.Collect(At,
-            Tables(Tpm2(0, 0xFED40000, 0x5000, 4)));
+            Tables(Tpm2(0, 0xFED40000, 7)));
         var m = facts.Single(f => f.Key == AcpiTpm2WpbtFactsService.Tpm2MethodKey);
 
         Assert.StartsWith("CRB（命令回應緩衝區）", m.Value);
-        Assert.Equal(4.0, m.NumericValue);
+        Assert.Equal(7.0, m.NumericValue);
+    }
+
+    [Fact]
+    public void 起始方法只讀規格欄位而忽略表尾的誘餌值()
+    {
+        var tpm = Tpm2(0, 0xFED40000, 7);
+        Array.Resize(ref tpm, 0x3C);
+        BitConverter.GetBytes(2u).CopyTo(tpm, 0x38); // Old incorrect offset must not override method@0x30.
+        var method = AcpiTpm2WpbtFactsService.Collect(At, Tables(tpm))
+            .Single(f => f.Key == AcpiTpm2WpbtFactsService.Tpm2MethodKey);
+        Assert.Equal(7d, method.NumericValue);
+        Assert.StartsWith("CRB（命令回應緩衝區）", method.Value);
     }
 
     [Fact]
     public void 起始方法要說出協定宣告與實際可用是兩件事()
     {
         var facts = AcpiTpm2WpbtFactsService.Collect(At,
-            Tables(Tpm2(0, 0xFED40000, 0x5000, 4)));
+            Tables(Tpm2(0, 0xFED40000, 7)));
         var m = facts.Single(f => f.Key == AcpiTpm2WpbtFactsService.Tpm2MethodKey);
 
         Assert.Contains("實際可用是兩件事", m.Value);
@@ -141,9 +152,11 @@ public class AcpiTpm2WpbtFactsTests
     [Fact]
     public void 起始方法名稱表要涵蓋常見值()
     {
-        Assert.Equal("未指定", AcpiTpm2WpbtFactsService.StartMethodName(0));
-        Assert.Equal("韌體 TPM 介面（FIFO）", AcpiTpm2WpbtFactsService.StartMethodName(3));
-        Assert.Equal("CRB 搭配 5.0 版介面", AcpiTpm2WpbtFactsService.StartMethodName(15));
+        Assert.Equal("不允許的方法（0）", AcpiTpm2WpbtFactsService.StartMethodName(0));
+        Assert.Equal("保留方法（3）", AcpiTpm2WpbtFactsService.StartMethodName(3));
+        Assert.Equal("記憶體映射（TIS／FIFO）", AcpiTpm2WpbtFactsService.StartMethodName(6));
+        Assert.Equal("CRB（命令回應緩衝區）", AcpiTpm2WpbtFactsService.StartMethodName(7));
+        Assert.Equal("CRB 搭配 ARM FF-A", AcpiTpm2WpbtFactsService.StartMethodName(15));
         Assert.Contains("方法 99", AcpiTpm2WpbtFactsService.StartMethodName(99));
     }
 
@@ -163,7 +176,7 @@ public class AcpiTpm2WpbtFactsTests
     public void 沒有WPBT時要說那是一件好事並說出理由()
     {
         var facts = AcpiTpm2WpbtFactsService.Collect(At,
-            Tables(Tpm2(0, 0xFED40000, 0x5000, 4)));
+            Tables(Tpm2(0, 0xFED40000, 7)));
         var w = facts.Single(f => f.Key == AcpiTpm2WpbtFactsService.WpbtKey);
 
         Assert.Equal(FactAvailability.NotApplicable, w.Availability);
@@ -210,7 +223,7 @@ public class AcpiTpm2WpbtFactsTests
     public void 失敗路徑與成功路徑的鍵集合必須相同()
     {
         var ok = AcpiTpm2WpbtFactsService.Collect(At,
-            Tables(Tpm2(0, 0xFED40000, 0x5000, 4), Wpbt(100, 0x1000)))
+            Tables(Tpm2(0, 0xFED40000, 7), Wpbt(100, 0x1000)))
             .Select(f => f.Key).OrderBy(k => k, StringComparer.Ordinal).ToList();
         var none = AcpiTpm2WpbtFactsService.Collect(At, null)
             .Select(f => f.Key).OrderBy(k => k, StringComparer.Ordinal).ToList();
@@ -223,7 +236,7 @@ public class AcpiTpm2WpbtFactsTests
     {
         var catalog = FactKeyCatalog.Keys.ToHashSet(StringComparer.Ordinal);
         var facts = AcpiTpm2WpbtFactsService.Collect(At,
-            Tables(Tpm2(0, 0xFED40000, 0x5000, 4), Wpbt(100, 0x1000)));
+            Tables(Tpm2(0, 0xFED40000, 7), Wpbt(100, 0x1000)));
         var unknown = facts.Select(f => f.Key).Where(k => !catalog.Contains(k)).ToList();
 
         Assert.True(unknown.Count == 0,

@@ -7,9 +7,9 @@
             <ColumnDefinition Width="160"/>
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
-        <TextBlock Grid.Column="0" Style="{StaticResource FieldLabel}"
+        <TextBlock Grid.Column="0" Style="{StaticResource FieldLabel}" TextWrapping="Wrap" Margin="0,0,10,0"
                    Text="{Binding Label, RelativeSource={RelativeSource AncestorType={x:Type local:FieldRow}}}"/>
-        <TextBlock Grid.Column="1" Style="{StaticResource FieldValue}"
+        <TextBlock Grid.Column="1" Style="{StaticResource FieldValue}" TextWrapping="Wrap"
                    Text="{Binding Value, RelativeSource={RelativeSource AncestorType={x:Type local:FieldRow}}}"/>
     </Grid>
 </UserControl>

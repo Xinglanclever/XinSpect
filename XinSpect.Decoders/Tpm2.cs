@@ -26,7 +26,7 @@ public static class Tpm2
     /// <summary>
     /// 建 TPM2_PCRRead 命令（TPM_ST_NO_SESSIONS）。pcrSelect 以 3 位元組遮罩表達（PCR 0–23）。
     /// </summary>
-    [SpecRef("TPM 2.0 Part 3 Commands：TPM_CC_PCRRead＝0x0000017E；命令標頭 tag/paramSize/commandCode；TPMS_PCR_SELECTION { hashAlg u16, sizeofSelect u8, pcrSelect[3] }")]
+    [SpecRef("TPM 2.0 Part 3 TPM2_PCR_Read / tpm2-tss Tss2_Sys_PCR_Read_Prepare：無 handle；標頭10B＋TPML_PCR_SELECTION count u32=1＋TPMS_PCR_SELECTION { hashAlg u16, sizeofSelect u8, pcrSelect[3] }，共20B")]
     public static byte[] BuildPcrReadCommand(uint pcrIndex, ushort hashAlg = AlgSha256)
     {
         if (pcrIndex > 23) throw new ArgumentOutOfRangeException(nameof(pcrIndex), pcrIndex, "PCR 索引只有 0–23（pcrSelect 3 位元組遮罩）。");
@@ -34,7 +34,7 @@ public static class Tpm2
         PutU16(cmd, 0, TagNoSessions);
         PutU32(cmd, 2, 20);
         PutU32(cmd, 6, CcPcrRead);
-        PutU32(cmd, 10, pcrIndex);
+        PutU32(cmd, 10, 1); // TPML_PCR_SELECTION.count; PCR index belongs only in the bitmap.
         PutU16(cmd, 14, hashAlg);
         cmd[16] = 3;
         cmd[17 + (int)(pcrIndex / 8)] = (byte)(1 << (int)(pcrIndex % 8));
@@ -42,19 +42,37 @@ public static class Tpm2
     }
 
     /// <summary>
-    /// 解 TPM2_PCRRead 回應：tag、paramSize、rc、TPM2B_DIGEST。rc≠0 回 null（呼叫方三態帶 rc）。
+    /// 解單一 PCR 回應：header、updateCounter、selectionOut、TPML_DIGEST。多筆或畸形回應拒解。
     /// </summary>
-    [SpecRef("TPM 2.0 Part 3：回應標頭（tag u16、paramSize u32、TPM_RC u32）＋TPM2B_DIGEST（u16 size＋位元組）")]
-    public static byte[]? DecodePcrResponse(byte[] response, out uint returnCode)
+    [SpecRef("TPM 2.0 Part 3 TPM2_PCR_Read / tpm2-tss Tss2_Sys_PCR_Read_Complete：header10B、pcrUpdateCounter u32、TPML_PCR_SELECTION、TPML_DIGEST（count u32、TPM2B_DIGEST）；皆大端序")]
+    public static byte[]? DecodePcrResponse(byte[] response, out uint returnCode,
+        ushort? expectedAlgorithm = null, uint? expectedPcrIndex = null)
     {
         returnCode = 0;
-        if (response.Length < 12) return null;
+        if (response is null || response.Length < 10) return null;
         uint rc = GetU32(response, 6); // 標頭：tag(0-2)＋paramSize(2-6)＋rc(6-10)
         returnCode = rc;
         if (rc != 0) return null;
-        ushort size = GetU16(response, 10);
-        if (size == 0 || 12 + size > response.Length) return null;
-        return response[12..(12 + size)];
+        if (GetU16(response, 0) != TagNoSessions || GetU32(response, 2) != response.Length
+            || response.Length < 28 || GetU32(response, 14) != 1) return null;
+        ushort algorithm = GetU16(response, 18);
+        int selectBytes = response[20];
+        if (selectBytes is < 1 or > 4 || 21 + selectBytes + 6 > response.Length
+            || expectedAlgorithm is ushort expected && algorithm != expected) return null;
+        int selectedIndex = -1;
+        for (int i = 0; i < selectBytes; i++)
+            for (int bit = 0; bit < 8; bit++)
+                if ((response[21 + i] & (1 << bit)) != 0)
+                {
+                    if (selectedIndex >= 0) return null;
+                    selectedIndex = i * 8 + bit;
+                }
+        if (selectedIndex < 0 || expectedPcrIndex is uint pcr && pcr != selectedIndex) return null;
+        int cursor = 21 + selectBytes;
+        if (GetU32(response, cursor) != 1) return null;
+        int size = GetU16(response, cursor + 4);
+        if (size == 0 || size != DigestSize(algorithm) || cursor + 6 + size != response.Length) return null;
+        return response[(cursor + 6)..];
     }
 
     /// <summary>單一 TCG 事件：PCR 索引、事件型別、摘要筆數（演算法→hex 摘要）。</summary>

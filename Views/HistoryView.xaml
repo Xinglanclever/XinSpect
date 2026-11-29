@@ -54,7 +54,7 @@
                               VerticalAlignment="Center"/>
                     <Rectangle Width="10" Height="10" RadiusX="2" RadiusY="2" Margin="10,0,7,0"
                                Fill="{Binding Color}" VerticalAlignment="Center"/>
-                    <TextBlock Style="{StaticResource FieldValue}" Text="{Binding Title}" VerticalAlignment="Center"/>
+                    <TextBlock Style="{StaticResource FieldValue}" Text="{Binding Title, Converter={x:Static local:ProductTextConverter.Instance}}" VerticalAlignment="Center"/>
                 </StackPanel>
                 <TextBlock Grid.Column="1" Style="{StaticResource FieldLabel}" Text="{Binding MinText}"
                            TextAlignment="Right" VerticalAlignment="Center"/>
@@ -82,16 +82,16 @@
         </Grid.RowDefinitions>
 
         <!-- 標題與時間窗控制 -->
-        <Grid Grid.Row="0" Margin="2,0,0,10">
-            <StackPanel>
+        <WrapPanel Grid.Row="0" Margin="2,0,0,10">
+            <StackPanel Margin="0,0,16,0">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Style="{StaticResource Title}" Text="歷史回放"/>
                     <local:HelpDot HelpKey="history/歷史回放"/>
                 </StackPanel>
-                <TextBlock Style="{StaticResource Subtitle}" Margin="0,2,0,0"
+                <TextBlock Style="{StaticResource Subtitle}" Margin="0,2,0,0" TextWrapping="Wrap" MaxWidth="520"
                            Text="滾輪縮放 ・ 拖曳平移 ・ 雙擊還原 ・ 游標讀值"/>
             </StackPanel>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Margin="0,6,0,0" VerticalAlignment="Center">
                 <ComboBox Style="{StaticResource DarkCombo}" Width="104" VerticalAlignment="Center"
                           ItemsSource="{Binding Source={x:Static local:HistoryViewModel.RangeNames}}"
                           SelectedIndex="{Binding RangeIndex, Mode=TwoWay}"
@@ -103,7 +103,7 @@
                 <Button Style="{StaticResource ToolButton}" Content="全不選" Margin="6,0,0,0" Click="None_Click"/>
                 <Button Style="{StaticResource ToolButton}" Content="匯出 CSV" Margin="6,0,0,0" Click="Export_Click"/>
             </StackPanel>
-        </Grid>
+        </WrapPanel>
 
         <!-- 時間軸圖 -->
         <Border Grid.Row="1" Style="{StaticResource Card}" MinHeight="240">
@@ -112,11 +112,11 @@
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
-                <Grid Grid.Row="0" Margin="2,0,2,6">
-                    <TextBlock Style="{StaticResource FieldValue}" Text="{Binding RangeText}"/>
-                    <TextBlock Style="{StaticResource FieldLabel}" Text="{Binding TierText}"
-                               HorizontalAlignment="Right"/>
-                </Grid>
+                <StackPanel Grid.Row="0" Margin="2,0,2,6">
+                    <TextBlock Style="{StaticResource FieldValue}" TextWrapping="Wrap" Text="{Binding RangeText, Converter={x:Static local:ProductTextConverter.Instance}}"/>
+                    <TextBlock Style="{StaticResource FieldLabel}" Text="{Binding TierText, Converter={x:Static local:ProductTextConverter.Instance}}"
+                               TextWrapping="Wrap" Margin="0,3,0,0"/>
+                </StackPanel>
                 <local:TimelineChart x:Name="Chart" Grid.Row="1"/>
             </Grid>
         </Border>
@@ -157,7 +157,7 @@
                         <local:HelpDot HelpKey="history/統計哨兵"/>
                     </StackPanel>
                     <TextBlock Style="{StaticResource FieldLabel}" HorizontalAlignment="Right"
-                               VerticalAlignment="Center" Text="{Binding Sentinel.CoverageText}"/>
+                               VerticalAlignment="Center" Text="{Binding Sentinel.CoverageText, Converter={x:Static local:ProductTextConverter.Instance}}"/>
                 </Grid>
 
                 <ItemsControl ItemsSource="{Binding Sentinel.Findings}">
@@ -165,17 +165,17 @@
                         <DataTemplate>
                             <StackPanel Margin="0,0,0,9">
                                 <TextBlock Style="{StaticResource FieldValue}" TextWrapping="Wrap"
-                                           Text="{Binding Headline, Converter={x:Static local:ChineseConverter.Instance}}"/>
+                                           Text="{Binding Headline, Converter={x:Static local:ProductTextConverter.Instance}}"/>
                                 <TextBlock Style="{StaticResource FieldLabel}" TextWrapping="Wrap" FontSize="11"
                                            Margin="0,1,0,0"
-                                           Text="{Binding Detail, Converter={x:Static local:ChineseConverter.Instance}}"/>
+                                           Text="{Binding Detail, Converter={x:Static local:ProductTextConverter.Instance}}"/>
                             </StackPanel>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
 
                 <TextBlock Style="{StaticResource FieldLabel}" TextWrapping="Wrap"
-                           Text="{Binding Sentinel.StatusText, Converter={x:Static local:ChineseConverter.Instance}}"/>
+                           Text="{Binding Sentinel.StatusText, Converter={x:Static local:ProductTextConverter.Instance}}"/>
                 <TextBlock Style="{StaticResource FieldLabel}" TextWrapping="Wrap" FontSize="11" Margin="0,4,0,0"
                            Foreground="{DynamicResource MutedInkBrush}"
                            Text="方法：Theil–Sen 穩健斜率（趨勢）、CUSUM 累積和（變化點）、Pearson 相關性（關係）。只陳述數列本身的變化，不對硬體健康下結論；判讀留給使用者。"/>
@@ -191,7 +191,7 @@
                         <local:HelpDot HelpKey="history/事件標註"/>
                     </StackPanel>
                     <TextBlock Style="{StaticResource FieldLabel}" HorizontalAlignment="Right"
-                               VerticalAlignment="Center" Text="{Binding EventAnnotationCoverage, Converter={x:Static local:ChineseConverter.Instance}}"/>
+                               VerticalAlignment="Center" Text="{Binding EventAnnotationCoverage, Converter={x:Static local:ProductTextConverter.Instance}}"/>
                 </Grid>
 
                 <ItemsControl ItemsSource="{Binding EventAnnotations}">
@@ -202,11 +202,11 @@
                                     <TextBlock Style="{StaticResource FieldValue}"
                                                Text="{Binding At, Converter={x:Static local:LangFormatConverter.Instance}, ConverterParameter='{}{0:yyyy-MM-dd HH:mm} UTC'}"/>
                                     <TextBlock Style="{StaticResource FieldValue}" Margin="8,0,0,0"
-                                               Text="{Binding Kind, Converter={x:Static local:ChineseConverter.Instance}}"/>
+                                               Text="{Binding Kind, Converter={x:Static local:ProductTextConverter.Instance}}"/>
                                 </StackPanel>
                                 <TextBlock Style="{StaticResource FieldLabel}" TextWrapping="Wrap" FontSize="11"
                                            Margin="0,1,0,0"
-                                           Text="{Binding Label, Converter={x:Static local:ChineseConverter.Instance}}"/>
+                                           Text="{Binding Label, Converter={x:Static local:ProductTextConverter.Instance}}"/>
                             </StackPanel>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
@@ -221,9 +221,9 @@
         <!-- 頁尾：資料點數、倉儲狀態與匯出訊息 -->
         <StackPanel Grid.Row="5" Margin="4,10,0,0">
             <TextBlock Style="{StaticResource FieldLabel}" TextWrapping="Wrap">
-                <Run Text="{Binding CountText, Mode=OneWay}"/><Run Text="　・　"/><Run Text="{Binding StoreText, Mode=OneWay}"/>
+                <Run Text="{Binding CountText, Mode=OneWay, Converter={x:Static local:ProductTextConverter.Instance}}"/><Run Text="　・　"/><Run Text="{Binding StoreText, Mode=OneWay, Converter={x:Static local:ProductTextConverter.Instance}}"/>
             </TextBlock>
-            <TextBlock Style="{StaticResource FieldLabel}" Text="{Binding StatusText}" TextWrapping="Wrap"
+            <TextBlock Style="{StaticResource FieldLabel}" Text="{Binding StatusText, Converter={x:Static local:ProductTextConverter.Instance}}" TextWrapping="Wrap"
                        Foreground="{DynamicResource AccentBrush}" Margin="0,4,0,0"/>
         </StackPanel>
     </Grid>

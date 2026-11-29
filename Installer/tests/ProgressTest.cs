@@ -27,6 +27,122 @@ internal static class ProgressTest
         if (!ok) failures++;
     }
 
+    private static void CheckPanelWrapping(Type uiType)
+    {
+        MethodInfo wrap = uiType.GetMethod("WrapText", BindingFlags.Static | BindingFlags.NonPublic);
+        MethodInfo visible = uiType.GetMethod("VisibleLength", BindingFlags.Static | BindingFlags.Public);
+        Check(wrap != null && visible != null, "Panel 有可見欄寬折行器");
+        if (wrap == null || visible == null) return;
+
+        string english = "Tip: Drive uc?id= links target files; folder-sharing pages open in a browser instead of pretending to be direct downloads.";
+        string[] englishLines = (string[])wrap.Invoke(null, new object[] { english, 50 });
+        Check(englishLines.Length > 1, "長英文提示會換行");
+        bool englishFits = true;
+        for (int i = 0; i < englishLines.Length; i++)
+            if ((int)visible.Invoke(null, new object[] { englishLines[i] }) > 50) englishFits = false;
+        Check(englishFits, "英文提示每列不超過 50 個可見欄");
+        Check(string.Join(" ", englishLines) == english, "英文換行保留全部文字與詞間空格");
+
+        string[] mixedWidth = (string[])wrap.Invoke(null, new object[] { " bbb界", 4 });
+        bool mixedFits = true;
+        for (int i = 0; i < mixedWidth.Length; i++)
+            if ((int)visible.Invoke(null, new object[] { mixedWidth[i] }) > 4) mixedFits = false;
+        Check(mixedFits && string.Concat(mixedWidth).Replace(" ", "") == "bbb界",
+              "空格回退後仍重新檢查全形字寬");
+
+        string chinese = "小知識：Drive 資料夾分享頁請使用瀏覽器，不要假裝是直接下載。";
+        string[] chineseLines = (string[])wrap.Invoke(null, new object[] { chinese, 24 });
+        Check(chineseLines.Length > 1, "長中文提示會換行");
+        bool chineseFits = true;
+        for (int i = 0; i < chineseLines.Length; i++)
+            if ((int)visible.Invoke(null, new object[] { chineseLines[i] }) > 24) chineseFits = false;
+        Check(chineseFits, "中文提示每列不超過 24 個可見欄");
+        Check(string.Concat(chineseLines).Replace(" ", "") == chinese.Replace(" ", ""),
+              "中文換行不遺失非空白字元");
+
+        string styled = "\x1b[90m" + english + "\x1b[0m";
+        FieldInfo fancy = uiType.GetField("Fancy", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+        bool previousFancy = fancy != null && (bool)fancy.GetValue(null);
+        if (fancy != null) fancy.SetValue(null, true);
+        string[] styledLines = (string[])wrap.Invoke(null, new object[] { styled, 50 });
+        Check(styledLines.Length > 1 && styledLines[0].EndsWith("\x1b[0m")
+              && styledLines[1].StartsWith("\x1b[90m"), "ANSI 樣式在折行後延續並於每列重設");
+        if (fancy != null) fancy.SetValue(null, previousFancy);
+
+        MethodInfo panel = uiType.GetMethod("Panel", BindingFlags.Static | BindingFlags.Public);
+        if (panel != null)
+        {
+            if (fancy != null) fancy.SetValue(null, true);
+            TextWriter panelOut = Console.Out;
+            StringWriter panelCapture = new StringWriter();
+            try
+            {
+                Console.SetOut(panelCapture);
+                panel.Invoke(null, new object[] { 96, "Deployment options · Enter a code and press Enter",
+                    new[] { "[A] Desktop app", "[B] CLI terminal (embedded encyclopedia)", "[AC] Desktop + standalone encyclopedia", "[BC] CLI + standalone encyclopedia", "[C] Download encyclopedia only" }, english });
+            }
+            finally
+            {
+                Console.SetOut(panelOut);
+                panelCapture.Dispose();
+                if (fancy != null) fancy.SetValue(null, previousFancy);
+            }
+            string[] wideLines = panelCapture.ToString().Split(new[] { Environment.NewLine }, StringSplitOptions.RemoveEmptyEntries);
+            bool wideFits = true;
+            bool tipStart = false, tipContinuation = false, tipEnd = false;
+            for (int i = 0; i < wideLines.Length; i++)
+            {
+                // BoxTop deliberately overlays the title on the border using CHA, so its
+                // raw string length includes both the line and overprinted title. Check
+                // actual content rows and the bottom border; their visible glyphs are linear.
+                if (wideLines[i].IndexOf('│') >= 0 || wideLines[i].IndexOf('╰') >= 0)
+                    if ((int)visible.Invoke(null, new object[] { wideLines[i] }) > 96) wideFits = false;
+                if (wideLines[i].IndexOf("Tip:", StringComparison.Ordinal) >= 0) tipStart = true;
+                if (wideLines[i].IndexOf("pretending to be direct downloads.", StringComparison.Ordinal) >= 0) tipContinuation = true;
+                if (wideLines[i].IndexOf("downloads.", StringComparison.Ordinal) >= 0) tipEnd = true;
+            }
+            Check(wideFits && tipStart && tipContinuation && tipEnd, "截圖同款長提示在 96 欄紅框內折行且保留尾句");
+
+            if (fancy != null) fancy.SetValue(null, false);
+            TextWriter plainOut = Console.Out;
+            StringWriter plainCapture = new StringWriter();
+            try
+            {
+                Console.SetOut(plainCapture);
+                panel.Invoke(null, new object[] { 20, "123456789012345", new string[0], "" });
+            }
+            finally
+            {
+                Console.SetOut(plainOut);
+                plainCapture.Dispose();
+                if (fancy != null) fancy.SetValue(null, previousFancy);
+            }
+            string[] plainLines = plainCapture.ToString().Split(new[] { Environment.NewLine }, StringSplitOptions.RemoveEmptyEntries);
+            bool plainFits = plainLines.Length > 0;
+            for (int i = 0; i < plainLines.Length; i++)
+                if ((int)visible.Invoke(null, new object[] { plainLines[i] }) > 20) plainFits = false;
+            Check(plainFits, "純文字模式邊界標題不超過 20 欄");
+
+            TextWriter previousOut = Console.Out;
+            StringWriter capture = new StringWriter();
+            try
+            {
+                Console.SetOut(capture);
+                panel.Invoke(null, new object[] { 16, "這是一個很長的標題內容", new[] { "這是一段會自動換行的部署器提示內容" }, "底部說明也會在狹窄視窗中自動換行" });
+            }
+            finally
+            {
+                Console.SetOut(previousOut);
+                capture.Dispose();
+            }
+            string[] compactLines = capture.ToString().Split(new[] { Environment.NewLine }, StringSplitOptions.RemoveEmptyEntries);
+            bool compactFits = true;
+            for (int i = 0; i < compactLines.Length; i++)
+                if ((int)visible.Invoke(null, new object[] { compactLines[i] }) > 16) compactFits = false;
+            Check(compactLines.Length > 3 && compactFits, "窄於 20 欄時面板移除框線並包住標題／內容／說明");
+        }
+    }
+
     private static int Main(string[] args)
     {
         string exe = args.Length > 0 ? args[0] : @"Installer\XinSpectDeploy.exe";
@@ -39,6 +155,7 @@ internal static class ProgressTest
         Check(barType != null, "找得到 Install+ProgressBar");
         Check(installType != null, "找得到 Install");
         Check(uiType != null, "找得到 Install+Ui（畫面件，Fancy 開關在這裡）");
+        if (uiType != null) CheckPanelWrapping(uiType);
 
         Console.WriteLine();
         Console.WriteLine("== 產品代碼與百科內容檢查 ==");

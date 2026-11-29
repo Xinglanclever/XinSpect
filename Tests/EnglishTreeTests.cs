@@ -164,11 +164,14 @@ public class EnglishTreeTests
     public void 英語模式的紀年清單要換成英文且與模式對齊()
     {
         var names = EraCalendar.GetNamesEnglish();
-        Assert.Equal(5, names.Length);                       // 與繁體同長度（含民國）
-        Assert.Equal("Gregorian", names[0]);
-        Assert.Equal(names.Length, EraCalendar.GetNames(false).Length);
-        // 英語清單走「非簡體」的索引映射，所以選民國仍要套到民國
-        Assert.Equal(EraMode.Minguo, EraCalendar.FromIndex(simplified: false, names.Length - 4));
+        var modes = EraCalendar.GetAvailableModes(AppLanguage.English);
+        Assert.Equal(6, names.Length);
+        Assert.Equal("CE / Gregorian", names[0]);
+        Assert.Equal(modes.Length, names.Length);
+        Assert.Equal(EraMode.Julian, EraCalendar.FromIndex(AppLanguage.English, 1));
+        Assert.DoesNotContain(EraMode.Minguo, modes);
+        Assert.DoesNotContain(EraMode.Huangdi, modes);
+        Assert.DoesNotContain(EraMode.Xuantong, modes);
     }
 
     [Fact]

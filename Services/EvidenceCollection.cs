@@ -99,10 +99,8 @@ public static class EvidenceCollection
     // 60 秒是寬鬆上限。可用環境變數 XINSPECT_STEP_BUDGET_MS 覆寫（0＝停用看門狗）。
     // C 的系統性修法（2026-11-07）：與其給每個出血點貼 StorageReliabilityTimeoutSource
     // 那樣的創可貼，不如在所有步驟的共同出口上裝看門狗——單源死不掉全鏈。
-    // 界線（2026-11-07 實測補記）：逾時的執行緒會留在核心等待（與 DiskIo 實測記錄同一代價，
-    // 一條步驟換一條執行緒）；且被放棄的步驟之後可能把部分事實寫進共享結構——實測形態是
-    // LoadKnowledgePack 的重複鍵也可能來自兩個收集器，並非一定是晚到寫入。
-    // 合規最後擷取不可變輸入並排除自引用／重複鍵；一般逾時來源的晚到寫入隔離仍未實作。
+    // General workers stage immutable facts and notifications. Timeout revokes publication;
+    // native I/O continues owning its resources until it actually returns.
     private static int StepBudgetMs
     {
         get
@@ -112,41 +110,47 @@ public static class EvidenceCollection
         }
     }
 
-    private static void Measure(EvidenceLabService svc, string name, Action action,
-        Action? onTimeout = null, int? budgetOverride = null)
+    internal static void Measure(EvidenceLabService svc, string name, Action action,
+        Action? onTimeout = null, int? budgetOverride = null, bool isolate = true,
+        CancellationToken cancellationToken = default)
     {
         long start = Stopwatch.GetTimestamp();
-        bool ok = true;
         int budget = budgetOverride ?? StepBudgetMs;
+        var lease = isolate ? svc.BeginMeasuredStep(name, budget, cancellationToken) : null;
+        Exception? error = null;
+        void Run()
+        {
+            try
+            {
+                if (lease is null) action();
+                else svc.RunMeasuredStep(lease, action);
+            }
+            catch (Exception ex) { error = ex; }
+        }
+        bool completed = true;
         if (budget > 0)
         {
-            // 專屬執行緒＋外層預算：逾時就放棄這一步（RecordStep 如實記 false），
-            // 收集鏈繼續——單源死不掉全鏈（2026-11-06／07 兩次 WMI 互堵事故的系統性修法）。
-            using var done = new ManualResetEventSlim(false);
-            Exception? workerError = null;
-            var worker = new Thread(() =>
-            {
-                try { action(); }
-                catch (Exception ex) when (ex is not ThreadInterruptedException) { workerError = ex; }
-                finally { try { done.Set(); } catch { } }
-            })
+            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var worker = new Thread(() => { try { Run(); } finally { done.TrySetResult(); } })
             { IsBackground = true, Name = "EvidenceStep-" + name };
             worker.Start();
-            if (!done.Wait(budget))
-            {
-                onTimeout?.Invoke(); // Revokes publication only; never aborts source worker/cleanup.
-                svc.RecordStep(name, Stopwatch.GetElapsedTime(start).TotalMilliseconds, false);
-                Console.WriteLine(
-                    $"[XinSpect] 採集步驟 {name} 逾時（{budget / 1000.0:0} 秒無回應）——已放棄，該域以三態呈現，收集鏈繼續。");
-                return;
-            }
-            ok = workerError is null;
-            if (!ok) Console.WriteLine($"[XinSpect] 採集步驟 {name} 失敗：{workerError?.Message}");
-            svc.RecordStep(name, Stopwatch.GetElapsedTime(start).TotalMilliseconds, ok);
-            return;
+            try { completed = done.Task.Wait(budget, cancellationToken); }
+            catch (OperationCanceledException) { completed = false; }
         }
-        try { action(); }
-        catch { ok = false; }
+        else Run();
+        bool ok = completed && error is null;
+        if (lease is not null)
+        {
+            if (ok) ok = svc.CommitMeasuredStep(lease);
+            if (!ok) svc.RevokeMeasuredStep(lease);
+        }
+        if (!completed)
+        {
+            onTimeout?.Invoke();
+            Console.WriteLine($"[XinSpect] 採集步驟 {name} 逾時或取消；發布權已撤銷，未中止在途 I/O。");
+        }
+        else if (error is not null)
+            Console.WriteLine($"[XinSpect] 採集步驟 {name} 失敗：{error.Message}");
         svc.RecordStep(name, Stopwatch.GetElapsedTime(start).TotalMilliseconds, ok);
     }
 
@@ -160,7 +164,7 @@ public static class EvidenceCollection
         {
             if (!svc.CollectWheaMemory(lease, readRecords))
                 throw new InvalidOperationException("WHEA 本次來源失敗、逾時或發布權已失效");
-        }, () => svc.RevokeWheaMemoryCollection(lease, timedOut: true), budgetMilliseconds);
+        }, () => svc.RevokeWheaMemoryCollection(lease, timedOut: true), budgetMilliseconds, isolate: false);
     }
 
     internal static void MeasureStorageReliability(EvidenceLabService svc,
@@ -172,7 +176,7 @@ public static class EvidenceCollection
         {
             if (!svc.CollectStorageReliability(lease, source))
                 throw new InvalidOperationException("儲存可靠性本次來源失敗、逾時或發布權已失效");
-        }, () => svc.RevokeStorageReliabilityCollection(lease, timedOut: true), budgetMilliseconds);
+        }, () => svc.RevokeStorageReliabilityCollection(lease, timedOut: true), budgetMilliseconds, isolate: false);
     }
 
     public static void LoadUsermodeFacts(EvidenceLabService svc, IStorageReliabilitySource? storageReliability = null)
@@ -226,6 +230,7 @@ public static class EvidenceCollection
     private static void CollectUsermodeSources(EvidenceLabService svc,
         IStorageReliabilitySource? storageReliability, Action<EvidenceLabService> collectOtherUsermodeSources)
     {
+        svc.BeginMeasuredCollectionRound();
         svc.ClearSteps();
         MeasureStorageReliability(svc, storageReliability ?? new StorageReliabilityTimeoutSource(new StorageReliabilityWmiSource()), StepBudgetMs);
         collectOtherUsermodeSources(svc);
@@ -285,7 +290,7 @@ public static class EvidenceCollection
             if (!svc.CollectPlatformGovernance(lease, () =>
                 PlatformGovernanceFactsService.CollectPublicationBatch(DateTimeOffset.UtcNow, readMemory, collectGovernance)))
                 throw new InvalidOperationException("平台／記憶體設定速率來源失敗、逾時或發布權已失效");
-        }, () => svc.RevokePlatformGovernanceCollection(lease, timedOut: true), lease.BudgetMilliseconds);
+        }, () => svc.RevokePlatformGovernanceCollection(lease, timedOut: true), lease.BudgetMilliseconds, isolate: false);
     }
 
     private static void LoadOtherUsermodeFacts(EvidenceLabService svc)

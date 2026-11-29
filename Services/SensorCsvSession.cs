@@ -5,7 +5,7 @@ using System.Text;
 
 namespace XinSpect;
 
-/// <summary>Pure, hardware-independent long-form CSV writer. One complete frame is flushed per sample.</summary>
+/// <summary>Hardware-independent CSV encoder/writer, owned by the background log worker in production.</summary>
 internal sealed class SensorCsvSession : IDisposable
 {
     internal const string Header = "FrameReadAtUtc,ElapsedSeconds,FrameSequence,SensorId,DeviceId,DeviceName,SensorName,SensorType,Unit,Value,Availability,ProviderAvailability,Trust,Source,ReadAtUtc,SourceUpdatedAtUtc,SourceTimeState,State,Reason";

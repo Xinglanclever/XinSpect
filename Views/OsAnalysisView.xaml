@@ -9,15 +9,15 @@
                     <ColumnDefinition Width="180"/>
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
-                <TextBlock Grid.Column="0" Style="{StaticResource FieldLabel}" Text="{Binding Key}"
+                <TextBlock Grid.Column="0" Style="{StaticResource FieldLabel}" Text="{Binding DisplayKey}"
                            VerticalAlignment="Center" TextWrapping="Wrap"/>
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
                     <TextBlock Style="{StaticResource FieldValue}" TextWrapping="Wrap"
                                Foreground="{Binding Sev, Converter={StaticResource SeverityToBrush}}"
-                               Text="{Binding Value}"/>
+                               Text="{Binding DisplayValue}"/>
                     <TextBlock Style="{StaticResource Subtitle}" TextWrapping="Wrap"
                                Visibility="{Binding Note, Converter={StaticResource TextToVis}}"
-                               Text="{Binding Note}"/>
+                               Text="{Binding DisplayNote}"/>
                 </StackPanel>
             </Grid>
         </DataTemplate>

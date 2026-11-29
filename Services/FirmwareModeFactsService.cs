@@ -157,7 +157,7 @@ public static class FirmwareModeFactsService
     public static ModeInputs Read()
     {
         int? fwType = null;
-        try { fwType = (int)Native.GetFirmwareType(); }
+        try { fwType = Native.TryGetFirmwareType(); }
         catch (Exception ex) { Diag.Swallow("韌體型別", ex, "開機模式讀不到"); }
 
         string? biosVendor = null, biosVersion = null, biosDate = null, systemVendor = null;
@@ -203,14 +203,22 @@ public static class FirmwareModeFactsService
     {
         public enum FirmwareType { Unknown = 0, Bios = 1, Uefi = 2, Max = 3 }
 
-        [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
-        private static extern FirmwareType GetFirmwareTypeRaw();
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", EntryPoint = "GetFirmwareType", SetLastError = true)]
+        [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+        private static extern bool GetFirmwareTypeRaw(out FirmwareType firmwareType);
 
-        /// <summary>0 = 未知、1 = BIOS、2 = UEFI。失敗時回 0 而不是丟例外。</summary>
-        public static int GetFirmwareType()
+        /// <summary>原生 API 回傳 BOOL，韌體型別由輸出指標提供；失敗或未知時保留 null。</summary>
+        public static int? TryGetFirmwareType()
         {
-            try { return (int)GetFirmwareTypeRaw(); }
-            catch { return 0; }
+            try
+            {
+                bool succeeded = GetFirmwareTypeRaw(out FirmwareType firmwareType);
+                return InterpretFirmwareTypeResult(succeeded, (int)firmwareType);
+            }
+            catch { return null; }
         }
     }
+
+    internal static int? InterpretFirmwareTypeResult(bool succeeded, int firmwareType)
+        => succeeded ? firmwareType : null;
 }

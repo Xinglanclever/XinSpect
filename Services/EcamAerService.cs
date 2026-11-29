@@ -77,7 +77,8 @@ public static class EcamAerService
                             $"ECAM 地址溢位——未讀取 bus {bus} dev {dev:X2}.{fn}（基底 0x{primary.Base:X}，含完整 4KB 範圍）"));
                         return facts;
                     }
-                    var head = mmio.ReadBlock(addr, 0x10);
+                    var pageReader = MmioRegionAccess.Bind(mmio, addr, 4096, "ACPI MCFG configuration page");
+                    var head = pageReader.ReadBlock(addr, 0x10);
                     if (head is null || head.Length < 0x10)
                     {
                         string failure = head is null ? "讀取失敗" : $"探頭短讀（預期 16 bytes，實得 {head.Length}）";
@@ -89,7 +90,7 @@ public static class EcamAerService
                     if (BitConverter.ToUInt32(head, 0) == 0xFFFFFFFF) continue; // 不存在的裝置依 ECAM 慣例回全 F
                     devices++;
 
-                    var page = mmio.ReadBlock(addr, 4096);
+                    var page = pageReader.ReadBlock(addr, 4096);
                     if (page is null || page.Length < 4096)
                     {
                         string failure = page is null ? "讀取失敗" : $"組態頁短讀（預期 4096 bytes，實得 {page.Length}）";

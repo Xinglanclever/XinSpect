@@ -72,6 +72,8 @@ public class WmiFieldInventoryTests
     {
         var sources = Directory.EnumerateFiles(ServicesRoot, "*.cs", SearchOption.AllDirectories)
             .Where(f => !f.EndsWith("WmiFieldInventoryService.cs", StringComparison.Ordinal))
+            // Translation values such as "Architecture" are display labels, not WMI reads.
+            .Where(f => !Path.GetFileName(f).StartsWith("EnglishStrings.", StringComparison.Ordinal))
             .Select(File.ReadAllText).ToList();
         foreach (var inv in WmiFieldInventoryService.Inventory)
         {

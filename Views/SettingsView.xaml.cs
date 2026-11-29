@@ -172,12 +172,12 @@ public partial class SettingsView : UserControl
         ?? Shell.Vm;
 
     // 開始 / 停止感測器記錄：依目前狀態切換，記錄時鎖定於背景每拍寫入。
-    private void LogToggle_Click(object sender, RoutedEventArgs e)
+    private async void LogToggle_Click(object sender, RoutedEventArgs e)
     {
         var vm = Vm;
         if (vm is null) return;
         if (vm.SensorLog.IsLogging)
-            vm.SensorLog.StopLogging();
+            await vm.SensorLog.StopLoggingAsync();
         else if (vm.Live is { } live)
             vm.SensorLog.StartLogging(vm.Settings, live);
     }

@@ -53,7 +53,9 @@ public static class MchbarService
             ];
         }
 
-        uint hi = pci.ReadDword(0, 0, 0, 0x4C) ?? 0;
+        if (pci.ReadDword(0, 0, 0, 0x4C) is not uint hi)
+            return [Unavailable(baseKey, baseName, "PCI 0:0.0+0x4C", at, FactAvailability.ReadError, "MCHBAR 高 32 位讀取失敗；未以零補值或執行 MMIO"),
+                Unavailable(regKey, regName, "MCHBAR MMIO", at, FactAvailability.ReadError, "MCHBAR 位址不完整；未讀取")];
         ulong mchbar = ((lo.Value & 0xFFFF8000u) | ((ulong)hi << 32)); // bit0=enable、bit14:1 保留；基底 32KiB 對齊（近代平台）
         var baseFact = new HardwareFact(baseKey, Category, baseName,
             $"0x{mchbar:X8}（32KiB 對齊；時序暫存器在公開規格未定義，本版僅報基底）", "", "PCI 0:0.0+0x48",
@@ -63,6 +65,7 @@ public static class MchbarService
             return [baseFact, Unavailable(regKey, regName, "MCHBAR MMIO", at, FactAvailability.InsufficientPrivilege,
                 $"{mmio.UnavailableReason ?? "缺 MMIO 讀取"}；MCHBAR 0x{mchbar:X8} 需 MMIO")];
 
+        mmio = MmioRegionAccess.Bind(mmio, mchbar, 0x8000, "PCI 00:00.0 MCHBAR");
         var block = mmio.ReadBlock(mchbar, 0x100);
         return block is null
             ? [baseFact, Unavailable(regKey, regName, "MCHBAR MMIO", at, FactAvailability.ReadError,
@@ -87,7 +90,7 @@ public static class MchbarService
         if (!pci.Available) return null;
         uint? lo = pci.ReadDword(0, 0, 0, 0x48);
         if (lo is null || lo.Value == 0xFFFFFFFF || (lo.Value & 0x1) == 0) return null;
-        uint hi = pci.ReadDword(0, 0, 0, 0x4C) ?? 0;
+        if (pci.ReadDword(0, 0, 0, 0x4C) is not uint hi) return null;
         return (lo.Value & 0xFFFF8000u) | ((ulong)hi << 32);
     }
 

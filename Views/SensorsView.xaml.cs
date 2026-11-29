@@ -13,10 +13,10 @@ public partial class SensorsView : UserControl
     private MainViewModel? Vm => DataContext as MainViewModel ?? Shell.Vm;
     private Window? _sensorAlertsWindow, _sensorPanelWindow;
 
-    private void LogToggle_Click(object sender, RoutedEventArgs e)
+    private async void LogToggle_Click(object sender, RoutedEventArgs e)
     {
         if (Vm is not { } vm) return;
-        if (vm.SensorLog.IsLogging) vm.SensorLog.StopLogging();
+        if (vm.SensorLog.IsLogging) await vm.SensorLog.StopLoggingAsync();
         else if (vm.Live is { } live) vm.SensorLog.StartLogging(vm.Settings, live);
     }
 

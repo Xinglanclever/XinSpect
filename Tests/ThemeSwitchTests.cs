@@ -30,6 +30,76 @@ public class ThemeSwitchTests
     ];
 
     [Fact]
+    public void BadgeGalleryKeepsReadableInkWhenTheApplicationThemeChanges()
+    {
+        RunSta(() =>
+        {
+            WpfEnv.Ensure(); ThemeService.Initialize();
+            var original = ThemeService.Theme;
+            var originalAccent = ThemeService.Accent;
+            // Each WPF test owns an STA. Apply the real resource palette without invoking
+            // unrelated controls retained by other tests' already-ended dispatchers.
+            var themeField = typeof(ThemeService).GetField("_theme", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+            var accentField = typeof(ThemeService).GetField("_accent", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+            var gallery = new IconGalleryWindow
+            {
+                SizeToContent = SizeToContent.Manual, Width = 920, Height = 840, MaxHeight = 840,
+                Left = -4000, Top = -4000, WindowStartupLocation = WindowStartupLocation.Manual,
+                ShowActivated = false, ShowInTaskbar = false,
+            };
+            try
+            {
+                gallery.Show();
+                foreach (var theme in new[] { AppTheme.Swiss, AppTheme.SwissDark, AppTheme.Light, AppTheme.Dark, AppTheme.ExtremeEdition })
+                {
+                    themeField.SetValue(null, theme); ThemeService.ApplyAll(); Pump(); gallery.UpdateLayout();
+                    var badges = Descendants(gallery).OfType<BrandBadge>().ToArray();
+                    Assert.NotEmpty(badges);
+                    foreach (var badge in badges)
+                    {
+                        var name = (TextBlock)badge.FindName("NameText");
+                        var model = (TextBlock)badge.FindName("ModelText");
+                        var card = Assert.IsType<Border>(badge.Parent);
+                        var background = Assert.IsType<SolidColorBrush>(card.Background).Color;
+                        foreach (var label in new[] { name, model })
+                            Assert.True(Contrast(Assert.IsType<SolidColorBrush>(label.Foreground).Color, background) >= 4.5,
+                                theme + " / " + name.Text + " / " + label.Name);
+                    }
+                    var close = (TextBlock)gallery.FindName("CloseText");
+                    Assert.True(Contrast(Assert.IsType<SolidColorBrush>(close.Foreground).Color, Color.FromRgb(0xC7, 0x38, 0x2B)) >= 4.5);
+                    string? evidence = Environment.GetEnvironmentVariable("XINSPECT_GALLERY_EVIDENCE");
+                    if (!string.IsNullOrWhiteSpace(evidence))
+                    {
+                        Directory.CreateDirectory(evidence);
+                        var bitmap = new RenderTargetBitmap((int)gallery.ActualWidth, (int)gallery.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+                        bitmap.Render(gallery);
+                        var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
+                        using var file = File.Create(Path.Combine(evidence, "gallery-" + theme + ".png")); encoder.Save(file);
+                    }
+                }
+            }
+            finally { gallery.Close(); themeField.SetValue(null, original); accentField.SetValue(null, originalAccent); ThemeService.ApplyAll(); }
+        });
+    }
+
+    private static IEnumerable<DependencyObject> Descendants(DependencyObject parent)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i); yield return child;
+            foreach (var descendant in Descendants(child)) yield return descendant;
+        }
+    }
+
+    private static double Contrast(Color first, Color second)
+    {
+        static double Linear(byte component) { double value = component / 255d; return value <= 0.04045 ? value / 12.92 : Math.Pow((value + 0.055) / 1.055, 2.4); }
+        static double Luminance(Color c) => 0.2126 * Linear(c.R) + 0.7152 * Linear(c.G) + 0.0722 * Linear(c.B);
+        double a = Luminance(first), b = Luminance(second);
+        return (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);
+    }
+
+    [Fact]
     public void 所有佈景色一律以DynamicResource取用()
     {
         var offenders = new List<string>();
@@ -346,6 +416,6 @@ public class ThemeSwitchTests
         t.IsBackground = true;
         t.Start();
         Assert.True(t.Join(TimeSpan.FromMinutes(2)), "外觀切換測試逾時");
-        if (error is not null) throw error;
+        if (error is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw();
     }
 }

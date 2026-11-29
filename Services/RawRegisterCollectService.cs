@@ -90,19 +90,20 @@ public static class RawRegisterCollectService
             });
         }
 
-        if (mmio.Available)
+        var spi = SpiFlashService.ReadController(pci, mmio, out var spiAvailability, out string spiError);
+        if (spi is not null)
         {
-            var block = mmio.ReadBlock(0xFED10000, 0x88);
+            var block = spi.Block.Length >= 0x88 ? spi.Block[..0x88] : null;
             regions.Add(block is null
                 ? new RawRegisterRegion
                 {
-                    Source = "mmio:spi:0xfed10000+88",
+                    Source = $"mmio:spi:0x{spi.SpiBar:x}+88",
                     Availability = FactAvailability.ReadError,
                     UnavailableReason = mmio.LastFailReason ?? "SPIBAR MMIO 讀取失敗",
                 }
                 : new RawRegisterRegion
                 {
-                    Source = "mmio:spi:0xfed10000+88",
+                    Source = $"mmio:spi:0x{spi.SpiBar:x}+88",
                     Bytes = block,
                     // HSFSTS 的 FDONE/FCERR/AEL（byte0x04 低位）隨快閃週期變動，遮罩避免淹沒真正的設定變動
                     VolatilityMask = MakeMask(0x88, 0x04),
@@ -112,9 +113,9 @@ public static class RawRegisterCollectService
         {
             regions.Add(new RawRegisterRegion
             {
-                Source = "mmio:spi:0xfed10000+88",
-                Availability = FactAvailability.InsufficientPrivilege,
-                UnavailableReason = mmio.UnavailableReason ?? "缺 MMIO 讀取",
+                Source = "mmio:spi",
+                Availability = spiAvailability,
+                UnavailableReason = spiError,
             });
         }
 
@@ -140,7 +141,8 @@ public static class RawRegisterCollectService
         }
         else
         {
-            var mchbarBlock = mmio.ReadBlock(mchbar.Value, 0x100);
+            var mchbarReader = MmioRegionAccess.Bind(mmio, mchbar.Value, 0x8000, "PCI 00:00.0 MCHBAR");
+            var mchbarBlock = mchbarReader.ReadBlock(mchbar.Value, 0x100);
             regions.Add(mchbarBlock is null
                 ? new RawRegisterRegion
                 {

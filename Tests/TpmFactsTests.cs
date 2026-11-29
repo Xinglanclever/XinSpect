@@ -12,11 +12,10 @@ public class TpmFactsTests
 
     private static byte[] PcrResponse(uint rc, byte[] digest)
     {
-        var r = new byte[12 + (rc == 0 ? 2 + digest.Length : 0)];
+        if (rc == 0) return TpmWireFixture.Pcr(digest);
+        var r = new byte[10];
         r[0] = 0x80; r[1] = 0x01;
-        PutBE(r, 2, (uint)r.Length);
-        PutBE(r, 6, rc);
-        if (rc == 0) { PutBE16(r, 10, (ushort)digest.Length); digest.CopyTo(r, 12); }
+        PutBE(r, 2, 10); PutBE(r, 6, rc);
         return r;
     }
 
@@ -49,7 +48,7 @@ public class TpmFactsTests
     /// </summary>
     private static (uint, byte[], uint) ChannelResponse(byte[] cmd, byte[] pcrDigest, uint pcrLen)
         => cmd.Length == 20
-            ? (0u, PcrResponse(0, pcrDigest), pcrLen)
+            ? (0u, TpmWireFixture.Reply(pcrDigest, cmd), (uint)TpmWireFixture.Reply(pcrDigest, cmd).Length)
             : (0u, GetCapabilityResponse(cmd), (uint)GetCapabilityResponse(cmd).Length);
 
     /// <summary>依命令裡的 capability（位移 10）與 property（位移 14）回對應的 capabilityData。
@@ -260,7 +259,7 @@ public class TpmFactsTests
         var facts = TpmFactsService.Collect(At,
             createContext: () => (nint)0x1234,
             submit: (_, cmd) => cmd.Length == 20
-                ? (0u, PcrResponse(0, new byte[32]), 12 + 2 + 32)
+                ? (0u, TpmWireFixture.Reply(new byte[32], cmd), (uint)TpmWireFixture.Reply(new byte[32], cmd).Length)
                 // 只申報 SHA-256：本服務嘗試的 SHA-1／SHA-384 就成了未申報項
                 : (0u, CapabilityWith([0, 0, 0, 1, 0x00, 0x0B, 0x00, 0x00, 0x00, 0x04]),
                        (uint)CapabilityWith([0, 0, 0, 1, 0x00, 0x0B, 0x00, 0x00, 0x00, 0x04]).Length),
@@ -283,7 +282,7 @@ public class TpmFactsTests
         var facts = TpmFactsService.Collect(At,
             createContext: () => (nint)0x1234,
             submit: (_, cmd) => cmd.Length == 20
-                ? (0u, PcrResponse(0, new byte[32]), 12 + 2 + 32)
+                ? (0u, TpmWireFixture.Reply(new byte[32], cmd), (uint)TpmWireFixture.Reply(new byte[32], cmd).Length)
                 : (0u, r, (uint)r.Length),
             readLog: _ => null);
 
@@ -321,7 +320,7 @@ public class TpmFactsTests
         var facts = TpmFactsService.Collect(At,
             createContext: () => (nint)0x1234,
             submit: (_, cmd) => cmd.Length == 20
-                ? (0u, PcrResponse(0, new byte[32]), 12 + 2 + 32)
+                ? (0u, TpmWireFixture.Reply(new byte[32], cmd), (uint)TpmWireFixture.Reply(new byte[32], cmd).Length)
                 : (0u, CapabilityWith(EmptyPropertyData(), Tpm2.CapTpmProperties), 23u),
             readLog: _ => null);
 
@@ -362,7 +361,7 @@ public class TpmFactsTests
         var facts = TpmFactsService.Collect(At,
             createContext: () => (nint)0x1234,
             submit: (_, cmd) => cmd.Length == 20
-                ? (0u, PcrResponse(0, new byte[32]), 12 + 2 + 32)
+                ? (0u, TpmWireFixture.Reply(new byte[32], cmd), (uint)TpmWireFixture.Reply(new byte[32], cmd).Length)
                 : (0u, CapabilityWith(EmptyPropertyData(), Tpm2.CapTpmProperties), 23u),
             readLog: _ => null);
 
@@ -398,7 +397,7 @@ public class TpmFactsTests
         var facts = TpmFactsService.Collect(At,
             createContext: () => (nint)0x1234,
             submit: (_, cmd) => cmd.Length == 20
-                ? (0u, PcrResponse(0, new byte[32]), 12 + 2 + 32)
+                ? (0u, TpmWireFixture.Reply(new byte[32], cmd), (uint)TpmWireFixture.Reply(new byte[32], cmd).Length)
                 : (0u, CapabilityWith(EmptyPropertyData(), Tpm2.CapTpmProperties), 23u),
             readLog: _ => null);
 

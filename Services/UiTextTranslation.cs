@@ -14,7 +14,8 @@ internal static class UiTextTranslation
     private sealed record Template(string Source, string English, Pattern Traditional, Pattern Simplified, Pattern EnglishPattern, bool EnglishHasLiteralAnchor);
     private sealed record Pattern(Regex Expression, string Prefix, string Suffix, int[] Indices);
     private static readonly Lazy<Template[]> Templates = new(() => EnglishStrings.Keys
-        .Where(k => ContainsChinese(k) && Placeholders.IsMatch(k))
+        .Where(k => (ContainsChinese(k) || k.Any(c => c is '／' or '：' or '（' or '）'))
+            && Placeholders.IsMatch(k))
         .Select(k =>
         {
             string english = EnglishStrings.Lookup(k)!;
@@ -39,6 +40,36 @@ internal static class UiTextTranslation
             return string.Join(" ・ ", text.Split(" ・ ").Select(ToEnglish));
         if (text.Contains('\n')) return string.Join("\n", text.Split('\n').Select(ToEnglish));
         return text; // 未收錄如實保留，不用泛稱或隱藏文字冒充譯文。
+    }
+
+    // Only application-owned prose may recursively translate catalogued fragments
+    // in placeholders. Provider/user payloads continue using the preserving path.
+    internal static string ToEnglishProductText(string text, int depth = 0)
+    {
+        string trimmed = text.Trim();
+        if (trimmed.Length > 0 && trimmed.Length != text.Length)
+        {
+            int start = text.IndexOf(trimmed, StringComparison.Ordinal);
+            return text[..start] + ToEnglishProductText(trimmed, depth) + text[(start + trimmed.Length)..];
+        }
+        if (EnglishStrings.Lookup(text) is { } exact) return exact;
+        if (!ContainsChinese(text) || depth >= 8) return text;
+        int sentenceEnds = text.Count(character => character == '。');
+        foreach (var template in Templates.Value)
+        {
+            if (text.Contains('\n') && !template.Source.Contains('\n')) continue;
+            // A sentence-final placeholder must not swallow subsequent sentences.
+            if (template.Source.EndsWith('。') && sentenceEnds > template.Source.Count(character => character == '。')) continue;
+            var values = MatchValues(template.Traditional, text) ?? MatchValues(template.Simplified, text);
+            if (values is null || values.Values.Any(value => value == text)) continue;
+            return Fill(template.English, values.ToDictionary(pair => pair.Key,
+                pair => ToEnglishProductText(pair.Value, depth + 1)));
+        }
+        if (text.Contains('\n')) return string.Join("\n", text.Split('\n').Select(line => ToEnglishProductText(line, depth + 1)));
+        var sentences = Regex.Matches(text, @"[^。]+。?|。").Select(match => match.Value).ToArray();
+        if (sentences.Length > 1) return string.Join(" ", sentences.Select(sentence => ToEnglishProductText(sentence, depth + 1)));
+        if (text.Contains('、')) return string.Join(", ", text.Split('、').Select(part => ToEnglishProductText(part, depth + 1)));
+        return text;
     }
 
     internal static string? TranslateTemplate(string text, bool simplified)

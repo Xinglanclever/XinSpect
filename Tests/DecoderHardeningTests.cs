@@ -144,11 +144,15 @@ public class DecoderHardeningTests
     [Fact]
     public void MFI訊框_Flags與SenseLength逐欄位承載()
     {
-        var frame = new byte[] { 0x02, 0x11, 0x01, 0x80, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00 };
+        // The real MFI header is 24 bytes: flags at 0x10, transfer length at 0x14.
+        var frame = new byte[0x18];
+        frame[0] = 0x02; frame[1] = 0x11; frame[2] = 0x01;
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(0x10), 0x180);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(frame.AsSpan(0x14), 0x40);
         var f = MegaRaidDecoder.DecodeMfiFrame(frame);
         Assert.NotNull(f);
         Assert.Equal(0x11, f!.SenseLength);
-        Assert.Equal(0x80, f.Flags);
+        Assert.Equal(0x180, f.Flags);
         Assert.Equal(0x40u, f.DataTransferLength);
     }
 

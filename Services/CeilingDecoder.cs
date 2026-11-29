@@ -11,6 +11,10 @@ public sealed class CeilingRow
     public Severity Severity { get; init; }
     public bool HasEvidence => Evidence.Length > 0;
     public bool HasNote => Note.Length > 0;
+    public string DisplayName => LanguageService.ProductText(Name);
+    public string DisplayValue => LanguageService.ProductText(Value);
+    public string DisplayNote => LanguageService.ProductText(Note);
+    public string DisplayEvidence => LanguageService.ProductText(Evidence);
 }
 
 /// <summary>RAPL 的三個換算單位（MSR 0x606 MSR_RAPL_POWER_UNIT）。</summary>
@@ -69,13 +73,15 @@ public sealed class CeilingWindow
     public int CoresMeasured { get; init; }
 
     public string LoadNote { get; init; } = "";
+    public string DisplayLabel => LanguageService.ProductText(Label);
+    public string DisplayLoadNote => LanguageService.ProductText(LoadNote);
 
     public string CoresText => CoresMeasured > 0 ? $"{ActiveCores} / {CoresMeasured}" : "—";
 
     public double EnergyRateCps => Seconds > 0 ? EnergyCounts / Seconds : 0;
     public string RatioText => MeanRatio > 0 ? $"{MeanRatio:0.00}×TSC" : "—";
     public string MhzText => MeanMhz > 0 ? $"{MeanMhz:0} MHz" : "—";
-    public string TempText => TempKnown ? $"{MaxCoreTempC} °C（封裝 {PkgTempC} °C）" : "—";
+    public string TempText => TempKnown ? LanguageService.Format("{0} °C（封裝 {1} °C）", MaxCoreTempC, PkgTempC) : "—";
 }
 
 /// <summary>

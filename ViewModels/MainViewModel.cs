@@ -623,14 +623,7 @@ public sealed class MainViewModel : ObservableObject
 
         // 切語言時紀年名稱清單要跟著換（簡體少民國、英語走翻譯表）；掛一次，之後每次切換自動生效。
         // 狀態列與時鐘也一起重算：兩者都是程式產生的字串、不在視覺樹上，不通知就停在舊語言。
-        LanguageService.NotifyLanguageDependentLists = () =>
-        {
-            OnPropertyChanged(nameof(EraNames));
-            OnPropertyChanged(nameof(EraIndex));
-            ApplySavedEra();
-            OnPropertyChanged(nameof(StatusText));
-            UpdateClock();
-        };
+        LanguageService.NotifyLanguageDependentLists = RefreshLanguagePresentation;
 
         Ai = new AiService(Settings) { SnapshotProvider = BuildAiSnapshot };
         // 診斷代理的本機工具箱：全部唯讀，讀的就是畫面上這同一份即時物件。
@@ -728,28 +721,68 @@ public sealed class MainViewModel : ObservableObject
     public string Clock { get => _clock; internal set => SetProperty(ref _clock, value); }
     // 紀年切換：預設西元；變更時立即重新格式化時鐘，不必等下一拍
     private EraMode _era = EraMode.Gregorian;
+    private bool _refreshingEraOptions;
     /// <summary>目前紀年（供 <see cref="MetricsPump"/> 每拍格式化時鐘）。</summary>
     internal EraMode Era => _era;
+    private static AppLanguage EraLanguage => LanguageService.IsEnglish ? AppLanguage.English
+        : LanguageService.IsSimplified ? AppLanguage.Simplified : AppLanguage.Traditional;
+    private AppLanguage? _eraNamesLanguage;
+    private IReadOnlyList<string>? _eraNames;
     public IReadOnlyList<string> EraNames
     {
         get
         {
-            if (LanguageService.IsEnglish) return EraCalendar.GetNamesEnglish();
-            if (LanguageService.IsSimplified) return EraCalendar.GetNames(true);  // 民國被排除
-            return EraCalendar.GetNames(false);
+            var language = EraLanguage;
+            if (_eraNames is null || _eraNamesLanguage != language)
+            {
+                _eraNames = Array.AsReadOnly(EraCalendar.GetNames(language));
+                _eraNamesLanguage = language;
+            }
+            return _eraNames;
         }
     }
+    public string EraDescription => EraCalendar.Description(EraLanguage, _era);
+    public string SelectedEraName
+    {
+        get => EraNames[EraIndex];
+        set
+        {
+            if (_refreshingEraOptions || string.IsNullOrEmpty(value)) return;
+            int index = Array.IndexOf(EraNames.ToArray(), value);
+            if (index >= 0) EraIndex = index;
+        }
+    }
+
+    internal void RefreshLanguagePresentation()
+    {
+        _refreshingEraOptions = true;
+        try
+        {
+            ApplySavedEra();
+            OnPropertyChanged(nameof(EraNames));
+            OnPropertyChanged(nameof(EraIndex));
+            OnPropertyChanged(nameof(SelectedEraName));
+        }
+        finally { _refreshingEraOptions = false; }
+        NotifyTitleChanged();
+        OnPropertyChanged(nameof(StatusText));
+        UpdateClock();
+    }
+
     public int EraIndex
     {
         // 簡體模式的名單少了民國——索引與列舉值不對應，必須經過顯示清單映射，
         // 否則「選宣統套到黃帝」的錯位會讓切換看起來像卡住（2026-10-07 修正）。
-        get => EraCalendar.IndexOf(LanguageService.IsSimplified, _era);
+        get => EraCalendar.IndexOf(EraLanguage, _era);
         set
         {
-            var mode = EraCalendar.FromIndex(LanguageService.IsSimplified, value);
+            if (_refreshingEraOptions || value < 0) return; // ItemsSource replacement must not overwrite saved preferences.
+            var mode = EraCalendar.FromIndex(EraLanguage, value);
             if (_era == mode) return;
             _era = mode;
             OnPropertyChanged();
+            OnPropertyChanged(nameof(SelectedEraName));
+            OnPropertyChanged(nameof(EraDescription));
             Settings.DefaultEra = (int)mode;   // 保存為下次啟動的預設紀年（存列舉值，不是顯示索引）
             UpdateClock();
         }
@@ -761,16 +794,17 @@ public sealed class MainViewModel : ObservableObject
     /// <summary>套用已存設定中的預設紀年（開機序列最前呼叫）。</summary>
     internal void ApplySavedEra()
     {
-        var available = EraCalendar.GetAvailableModes(LanguageService.IsSimplified);
-        var saved = (EraMode)Settings.DefaultEra;
-        _era = available.Contains(saved) ? saved : EraMode.Gregorian;
+        var saved = EraCalendar.Coerce(Settings.DefaultEra);
+        _era = EraCalendar.ForLanguage(EraLanguage, saved);
         OnPropertyChanged(nameof(EraIndex));
+        if (!_refreshingEraOptions) OnPropertyChanged(nameof(SelectedEraName));
+        OnPropertyChanged(nameof(EraDescription));
     }
 
     public string AppTitle => ThemeService.Theme == AppTheme.ExtremeEdition
-        ? AppInfo.HeaderTitle(LanguageService.IsSimplified) : "曦覽 XinSpect";
+        ? AppInfo.HeaderTitle(LanguageService.IsSimplified) : AppInfo.Name;
     public string AppSubtitle => ThemeService.Theme == AppTheme.ExtremeEdition
-        ? "" : "硬體資訊總覽";
+        ? "" : LanguageService.T("硬體資訊總覽");
 
     /// <summary>主題切換後由外殼呼叫，重新通知標題繫結更新。</summary>
     public void NotifyTitleChanged()

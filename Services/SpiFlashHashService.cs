@@ -78,23 +78,26 @@ public static class SpiFlashHashService
             "", $"記憶體映射快閃 0x{map.MappedBase + biosOffset:X8} 起", FactTrustLevel.Measured, false, at)];
     }
 
-    /// <summary>讀一段實體位址：先試單次大讀（WinRing0 可行），失敗退 4KB 分塊（相容契約上限 4096 的後端）。chunked 標示實際走的路徑。供 hash／compare 服務共用。</summary>
+    /// <summary>Read a decoded flash range in at most 4KB requests; reject invalid extents before allocation.</summary>
     internal static (byte[]? Data, bool Chunked, string? Error) ReadRange(IMmioReader mmio, ulong address, ulong length)
     {
-        if (length <= int.MaxValue)
+        if (length == 0 || length > 256UL * 1024 * 1024 || length - 1 > ulong.MaxValue - address)
+            return (null, false, "快閃範圍為空、溢位或超出 256 MiB 上限");
+        mmio = MmioRegionAccess.Bind(mmio, address, length, "decoded SPI flash mapping");
+        if (length <= FallbackChunk)
         {
             var one = mmio.ReadBlock(address, (int)length);
-            if (one is not null) return (one, false, null);
+            if (one?.Length == (int)length) return (one, false, null);
             if (length <= FallbackChunk) return (null, false, mmio.LastFailReason ?? "讀取失敗");
         }
 
-        var buffer = new byte[length];
+        var buffer = new byte[checked((int)length)];
         ulong done = 0;
         while (done < length)
         {
             int chunk = (int)Math.Min(FallbackChunk, length - done);
             var part = mmio.ReadBlock(address + done, chunk);
-            if (part is null)
+            if (part?.Length != chunk)
                 return (null, false, $"{mmio.LastFailReason ?? "讀取失敗"}——中斷於快閃位移 0x{address + done:X}（已讀 {done}/{length}）");
             Buffer.BlockCopy(part, 0, buffer, (int)done, chunk);
             done += (ulong)chunk;

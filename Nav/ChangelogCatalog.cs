@@ -51,6 +51,25 @@ public static class ChangelogCatalog
     [
         new ChangeEntry
         {
+            Version = "3.35",
+            Date = "2026-11-29",
+            Title = "三語 CLI／TUI 融合、鍵盤導航與徽章可讀性修正",
+            Items =
+            [
+                "CLI 與 TUI 共用命令執行器、快取、歷史及安全設定；tui／cli 命令與 F2 可往返。",
+                "TUI 的 help、book、pages 提供可選項目、焦點與返回提示；選單、說明及結果頁保留底部命令列。",
+                "補全支援命令與常用參數、Tab 循環及 Shift+Tab 反向；保留普通 k 輸入、歷史草稿與 Unicode 游標邊界。",
+                "F6 循環繁中、簡中與 English；命令用法頁本地化，切換時重新呈現離線說明而不重跑硬體命令。",
+                "修正四頁桌面介面、狀態列及 CPU 拓撲的語言投影與窄版排版；保留原有資料繫結。",
+                "英文模式採用 Gregorian、Julian、Hebrew／Byzantine Anno Mundi 與 Ussher Chronology 紀年名稱；希伯來曆仍按 civil day 顯示。",
+                "修正瑞士及淺色主題下特殊型號徽章視窗的黑字，並驗證五種主題的文字對比。",
+                "採集步驟逾時後撤銷結果發布權，防止晚到資料污染共享結果；不宣稱已取消底層 I/O。",
+                "修正 Driver Store 失敗分類、感測記錄背景寫入、WriteGate 丟棄計數、導航重入與 MMIO 讀取範圍檢查。",
+                "中文部署器改以獨立 XinSpect部署器.exe 提供；進度列、速度與剩餘時間檢查維持在建置流程。",
+            ],
+        },
+        new ChangeEntry
+        {
             Version = "3.34",
             Date = "2026-11-28",
             Title = "硬體工具整合與多語介面修正",

@@ -30,6 +30,12 @@ public static class ScanSkeletonReport
     /// <summary>採用統計：實際實作骨架的來源數 vs 全體事實服務數。</summary>
     public static HardwareFact ToAdoptionFact(DateTimeOffset at, int adopted, int total)
     {
+        if (adopted < 0 || total < 0 || adopted > total)
+            return new HardwareFact(AdoptionKey, "掃描骨架", "骨架採用數",
+                "採用率未計算", "個", "骨架相容性報告", FactTrustLevel.Unknown, false, at,
+                null, FactAvailability.Unknown,
+                "尚未取得完整的來源總數與實際採用數；不以產生器清單冒充採用率");
+
         if (total == 0)
             return new HardwareFact(AdoptionKey, "掃描骨架", "骨架採用數",
                 "沒有可統計的來源", "個", "骨架相容性報告", FactTrustLevel.Derived, false, at,

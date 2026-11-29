@@ -26,6 +26,8 @@ public static class KernelBackendHost
     private static readonly List<(KernelBackendDescriptor Desc, KernelCapability Caps, string? Reason)> _declared = [];
     private static KernelBackendMode _mode = KernelBackendMode.Auto;
     private static bool _initialized;
+    /// <summary>Read policy without initializing a backend or loading any driver.</summary>
+    internal static KernelBackendMode CurrentMode { get { lock (Gate) return _mode; } }
     private static Func<(IKernelBackend? Backend, string Error)> _winRing0Factory = CreateWinRing0Backend;
     private static Func<PawnIoBackend> _pawnIoFactory = PawnIoBackend.Create;
 

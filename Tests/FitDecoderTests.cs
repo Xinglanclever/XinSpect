@@ -1,70 +1,70 @@
-using System.Buffers.Binary;
-using System.Text;
 using Xunit;
 
 namespace XinSpect.Tests;
 
-/// <summary>
-/// FIT 解碼器金標（P0-02／FW-001）：合成尾端＋已知答案——簽名搜尋（16 位元組對齊）、
-/// 表頭欄位、條目型別名、截斷；Boot Guard 不出值的界線釘在服務層。
-/// </summary>
 public class FitDecoderTests
 {
-    /// <summary>合成 FIT 表尾端：entries 區 + 標頭（簽名 16 位元組對齊）。</summary>
-    private static byte[] BuildTail(params (ushort Type, ushort Size)[] entries)
-    {
-        int entriesBytes = entries.Sum(e => e.Size);
-        int headerOffset = 0x400 - 0x20 - entriesBytes;
-        headerOffset -= headerOffset % 16; // 16 位元組對齊
-        byte[] tail = new byte[0x400];
-
-        int cursor = headerOffset + 0x20;
-        foreach (var (type, size) in entries)
-        {
-            BinaryPrimitives.WriteUInt16LittleEndian(tail.AsSpan(cursor, 2), type);
-            BinaryPrimitives.WriteUInt16LittleEndian(tail.AsSpan(cursor + 2, 2), size);
-            cursor += size;
-        }
-        BinaryPrimitives.WriteUInt64LittleEndian(tail.AsSpan(headerOffset, 8), 0xFFFF0000);
-        BinaryPrimitives.WriteUInt32LittleEndian(tail.AsSpan(headerOffset + 8, 4), (uint)entriesBytes);
-        Encoding.ASCII.GetBytes("_FIT_").CopyTo(tail, headerOffset + 0x10);
-        return tail;
-    }
+    // FIT 1.6 / Intel FirmwareInterfaceTable.h: header is itself entry zero.
+    private static byte[] Table() => Convert.FromHexString("5F4649545F2020200400000000010000"
+        + "000000FF000000000010000000010100"
+        + "000010FF000000000000000000010200"
+        + "000020FF000000000020000000010700");
 
     [Fact]
     public void 標頭與條目逐欄比對()
     {
-        var t = FitDecoder.Parse(BuildTail(((ushort)0x00, (ushort)0x10), ((ushort)0x02, (ushort)0x18), ((ushort)0x07, (ushort)0x20)));
-        Assert.NotNull(t);
+        var t = Assert.IsType<FitTable>(FitDecoder.Parse(Table()));
         Assert.Equal(3, t.Entries.Count);
+        Assert.Equal(64u, t.TotalSize);
         Assert.Equal("微碼（Microcode）", t.Entries[0].TypeName);
-        Assert.Equal("Co-Security／ACM", t.Entries[1].TypeName);
+        Assert.Equal(0xFF000000ul, t.Entries[0].Address);
+        Assert.Equal(0x1000u, t.Entries[0].Size);
+        Assert.Equal(16u, t.Entries[0].Offset);
+        Assert.Equal((ushort)0x0100, t.Entries[0].Version);
+        Assert.Equal("Startup ACM", t.Entries[1].TypeName);
         Assert.Equal("BIOS Startup Module", t.Entries[2].TypeName);
-        Assert.Equal(0x48u, t.TotalSize); // 0x10+0x18+0x20
         Assert.Null(t.TruncatedReason);
     }
 
     [Fact]
-    public void 未收錄型別_如實標未收錄()
+    public void 大小是24位元且第12位元組是版本不是大小()
     {
-        var t = FitDecoder.Parse(BuildTail(((ushort)0x55, (ushort)0x10)));
-        Assert.NotNull(t);
-        Assert.Equal("未收錄", t.Entries[0].TypeName);
-    }
-
-    [Fact]
-    public void 沒有簽名_回null()
-    {
-        Assert.Null(FitDecoder.Parse(new byte[0x400]));
-        Assert.Null(FitDecoder.Parse(new byte[0x10]));
-    }
-
-    [Fact]
-    public void 條目結構不足_停住並帶原因()
-    {
-        var t = FitDecoder.Parse(BuildTail(((ushort)0x00, (ushort)0x10), ((ushort)0x02, (ushort)0x04)));
-        Assert.NotNull(t);
-        Assert.Equal(1, t.Entries.Count); // Size 4 < 8 的條目不解——停在前面
+        var bytes = Table(); bytes[11] = 1;
+        Assert.Null(FitDecoder.Parse(bytes));
+        bytes = Table(); bytes[10] = 1;
+        var t = Assert.IsType<FitTable>(FitDecoder.Parse(bytes));
+        Assert.Equal(0x10004u * 16, t.TotalSize);
         Assert.NotNull(t.TruncatedReason);
+        Assert.Equal(3, t.Entries.Count);
+    }
+
+    [Fact]
+    public void 完整簽名與保留欄必須符合規格()
+    {
+        Assert.Null(FitDecoder.Parse(new byte[64]));
+        var bytes = Table(); bytes[7] = 0;
+        Assert.Null(FitDecoder.Parse(bytes));
+        bytes = Table(); bytes[8] = 0;
+        Assert.Null(FitDecoder.Parse(bytes));
+    }
+
+    [Fact]
+    public void 截斷保留已解條目但不能宣稱完整()
+    {
+        var t = Assert.IsType<FitTable>(FitDecoder.Parse(Table()[..^1]));
+        Assert.Equal(2, t.Entries.Count);
+        Assert.NotNull(t.TruncatedReason);
+    }
+
+    [Fact]
+    public void 宣告校驗和時必須驗證且未知型別仍可列出()
+    {
+        var bytes = Table(); bytes[14] = 0x80;
+        var bad = Assert.IsType<FitTable>(FitDecoder.Parse(bytes));
+        Assert.Empty(bad.Entries); Assert.NotNull(bad.TruncatedReason);
+        bytes[15] = unchecked((byte)-bytes.Sum(v => v));
+        Assert.Null(FitDecoder.Parse(bytes)!.TruncatedReason);
+        bytes = Table(); bytes[30] = 0x55;
+        Assert.Equal("未收錄", FitDecoder.Parse(bytes)!.Entries[0].TypeName);
     }
 }

@@ -26,6 +26,14 @@ public class AutomationAndGuidanceFactsTests
         => new(key, "測試域", key, availability == FactAvailability.Present ? "v" : "", "", "測試",
             FactTrustLevel.Reported, false, At, null, availability, availability == FactAvailability.Present ? null : reason);
 
+    [Fact]
+    public void 開機引導缺少事件時不顯示零秒()
+    {
+        Assert.Contains("讀不到", AutomationAndGuidanceFactsService.BuildBootGuidance(null, 0));
+        Assert.DoesNotContain("0.0 秒", AutomationAndGuidanceFactsService.BuildBootGuidance(null, 0));
+        Assert.Contains("1.5 秒", AutomationAndGuidanceFactsService.BuildBootGuidance(1500, 0));
+    }
+
     // ── AG-001 headless ─────────────────────────────────────────────────────
 
     [Fact]
@@ -223,11 +231,12 @@ public class AutomationAndGuidanceFactsTests
     }
 
     [Fact]
-    public void 開機引導_沒有事件且登錄可讀時標不適用()
+    public void 開機引導_沒有事件時保留登錄資訊但不補零秒()
     {
         var f = AutomationAndGuidanceFactsService.BootFact(At, () => null, () => 3);
         Assert.Equal(FactAvailability.Present, f.Availability);
-        Assert.Contains("0.0 秒", f.Value);
+        Assert.Contains("開機事件讀不到", f.Value);
+        Assert.DoesNotContain("0.0 秒", f.Value);
         Assert.Contains("約 3 筆", f.Value);
     }
 

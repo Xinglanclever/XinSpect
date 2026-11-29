@@ -35,6 +35,7 @@ internal static class CliLocalization
     {
         ["曦覽終端機"] = "XinSpect CLI", ["快速開始"] = "Quick start",
         ["指令書"] = "Command book", ["採集與查詢"] = "Collection & queries",
+        ["CLI 輸入 tui 或在空提示符按 F2。TUI 用方向鍵選擇、Enter 執行；各頁底部可直接輸入命令，Tab 補全、Shift+Tab 反向選擇；F2／Esc 或命令 cli 返回 CLI。快取、歷史、語言與安全開關共用；exit 結束整個程式。"] = "Type tui or press F2 at an empty CLI prompt. Use arrows to select and Enter to run. Every TUI page has a command line: type directly, Tab completes, and Shift+Tab cycles backwards. F2, Esc at the main menu, or cli returns to CLI. Cache, history, language and safety settings are shared; exit quits the program.",
         ["即時監控"] = "Live monitoring", ["深層探針"] = "Deep probes",
         ["證據與合規"] = "Evidence & compliance", ["導覽"] = "Navigation",
         ["系統"] = "System", ["採集一輪全機硬體事實進快取"] = "Collect a full hardware snapshot into cache",
@@ -45,9 +46,12 @@ internal static class CliLocalization
         ["即時表格持續刷新"] = "Live table, continuously refreshed",
         ["全螢幕即時儀表板"] = "Full-screen live dashboard",
         ["唯讀"] = "Read-only", ["不寫硬體"] = "no hardware writes", ["不連網"] = "offline",
-        ["目前語言：繁體中文。用 lang zh-T 或 zh-S 切換；按 K 可切換 English／简体中文。"] = "Current language: Traditional Chinese. Use lang zh-T or zh-S to switch; press K for English / Simplified Chinese.",
-        ["目前語言：简体中文。用 lang zh-T 或 zh-S 切換；按 K 可切換 English／简体中文。"] = "Current language: Simplified Chinese. Use lang zh-T or zh-S to switch; press K for English / Simplified Chinese.",
-        ["目前語言：English。用 lang zh-T 或 zh-S 切換；按 K 可切換 English／简体中文。"] = "Current language: English. Use lang zh-T or zh-S to switch; press K to toggle English / Simplified Chinese.",
+        ["不帶參數顯示目前語言；指定 zh-T、zh-S 或 en 可即時切換終端介面。空提示符按 F6 或 Alt+K，TUI 瀏覽時按 F6，循環切換繁體中文、簡體中文、English；兩種介面共用語言。JSON 與 SARIF 輸出不受影響。"] = "Use lang zh-T, zh-S or en to switch immediately. At an empty prompt press F6 or Alt+K; while browsing the TUI press F6 to cycle Traditional Chinese, Simplified Chinese and English. Both interfaces share the language. JSON and SARIF output is unchanged.",
+        ["列舉 USB 控制器與埠"] = "Enumerating USB controllers and ports",
+        ["讀 PCIe 鏈路"] = "Reading PCIe links",
+        ["盤點驅動"] = "Listing drivers",
+        ["掃描 Minidump"] = "Scanning minidumps",
+        ["掃描 bus 0–255（唯讀）"] = "Scanning buses 0-255 (read-only)",
         ["已切換至繁體中文。"] = "Switched to Traditional Chinese.",
         ["已切换到简体中文。"] = "Switched to Simplified Chinese.",
         ["已切換至 English。"] = "Switched to English.",
@@ -102,9 +106,28 @@ internal static class CliLocalization
         }
     }
 
-    /// <summary>Keyboard cycle requested by the CLI: English → Simplified Chinese → English.</summary>
-    public static void ToggleEnglishSimplified()
-        => TrySet(Current == CliLanguage.English ? "zh-S" : "en");
+    /// <summary>The same CLI/TUI session cycles Traditional → Simplified → English.</summary>
+    public static void CycleLanguage()
+        => TrySet(Current switch
+        {
+            CliLanguage.Traditional => "zh-S",
+            CliLanguage.Simplified => "en",
+            _ => "zh-T",
+        });
+
+    internal static string Text(string traditional, string english)
+        => Current == CliLanguage.English ? english : Translate(traditional);
+
+    internal static string LanguageHelp => Current switch
+    {
+        CliLanguage.English => "Current language: English. Use lang zh-T | zh-S | en; F6 or Alt+K at an empty prompt cycles Traditional Chinese / Simplified Chinese / English. TUI: F6.",
+        CliLanguage.Simplified => "目前语言：简体中文。用 lang zh-T | zh-S | en；空提示符 F6 或 Alt+K 循环切换繁体中文／简体中文／英语；TUI 按 F6。",
+        _ => "目前語言：繁體中文。用 lang zh-T | zh-S | en；空提示符 F6 或 Alt+K 循環切換繁體中文／簡體中文／英語；TUI 按 F6。",
+    };
+
+    // Text entry must retain ordinary k/K; exclude Ctrl+Alt (AltGr) and populated prompts.
+    internal static bool IsLanguageToggle(ConsoleKeyInfo key, int textLength)
+        => textLength == 0 && key.Key == ConsoleKey.K && key.Modifiers == ConsoleModifiers.Alt;
 
     public static string LanguageLabel => Current switch
     {
@@ -115,9 +138,16 @@ internal static class CliLocalization
 
     public static string LanguageCycleLabel => Current switch
     {
-        CliLanguage.English => "English · K switches to 简体中文",
-        CliLanguage.Simplified => "简体中文 · K 切换到 English",
-        _ => "繁體中文 · 按 K 切換 English／简体中文",
+        CliLanguage.English => "English · F6 / Alt+K: language",
+        CliLanguage.Simplified => "简体中文 · F6 / Alt+K 切换语言",
+        _ => "繁體中文 · F6 / Alt+K 切換語言",
+    };
+
+    internal static string KeyCatalogSummary(int shown, int total, int families) => Current switch
+    {
+        CliLanguage.English => $"{shown} / {total} static keys ({families} dynamic families counted separately).",
+        CliLanguage.Simplified => $"{shown} / {total} 把静态键（{families} 个动态家族另计）。",
+        _ => $"{shown} / {total} 把靜態鍵（{families} 個動態家族另計）。",
     };
 
     public static string FooterLabel => Current switch
@@ -126,6 +156,26 @@ internal static class CliLocalization
         CliLanguage.Simplified => "● 就绪 · 只读模式 · " + LanguageCycleLabel,
         _ => "● READY · 唯讀模式 · " + LanguageCycleLabel,
     };
+
+    internal static string ReportFactValue(HardwareFact fact)
+    {
+        if (Current != CliLanguage.English) return Translate(fact.Value);
+        if (fact.Key is NetworkSecurityInventoryFactsService.DnsKey or NetworkSecurityInventoryFactsService.SmbKey
+            or NetworkSecurityInventoryFactsService.FirewallKey or NetworkSecurityInventoryFactsService.CertKey
+            or NetworkSecurityInventoryFactsService.WifiKey or NetworkSecurityInventoryFactsService.NetOffloadKey
+            or NetworkSecurityInventoryFactsService.BluetoothFwKey or NetworkSecurityInventoryFactsService.PrinterFwKey
+            or FinalInventoryFactsService.BluetoothPairKey or FinalInventoryFactsService.UsbDescKey
+            or FinalInventoryFactsService.EdidKey or FinalInventoryFactsService.WolPacketKey
+            or InventoryGovernanceFactsService.IccKey or InventoryGovernanceFactsService.HidBatteryKey
+            or InventoryGovernanceFactsService.UsbPortMapKey or NetworkSystemInventoryFactsService.PrintKey
+            or NetworkSystemInventoryFactsService.RouteKey or NetworkSystemInventoryFactsService.SensorKey
+            or OperationsInventoryFactsService.VirtualAdapterKey or ListenPortFactsService.CountKey
+            or ListenPortFactsService.UnverifiedKey)
+            return EnglishStrings.TranslateProductText(fact.Value);
+        if (fact.Key.StartsWith("net.listen.", StringComparison.Ordinal))
+            return string.Join("｜", fact.Value.Split('｜').Select(EnglishStrings.TranslateUi));
+        return fact.Value;
+    }
 
     public static string Translate(string? text)
     {

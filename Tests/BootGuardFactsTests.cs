@@ -27,7 +27,7 @@ public class BootGuardFactsTests
     private static FitTable Fit(params (ushort Type, uint Offset, uint Size)[] entries)
         => new(entries.Select(e => new FitEntry(e.Type,
             FitDecoder.TypeNames.TryGetValue(e.Type, out string? n) ? n : "未收錄",
-            e.Offset, e.Size)).ToList(), 0x100, null);
+            e.Offset, e.Size / 16)).ToList(), 0x100, null);
 
     // ── 三態 ────────────────────────────────────────────────────────────
 
@@ -97,48 +97,22 @@ public class BootGuardFactsTests
         Assert.Contains("目錄是索引，不是結論", i.Value);
     }
 
-    // ── KM：永遠 NotSupported ───────────────────────────────────────────
-
-    /// <summary>
-    /// <b>這一條守著本輪最重要的一個決定。</b>
-    /// Key Manifest 的型別編號沒有出處，所以不得產出任何值——
-    /// <b>即使目錄裡有看起來像它的未收錄條目。</b>
-    /// </summary>
     [Fact]
-    public void KM永遠標不支援且不給編號()
+    public void KM只報目錄存在而不宣稱簽章驗證()
     {
-        // 目錄裡放一個典型的「未收錄」型別（0x0B 是 KM 的常見說法，但本版不採用）。
-        var facts = BootGuardFactsService.Collect(At, Fit((0x0B, 0x2000, 0x100)));
-        var k = facts.Single(f => f.Key == BootGuardFactsService.KmKey);
-
-        Assert.Equal(FactAvailability.NotSupported, k.Availability);
-        Assert.Null(k.NumericValue);
-        Assert.Equal("", k.Value);
-        Assert.DoesNotContain("0x0B", k.Value);
-        Assert.DoesNotContain("0x0B", k.UnavailableReason);
+        var fact = BootGuardFactsService.Collect(At, Fit((0x0B, 0x2000, 0x100)))
+            .Single(f => f.Key == BootGuardFactsService.KmKey);
+        Assert.Equal(FactAvailability.Present, fact.Availability);
+        Assert.Equal(1d, fact.NumericValue);
+        Assert.Contains("未解析／驗證", fact.Value);
     }
 
     [Fact]
-    public void KM的理由要說出填錯編號比未收錄更糟()
+    public void 截斷目錄不能判定缺少KM()
     {
-        var facts = BootGuardFactsService.Collect(At, Fit((0x07, 0x1000, 0x8000)));
-        var k = facts.Single(f => f.Key == BootGuardFactsService.KmKey);
-
-        Assert.Contains("本版不判定 KM", k.UnavailableReason);
-        Assert.Contains("不憑印象填一個進去", k.UnavailableReason);
-        Assert.Contains("填錯的編號會讓一個不存在的條目看起來存在", k.UnavailableReason);
-        Assert.Contains("那比「未收錄」更糟", k.UnavailableReason);
-    }
-
-    [Fact]
-    public void KM的理由要指出修好的路徑()
-    {
-        var facts = BootGuardFactsService.Collect(At, Fit((0x07, 0x1000, 0x8000)));
-        var k = facts.Single(f => f.Key == BootGuardFactsService.KmKey);
-
-        Assert.Contains("Intel FWI 的型別編號出處", k.UnavailableReason);
-        Assert.Contains("FitDecoder.TypeNames", k.UnavailableReason);
-        Assert.Contains("一處改、兩處受益", k.UnavailableReason);
+        var table = Fit((0x07, 0x1000, 0x8000)) with { TruncatedReason = "truncated" };
+        Assert.All(BootGuardFactsService.Collect(At, table), f =>
+            Assert.Equal(FactAvailability.Unknown, f.Availability));
     }
 
     // ── 信任鏈目錄 ──────────────────────────────────────────────────────
@@ -147,7 +121,7 @@ public class BootGuardFactsTests
     public void 目錄條目要逐類計數()
     {
         var facts = BootGuardFactsService.Collect(At,
-            Fit((0x02, 0x100, 0x40), (0x05, 0x200, 0x80), (0x07, 0x1000, 0x8000)));
+            Fit((0x02, 0x100, 0x40), (0x0C, 0x200, 0x80), (0x07, 0x1000, 0x8000)));
         var m = facts.Single(f => f.Key == BootGuardFactsService.ManifestsKey);
 
         Assert.Equal(3.0, m.NumericValue);
@@ -160,23 +134,26 @@ public class BootGuardFactsTests
     public void 未收錄型別要列編號但不命名()
     {
         var facts = BootGuardFactsService.Collect(At,
-            Fit((0x07, 0x1000, 0x8000), (0x0B, 0x2000, 0x100), (0x42, 0x3000, 0x50)));
+            Fit((0x07, 0x1000, 0x8000), (0x43, 0x2000, 0x100), (0x42, 0x3000, 0x50)));
         var m = facts.Single(f => f.Key == BootGuardFactsService.ManifestsKey);
 
         Assert.Equal(FactAvailability.Unknown, m.Availability);
-        Assert.Contains("0x0B", m.Value);
+        Assert.Contains("0x43", m.Value);
         Assert.Contains("0x42", m.Value);
         Assert.Contains("如實列出編號而不命名", m.UnavailableReason);
         Assert.Contains("猜一個名字會讓它們看起來像我們知道的東西", m.UnavailableReason);
     }
 
     [Fact]
-    public void 未收錄型別裡要暗示KM可能在其中但不指名()
+    public void 未收錄型別不猜用途也不冒充KM()
     {
-        var facts = BootGuardFactsService.Collect(At, Fit((0x0B, 0x2000, 0x100)));
+        var facts = BootGuardFactsService.Collect(At, Fit((0x43, 0x2000, 0x100)));
         var m = facts.Single(f => f.Key == BootGuardFactsService.ManifestsKey);
 
-        Assert.Contains("Key Manifest 很可能就在其中，但本版不指名", m.UnavailableReason);
+        Assert.Equal(FactAvailability.Unknown, m.Availability);
+        Assert.Contains("0x43", m.Value);
+        Assert.Contains("未收錄型別不推測用途", m.UnavailableReason);
+        Assert.Equal(FactAvailability.NotApplicable, facts.Single(f => f.Key == BootGuardFactsService.KmKey).Availability);
     }
 
     [Fact]

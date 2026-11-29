@@ -32,5 +32,5 @@ internal static class TestSuiteBaseline
     /// 而 5476→5505 實際只加了 29 條（見 docs/PROGRESS-PLAN-2026-10-11.md 第 550 項的更正註記）。
     /// </para>
     /// </summary>
-    public const int ProjectTests = 10042;  // v3.34 完整回歸測試案例總數（2026-11-28）
+    public const int ProjectTests = 10166;  // v3.35 發版前完整回歸測試案例總數（2026-11-29）
 }

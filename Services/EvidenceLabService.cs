@@ -3,7 +3,7 @@ using System.IO;
 
 namespace XinSpect;
 
-public sealed class EvidenceLabService : ObservableObject
+public sealed partial class EvidenceLabService : ObservableObject
 {
     private string _status = "尚未擷取。建立時間膠囊後，才能和另一份快照逐欄比較。";
     private string _summary = "—";
@@ -16,7 +16,7 @@ public sealed class EvidenceLabService : ObservableObject
     public ObservableCollection<EvidenceChangeRow> Changes { get; } = [];
 
     /// <summary>晶片組安全三態事實（BIOS_CNTL/SMRAMC…）。由啟動路徑以 WinRing0 後端載入；測試注入假讀取器。預設空＝尚未讀。</summary>
-    public IReadOnlyList<HardwareFact> ChipsetFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> ChipsetFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     // ── 寫入稽核（v2.55，WriteGate 帳本的 UI 投影）────────────────────────────
     // 同意閘門回答「該不該做」，寫入帳本回答「點頭之後到底寫了什麼」。這兩個屬性是
@@ -55,10 +55,10 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>ACPI 表三態事實（表清單 + 逐表簽章/版本/校驗和）。由啟動路徑以 Win32 來源載入；測試注入假來源。</summary>
-    public IReadOnlyList<HardwareFact> AcpiFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> AcpiFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>儲存可靠性計數器事實（WMI <c>MSFT_StorageReliabilityCounter</c>）。由啟動路徑載入；測試注入假來源。</summary>
-    public IReadOnlyList<HardwareFact> StorageReliabilityFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> StorageReliabilityFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>以注入的來源載入可靠性計數器（usermode、免管理員；讀不到由服務如實標三態）。</summary>
     public void LoadStorageReliability(IStorageReliabilitySource source)
@@ -296,11 +296,14 @@ public sealed class EvidenceLabService : ObservableObject
                 Array.AsReadOnly(new[] { Failed(DeviceComplianceFactsService.TableKey, "合規對照清單"),
                     Failed(DeviceComplianceFactsService.BaselineKey, "裝置合規基線") }));
         }
-        lock (_knowledgePackLock)
+        if (!StageKnowledgePack(next))
         {
-            if (generation != _knowledgePackGeneration) return false;
-            cancellationToken.ThrowIfCancellationRequested();
-            Volatile.Write(ref _knowledgePackState, next);
+            lock (_knowledgePackLock)
+            {
+                if (generation != _knowledgePackGeneration) return false;
+                cancellationToken.ThrowIfCancellationRequested();
+                Volatile.Write(ref _knowledgePackState, next);
+            }
         }
         NotifyKnowledgePackChanged();
         return true;
@@ -338,7 +341,7 @@ public sealed class EvidenceLabService : ObservableObject
     /// SMART 廠商屬性對照的真值（第 274 輪，<c>ata.smart.attr.lookup</c>）。
     /// 由 <see cref="LoadSmartLookupStats"/> 讀入；<see cref="AllFacts"/> 只負責串接，不負責讀。
     /// </summary>
-    public IReadOnlyList<HardwareFact> SmartLookupFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> SmartLookupFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// 讀這一輪的 SMART 屬性列並換算成知識表查詢統計（第 274 輪）。
@@ -377,13 +380,13 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>FIT 表與 Boot Guard（P0-02／FW-001）：快閃尾端唯讀；驅動通路未就緒＝三態。</summary>
-    public IReadOnlyList<HardwareFact> FitFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> FitFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// 內建知識表的清冊（第 283 輪，<c>kp.builtin.*</c> 三把固定鍵＋逐表明細家族）。
     /// 由 <see cref="LoadBuiltinKnowledge"/> 讀入；<see cref="AllFacts"/> 只串接不讀。
     /// </summary>
-    public IReadOnlyList<HardwareFact> BuiltinKnowledgeFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> BuiltinKnowledgeFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// 建內建知識表清冊（條數由各表本身數出來；三張上游表要解壓 219 KB 的資料檔，所以不放 getter）。
@@ -398,7 +401,7 @@ public sealed class EvidenceLabService : ObservableObject
     /// Windows 事件 ID 的事實（第 280 輪，<c>os.ev.*</c> 十九把逐列鍵＋待核清單彙總）。
     /// 由 <see cref="LoadEventIdEvidence"/> 讀入；<see cref="AllFacts"/> 只串接不讀。
     /// </summary>
-    public IReadOnlyList<HardwareFact> EventIdEvidenceFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> EventIdEvidenceFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// 查最近 30 天的事件記錄，逐列回答「這些已稽核的事件 ID 出現過幾次」（唯讀、零特權）。
@@ -419,13 +422,13 @@ public sealed class EvidenceLabService : ObservableObject
     /// 逐裝置的真話：問題碼、狀態旗標、驅動證據（U10 第三圈 OS-0002～OS-0004，第 309 輪）。
     /// 由 <see cref="LoadDeviceTruth"/> 讀入；<see cref="AllFacts"/> 只串接不讀。
     /// </summary>
-    public IReadOnlyList<HardwareFact> DeviceTruthFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> DeviceTruthFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
     /// <summary>裝置樹全圖（U10-OS-0001，第 321 輪）：devnode 階層，與 DeviceTruthFacts 共用同一次列舉。</summary>
-    public IReadOnlyList<HardwareFact> DeviceTreeFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> DeviceTreeFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
     /// <summary>USB 根集線器埠數（U10-NP-0003，第 323 輪）：與 DeviceTruthFacts／DeviceTreeFacts 共用同一次列舉。</summary>
-    public IReadOnlyList<HardwareFact> UsbHubFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> UsbHubFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
     /// <summary>逐鍵重複性（U10-MT-0001，第 312 輪）：同一個鍵連量幾輪，看它穩不穩。</summary>
-    public IReadOnlyList<HardwareFact> MeasurementRepeatFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> MeasurementRepeatFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>重複幾輪。五輪足以看出跨度，又不至於讓收集多花超過一秒。</summary>
     public const int RepeatRounds = 5;
@@ -460,10 +463,10 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>類別碼三層解碼（U10-PC-0004，第 317 輪）。</summary>
-    public IReadOnlyList<HardwareFact> PciClassFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> PciClassFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>電池健康三件事（U10-BT-0002～BT-0004，第 316 輪）。</summary>
-    public IReadOnlyList<HardwareFact> BatteryHealthFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> BatteryHealthFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// 讀一次電池健康。三條 root\WMI 查詢＋一次 Win32_Battery 計數，全部唯讀；
@@ -486,8 +489,8 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>BCD 開機順序與選單等待（U10-BD-0001／BD-0003，第 315 輪）。</summary>
-    public IReadOnlyList<HardwareFact> BootOrderFacts { get; private set; } = [];
-    public IReadOnlyList<HardwareFact> BcdElementsFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> BootOrderFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
+    public IReadOnlyList<HardwareFact> BcdElementsFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// 讀一次 BCD 的其餘元素（U10-BD-0002／0004～0007／0011／0014／0023／0024／0030，第 333 輪）：
@@ -615,7 +618,7 @@ public sealed class EvidenceLabService : ObservableObject
     /// EDID CTA-861 擴充塊的事實（第 276 輪，<c>edid.cta.*</c> 九把固定鍵＋逐 VIC 家族）。
     /// 由 <see cref="LoadEdidCta"/> 讀入；<see cref="AllFacts"/> 只串接不讀。
     /// </summary>
-    public IReadOnlyList<HardwareFact> EdidCtaFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> EdidCtaFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// 讀這一輪所有顯示器的 EDID 並解 CTA-861 擴充塊（唯讀登錄檔，零特權、零網路）。
@@ -642,7 +645,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>監聽埠三方對照（P0-03／SA-008）：socket × 行程 × 簽章；前兩條腿重用 PortUsageService。</summary>
-    public IReadOnlyList<HardwareFact> ListenPortFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> ListenPortFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadListenPorts()
     {
@@ -651,7 +654,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>TPM log 重放比對（P0-01／FW-002）：TCG log 逐事件模擬 extend × PCR 實讀逐顆比對。</summary>
-    public IReadOnlyList<HardwareFact> TpmReplayFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> TpmReplayFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadTpmReplay()
     {
@@ -664,7 +667,7 @@ public sealed class EvidenceLabService : ObservableObject
     /// 插孔描述／端點狀態、觸控與筆能力、鍵盤重複率、會話期時鐘漂移、登錄檔列舉延遲、
     /// 服務相依深度、記憶體診斷結果交叉。全部唯讀、零網路；讀不到由各服務標六態。
     /// </summary>
-    public IReadOnlyList<HardwareFact> DeepTestFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> DeepTestFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>會話起點樣本：第一次收集時取，之後的收集以它為起點——視窗隨會話變長，
     /// 不足 60 秒時由 ClockSessionDriftService 如實標 Unknown 拒報。</summary>
@@ -751,13 +754,13 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>信任根與 VBS 的對照（ULTIMATE-1000 階段二 P2-062）。</summary>
-    public IReadOnlyList<HardwareFact> TrustRootVbsCrossFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> TrustRootVbsCrossFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>TPM 與 Secure Boot 的狀態對照（ULTIMATE-1000 階段二 P2-073）。</summary>
-    public IReadOnlyList<HardwareFact> TpmSecureBootCrossFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> TpmSecureBootCrossFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>韌體復原路徑（ULTIMATE-1000 階段二 P2-061）。</summary>
-    public IReadOnlyList<HardwareFact> FirmwareRecoveryFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> FirmwareRecoveryFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// 讀 <c>OsIndicationsSupported</c>（UEFI 變數，8 位元組小端）。
@@ -789,32 +792,32 @@ public sealed class EvidenceLabService : ObservableObject
     /// 量測開機支援旗標（ULTIMATE-1000 階段二 P2-056）。
     /// <b>有 TPM 不等於有量測開機</b>——判準是關鍵 PCR 的內容。
     /// </summary>
-    public IReadOnlyList<HardwareFact> MeasuredBootFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> MeasuredBootFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// 信任根來源陳述（ULTIMATE-1000 階段二 P2-058）。
     /// <b>三種根不互斥</b>；本服務只陳述哪幾種的證據存在，不宣告根是哪一種。
     /// </summary>
-    public IReadOnlyList<HardwareFact> TrustRootFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> TrustRootFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>SPI 快閃安全三態事實（HSFSTS/FRAP/FREG/PR）。SPIBAR 經 PCI 取得、暫存器要 MMIO——驅動未載時整組三態。</summary>
-    public IReadOnlyList<HardwareFact> SpiFlashFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> SpiFlashFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>SPI 快閃地圖與 BIOS 區雜湊三態事實（WP4）。雜湊＝可讀面，RPE 攔截與全 F 頁如實標注。</summary>
-    public IReadOnlyList<HardwareFact> SpiHashFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> SpiHashFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// SPI 快閃熵圖三態事實：逐 4 KiB 塊的 Shannon 熵、依 FREG 區域切分的內容組成。
     /// 只描述位元組分布（哪裡像壓縮／加密、哪裡是空白），<b>不判斷好壞或是否原廠</b>；
     /// PRx 讀保護攔截的範圍會被算成抹除區，事實文字如實標注「那是讀不到而非沒內容」。
     /// </summary>
-    public IReadOnlyList<HardwareFact> SpiEntropyFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> SpiEntropyFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// BIOS 區 vs 參考映像的比對結果（使用者觸發的一次性動作，最多保留最近一次）。
     /// 驅動相依事實重載時清空——資料更新後舊比對失效，不留舊結論冒充現狀。
     /// </summary>
-    public IReadOnlyList<HardwareFact> SpiCompareFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> SpiCompareFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>收錄一次比對結果（替換上一次）；重載驅動相依事實會清空。</summary>
     public void AddSpiCompareFact(HardwareFact fact)
@@ -831,16 +834,16 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>PCIe AER 三態事實（ECAM 基底 + 逐裝置錯誤狀態）。歸類「PCIe」，進快照但不進韌體安全頁。</summary>
-    public IReadOnlyList<HardwareFact> PcieAerFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> PcieAerFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>PCIe 能力鏈深化事實（Vol2 SB-007..014）：legacy／擴充能力、SR-IOV、ACS、L1SS、DPC、VC、AER 完整欄位。</summary>
-    public IReadOnlyList<HardwareFact> PciCapabilityFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> PciCapabilityFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// PCIe 設定空間的存取方法（U10-PC-0001，第 325 輪）：兩條路徑的可用性與 0:0.0 那一格的一致性。
     /// 由 <see cref="LoadPcieAer"/> 讀入；<see cref="AllFacts"/> 只串接不讀。
     /// </summary>
-    public IReadOnlyList<HardwareFact> PcieAccessFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> PcieAccessFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// WHEA 記憶體錯誤節區（U10-WH-0003／WH-0004，第 326 輪）。
@@ -850,7 +853,7 @@ public sealed class EvidenceLabService : ObservableObject
     /// 拆它需要一份可核的佈局；本版沒有，所以不自己去拆，而是由
     /// <see cref="LoadWheaMemory"/> 接受呼叫端提供的節區。傳不進來就標 Unknown 並寫明缺什麼。
     /// </remarks>
-    public IReadOnlyList<HardwareFact> WheaMemoryFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> WheaMemoryFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// xHCI 控制器版本與支援速度（U10-NP-0002，第 327 輪）。
@@ -861,7 +864,7 @@ public sealed class EvidenceLabService : ObservableObject
     /// 而不是拿一個猜出來的版本號填進去。載入深層存取後由
     /// <see cref="ReloadDriverBackedFacts"/> 那一側換成真實後端。
     /// </remarks>
-    public IReadOnlyList<HardwareFact> XhciFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> XhciFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// NVMe Identify 保留區非零掃描（U10-NV-0029，第 329 輪）。
@@ -870,7 +873,7 @@ public sealed class EvidenceLabService : ObservableObject
     /// <b>與 <c>smart.*</c> 共用同一條 Identify 讀取</b>（<see cref="StorageSmartService"/>）。
     /// 這一輪沒有新增任何裝置查詢：它在既有的 Identify Controller 位元組上多掃八段保留區。
     /// </remarks>
-    public IReadOnlyList<HardwareFact> NvmeReservedFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> NvmeReservedFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// 掃 NVMe Identify 的保留區（第 329 輪）。<paramref name="identify"/> 可注入（測試用）；
@@ -1035,7 +1038,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>MCHBAR 三態事實（基底＋暫存器可用性）。歸類「記憶體控制器」，進快照不進韌體安全頁。</summary>
-    public IReadOnlyList<HardwareFact> MchbarFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> MchbarFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>以注入的 PCI＋MMIO 讀取器載入 MCHBAR 事實；暫存器解讀刻意未實作（誠實界線見 MchbarService）。</summary>
     public void LoadMchbar(IPciConfigReader pci, IMmioReader mmio)
@@ -1045,7 +1048,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>Platform 安全 MSR 三態事實（IA32_FEATURE_CONTROL／IA32_DEBUG_INTERFACE）。WinRing0 今天就讀得到。</summary>
-    public IReadOnlyList<HardwareFact> PlatformSecurityFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> PlatformSecurityFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>以注入的 MSR 讀取器載入平台安全事實；讀不到由 PlatformSecurityMsrService 標三態。</summary>
     public void LoadPlatformSecurity(IKernelMsrReader reader)
@@ -1055,69 +1058,69 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>後端與環境三態事實（誰在服務 MSR/MMIO、HVCI/Secure Boot/testsigning、環境矩陣裁決）。usermode 探測＋讀取器來源標示。</summary>
-    public IReadOnlyList<HardwareFact> BackendFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> BackendFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>CPU 韌體身分三態事實（微碼修訂版雙來源＋TjMax）。供交叉對帳的輸入。</summary>
-    public IReadOnlyList<HardwareFact> CpuFirmwareFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> CpuFirmwareFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>交叉對帳結果（WP5 矛盾矩陣）：每條規則一列，一致／矛盾／無法驗證都如實成列。</summary>
-    public IReadOnlyList<HardwareFact> ReconcileFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> ReconcileFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// 韌體風險陳述（ULTIMATE-1000 階段二 P2-099～P2-102、P2-104）：構成、等級、缺口、基線、報告。
     /// <b>輸入是同一輪的對帳結果與事實</b>——本服務不新增任何讀取路徑。
     /// </summary>
-    public IReadOnlyList<HardwareFact> FirmwareRiskFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> FirmwareRiskFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>韌體變更報告（P2-103）：由「時間膠囊比較」產生，所以平時是空的（不是「沒有差異」）。</summary>
-    public IReadOnlyList<HardwareFact> FirmwareRiskDeltaFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> FirmwareRiskDeltaFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>交叉對帳判決卡（韌體安全頁頂部）：每條規則的判定徽章＋原因——判決要看得見，不埋在清單裡。</summary>
-    public IReadOnlyList<ReconcileVerdictRow> ReconcileVerdicts { get; private set; } = [];
+    public IReadOnlyList<ReconcileVerdictRow> ReconcileVerdicts { get => GetPublishedList<ReconcileVerdictRow>(); private set => SetPublishedList(value); }
 
     /// <summary>判決摘要：一致／矛盾／無法驗證的計數。</summary>
     public string ReconcileSummary { get; private set; } = "尚未擷取。";
 
     /// <summary>I/O 埠唯讀事實（POST 代碼等，WP1／A38）。由注入的 IIoPortAccess 載入。</summary>
-    public IReadOnlyList<HardwareFact> IoPortFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> IoPortFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>CMOS/RTC 唯讀三態事實（VRT、RTC 時鐘、PC-AT 校驗和；WP6）。廠商設定區刻意不解碼。</summary>
-    public IReadOnlyList<HardwareFact> CmosFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> CmosFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>SMBus 唯讀事實（TSOD 溫度感測器掃描；WP2）。空位址不列，逐顆三態。</summary>
-    public IReadOnlyList<HardwareFact> SmbusFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> SmbusFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>UEFI 開機設定三態事實（SecureBoot/SetupMode/AuditMode/DeployedMode/BootOrder；WP6）。Secure Boot 的第二個獨立來源。</summary>
-    public IReadOnlyList<HardwareFact> UefiFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> UefiFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>Super I/O 探測三態事實（0x2E/0x4E 晶片 ID；WP31）。設定模式必以 finally 退出。</summary>
-    public IReadOnlyList<HardwareFact> SuperIoFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> SuperIoFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>SuperIO HWM 感測器三態事實（WP17：風扇／溫度／電壓；驅動相依）。</summary>
-    public IReadOnlyList<HardwareFact> HwmFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> HwmFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>PMU 能力與唯讀觀察三態事實（WP27 第一階段：編程路徑未實作）。</summary>
-    public IReadOnlyList<HardwareFact> PmuFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> PmuFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>Uncore 頻率 MSR 事實（平台白名單制；與效能天花板頁同一對 MSR，這裡進快照／CLI／覆蓋申報）。</summary>
-    public IReadOnlyList<HardwareFact> UncorePmuFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> UncorePmuFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>記憶體加密（TME/SGX）與 C-state 駐留三態事實（處理器深化；驅動相依）。</summary>
-    public IReadOnlyList<HardwareFact> MemoryEncryptionFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> MemoryEncryptionFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>AMD 安全事實（SME/SEV/SNP/PSP）；非 AMD 平台整組 NotApplicable（R5）。</summary>
-    public IReadOnlyList<HardwareFact> AmdSecurityFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> AmdSecurityFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>PMBus 電源軌（R7）；無 PMBus 裝置時整組 NotApplicable。</summary>
-    public IReadOnlyList<HardwareFact> PsuPmbusFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> PsuPmbusFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>UEFI 安全開機簽章資料庫（db/dbx/KEK/PK）與 Boot 條目（R2；需提權）。</summary>
-    public IReadOnlyList<HardwareFact> UefiSignatureFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> UefiSignatureFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>U10-FW-0005（第 269 輪）：dbt／dbr 兩個同命名空間簽章資料庫的計數與逐條清單。</summary>
-    public IReadOnlyList<HardwareFact> UefiDbtDbrFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> UefiDbtDbrFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
-    public IReadOnlyList<HardwareFact> CStateFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> CStateFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>WP22 記憶體壓力探測的危險聲明（UI 紅字呈現；探測本身需明確同意才執行）。</summary>
     public string RowhammerDangerText => RowhammerProbeService.DangerNotice;
@@ -1126,19 +1129,19 @@ public sealed class EvidenceLabService : ObservableObject
     public string PmuProgrammingNotice => PmuProgrammingService.FormatNotice;
 
     /// <summary>Bus 0 裝置盤點三態事實（WP30 知識層：PCI-SIG 類別碼→角色）。</summary>
-    public IReadOnlyList<HardwareFact> PciInventoryFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> PciInventoryFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>TPM 2.0 量測開機鏈三態事實（WP14：PCR 0–7 SHA-256＋TCG log 摘要）。usermode 經 Windows TBS。</summary>
-    public IReadOnlyList<HardwareFact> TpmFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> TpmFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>U10-OS-0061（第 269 輪）：TBS 視圖 × Win32_Tpm WMI 視圖的對照陳述。</summary>
-    public IReadOnlyList<HardwareFact> TpmViewCrossFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> TpmViewCrossFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>平台拓撲與攻擊面聲明（NUMA 拓撲＋Rowhammer 未施測聲明；usermode）。</summary>
-    public IReadOnlyList<HardwareFact> PlatformFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> PlatformFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>系統與軟體層三態事實（WP15：Windows Update 歷史／服務／排程工作／事件記錄／安全政策；usermode）。</summary>
-    public IReadOnlyList<HardwareFact> SoftwareFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> SoftwareFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>載入系統與軟體層事實（usermode；讀不到由各服務標三態）。COM/WMI 查詢可能數秒，呼叫端自行放背景。</summary>
     public void LoadSoftwareFacts()
@@ -1185,22 +1188,22 @@ public sealed class EvidenceLabService : ObservableObject
     /// 一般工具把這三件事壓成一句「Hyper-V：已啟用／停用」，於是「裝了但沒開」
     /// （不會有 VM 能跑，但服務與攻擊面開著）永遠被講錯。
     /// </summary>
-    public IReadOnlyList<HardwareFact> VirtualizationFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> VirtualizationFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>U10-SE-0003（第 270 輪）：VBS/HVCI 狀態與未啟用原因面（Win32_DeviceGuard）。</summary>
-    public IReadOnlyList<HardwareFact> VbsStateFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> VbsStateFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>U10-SE-0005（第 319 輪）：Credential Guard 狀態鏈（設定面→政策面→執行面→硬體面）。</summary>
-    public IReadOnlyList<HardwareFact> CredentialGuardFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> CredentialGuardFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>U10-SE-0004（第 320 輪）：VBS 安全服務的逐服務設定／執行對照。</summary>
-    public IReadOnlyList<HardwareFact> VbsServiceFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> VbsServiceFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// 顯示器組成事實（真實螢幕 vs 軟體虛擬螢幕 vs 作業系統預設物件）。
     /// 與 <see cref="DisplayAdapterFactsService"/>（轉接器）分開：這裡看的是「接了什麼螢幕」。
     /// </summary>
-    public IReadOnlyList<HardwareFact> MonitorFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> MonitorFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>以注入的樣本載入顯示器事實；測試注入假清單。</summary>
     public void LoadMonitors(Func<IReadOnlyList<MonitorSample>>? probe = null, DateTimeOffset? at = null)
@@ -1215,10 +1218,10 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>識別與資產事實（SMBIOS 識別欄位＋韌體未填標注）。</summary>
-    public IReadOnlyList<HardwareFact> AssetFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> AssetFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>已安裝角色與功能事實。</summary>
-    public IReadOnlyList<HardwareFact> RoleFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> RoleFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>識別與資產卡片的一行結論。</summary>
     public string AssetHeadline =>
@@ -1397,7 +1400,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>原始暫存器區（P4）：重載驅動相依事實時一併收集，讀不到的區三態。存檔是使用者主動行為（raw 不匿名化）。</summary>
-    public IReadOnlyList<RawRegisterRegion> RawRegions { get; private set; } = [];
+    public IReadOnlyList<RawRegisterRegion> RawRegions { get => GetPublishedList<RawRegisterRegion>(); private set => SetPublishedList(value); }
 
     public ObservableCollection<EvidenceRawChangeRow> RawChanges { get; } = [];
 
@@ -1651,31 +1654,31 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>最近一次熵分析的分區明細（服務層分析後填入；無資料時為空清單）。</summary>
-    public IReadOnlyList<EntropyRegionRow> SpiEntropyRegionsCache { get; private set; } = [];
+    public IReadOnlyList<EntropyRegionRow> SpiEntropyRegionsCache { get => GetPublishedList<EntropyRegionRow>(); private set => SetPublishedList(value); }
 
     /// <summary>UEFI FV 結構的事實（總數＋逐 FV 摘要）；驅動後端可用時填入。</summary>
-    public IReadOnlyList<HardwareFact> UefiFvFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> UefiFvFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>驅動檔靜態檢視的事實（LoadUsermodeFacts 接線；不載入驅動、不呼叫 IOCTL）。</summary>
-    public IReadOnlyList<HardwareFact> DriverInspectionFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> DriverInspectionFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>裝置安裝記錄時間線的事實（LoadUsermodeFacts 接線；唯讀解析 setupapi.dev.log）。</summary>
-    public IReadOnlyList<HardwareFact> SetupTimelineFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> SetupTimelineFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>.etl 內容讀回的事實（LoadUsermodeFacts 接線；TraceEvent 檔案模式唯讀）。</summary>
-    public IReadOnlyList<HardwareFact> EtlReadbackFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> EtlReadbackFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>ESP 檔案層掃描的事實（LoadUsermodeFacts 接線；唯讀＋dbx 交叉引用）。</summary>
-    public IReadOnlyList<HardwareFact> EspScanFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> EspScanFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>音訊端點混合格式的事實（LoadUsermodeFacts 接線；MMDevice API 唯讀）。</summary>
-    public IReadOnlyList<HardwareFact> AudioEndpointFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> AudioEndpointFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>開機計時的事實（LoadUsermodeFacts 接線；事件記錄＋WMI 唯讀，不評級）。</summary>
-    public IReadOnlyList<HardwareFact> BootTimingFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> BootTimingFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>網路卸載狀態的事實（LoadUsermodeFacts 接線；WMI root\StandardCimv2 唯讀）。</summary>
-    public IReadOnlyList<HardwareFact> NetOffloadFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> NetOffloadFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>LoadUsermodeFacts 的驅動檢視段：列舉非系統目錄驅動、逐顆讀檔做靜態解析。</summary>
     public void LoadDriverInspection()
@@ -1700,7 +1703,7 @@ public sealed class EvidenceLabService : ObservableObject
 
     /// <summary>ETW 篩選視圖（DL-001）：對已落地的 .etl 套提供者條件，只留符合的事件；
     /// 是既有軌跡的第二種看法，不建立新工作階段、不啟用任何提供者。</summary>
-    public IReadOnlyList<HardwareFact> EtwFilterViewFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> EtwFilterViewFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadEtwFilterView()
     {
@@ -1709,7 +1712,7 @@ public sealed class EvidenceLabService : ObservableObject
 
     /// <summary>檔案系統 metadata 微延遲（ST-010）：create／stat／delete 的 p50／p99。
     /// <b>需寫入，因此在同意閘門之後</b>；未注入取樣＝不適用，不是 0 µs。</summary>
-    public IReadOnlyList<HardwareFact> FsMetadataLatencyFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> FsMetadataLatencyFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadFsMetadataLatency()
     {
@@ -1718,7 +1721,7 @@ public sealed class EvidenceLabService : ObservableObject
 
     /// <summary>幀呈現觀測（GP-003）：呈現鏈路的 liveness 三態與逐行程計數。
     /// 與既有幀時間頁分工——那頁量間隔，本項判呈現鏈路是否成立；未注入取樣＝不適用。</summary>
-    public IReadOnlyList<HardwareFact> PresentObservationFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> PresentObservationFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadPresentObservation()
     {
@@ -1727,7 +1730,7 @@ public sealed class EvidenceLabService : ObservableObject
 
     /// <summary>SRUM 讀回（FS-004）：系統資源使用量資料庫的結構與覆蓋範圍。
     /// <b>只讀骨架不讀內容</b>——不列行程、不列帳號、不列資料量；未注入探針＝不適用。</summary>
-    public IReadOnlyList<HardwareFact> SrumReadbackFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> SrumReadbackFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadSrumReadback()
     {
@@ -1736,7 +1739,7 @@ public sealed class EvidenceLabService : ObservableObject
 
     /// <summary>Amcache 解碼（FS-002）：軟體安裝紀錄的條目數、版本與發行者分布。
     /// <b>答「裝了什麼」不是「跑了什麼」；不列完整路徑</b>；未注入探針＝不適用。</summary>
-    public IReadOnlyList<HardwareFact> AmcacheFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> AmcacheFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadAmcache()
     {
@@ -1768,7 +1771,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>本地安全審計事實（v2.56，SA 組：IFEO／Winlogon／AppInit／輔助功能／代理）。唯讀登錄檔。</summary>
-    public IReadOnlyList<HardwareFact> LocalSecurityAuditFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> LocalSecurityAuditFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>LoadUsermodeFacts 的本地安全審計段：五個收集器串接；命中＝風險面非判決。</summary>
     public void LoadLocalSecurityAudit()
@@ -1790,7 +1793,7 @@ public sealed class EvidenceLabService : ObservableObject
     // ── Vol 2 批次（2026-10-11）：自我完整性／基線學習／CVE 對照／伺服器摘要／情境診斷／SBOM ──
 
     /// <summary>自我完整性事實（IN-001/002/004/007/010）：四項唯讀；基線記錄需使用者明示（CLI --integrity-baseline）。</summary>
-    public IReadOnlyList<HardwareFact> SelfIntegrityFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> SelfIntegrityFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadSelfIntegrity()
     {
@@ -1799,7 +1802,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>基線學習事實（BL-001/004/007）：吃歷史倉的序列；沒有歷史就由服務標「還沒有資料」，不給空集合。</summary>
-    public IReadOnlyList<HardwareFact> BaselineFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> BaselineFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadBaselineLearning(HistorySeries? series = null)
         => LoadBaselineLearningFromHistory(() => series ?? HistorySeries.Empty);
@@ -1870,10 +1873,10 @@ public sealed class EvidenceLabService : ObservableObject
     /// <summary>
     /// 同型號族群基線（U10-EN-0001，第 328 輪）：本機快照彙總，**不上傳、不跨機傳輸**。
     /// </summary>
-    public IReadOnlyList<HardwareFact> FleetFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> FleetFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>作業系統 CVE 離線對照（SE-002）：本版沒出貨條目，如實說「還沒有資料」。</summary>
-    public IReadOnlyList<HardwareFact> CveFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> CveFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadCveOffline()
     {
@@ -1882,151 +1885,151 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>SMBIOS 表層深化事實（Vol2 SB 域）：Type 0–3／9／17／42／11／39 與 M.2 槽位。</summary>
-    public IReadOnlyList<HardwareFact> SmbiosDeepFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> SmbiosDeepFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// SMBIOS Type 4／7 事實（ULTIMATE-1000 階段二 P2-020）：處理器與快取。
     /// 與 <see cref="SmbiosDeepFacts"/> 同一次讀取；與 CPUID／OS 的差異是三方並列的事實。
     /// </summary>
-    public IReadOnlyList<HardwareFact> SmbiosProcessorFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> SmbiosProcessorFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// SMBIOS Type 0–3／32 事實（ULTIMATE-1000 階段二 P2-019／P2-025）：
     /// BIOS／系統／主機板／機箱與上次開機狀態。與 WMI 並列時不同是事實不是錯誤。
     /// </summary>
-    public IReadOnlyList<HardwareFact> SmbiosIdentityFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> SmbiosIdentityFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// SMBIOS Type 43 TPM 裝置事實（ULTIMATE-1000 階段二 P2-029）。
     /// <b>這是「問韌體」，與 <c>tpm.*</c> 的「問 TPM 本身」是兩個獨立來源。</b>
     /// </summary>
-    public IReadOnlyList<HardwareFact> SmbiosTpmFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> SmbiosTpmFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// SMBIOS 結構政策事實（ULTIMATE-1000 階段二 P2-030／P2-031）：
     /// 結構長度與邊界。**這是表的自我一致性檢查，不是「表有沒有說謊」。**
     /// </summary>
-    public IReadOnlyList<HardwareFact> SmbiosStructureFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> SmbiosStructureFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// SMBIOS Type 39／41 事實（ULTIMATE-1000 階段二 P2-026／P2-027）：
     /// 電源供應器與內建裝置。功率只報額定，不換算成可用功率。
     /// </summary>
-    public IReadOnlyList<HardwareFact> SmbiosPowerFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> SmbiosPowerFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// SMBIOS Type 19 記憶體映射逐段（ULTIMATE-1000 階段二 P2-024）。
     /// <b>韌體宣告的位址映射，不是可用的記憶體</b>——後者是 Type 16／17 與 OS 那一組。
     /// </summary>
-    public IReadOnlyList<HardwareFact> SmbiosMemoryMapFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> SmbiosMemoryMapFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>U10-MM-0052（第 270 輪）：MMIO 洞盤點（RESOURCEMAP 開機記憶體映射）。</summary>
-    public IReadOnlyList<HardwareFact> MemMmioFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> MemMmioFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>U10-SB-0161（第 270 輪）：SMBIOS Type 45 韌體清單解碼與 pdev 對照。</summary>
-    public IReadOnlyList<HardwareFact> SmbiosType45Facts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> SmbiosType45Facts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// 熱管理可讀項盤點（ULTIMATE-1000 階段二 P2-094）。
     /// <b>盤點「哪些口徑讀得到」，不是溫度本身</b>；EC 那一條如實寫「本專案沒有那條路」。
     /// </summary>
-    public IReadOnlyList<HardwareFact> ThermalReachFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> ThermalReachFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// SMBIOS 與 OS 的對照事實（ULTIMATE-1000 階段二 P2-033）。
     /// <b>只陳述兩邊各說了什麼——不判斷哪一邊對，也不給一致率。</b>
     /// </summary>
-    public IReadOnlyList<HardwareFact> SmbiosCrossFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> SmbiosCrossFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// 開機模式與韌體版本事實（ULTIMATE-1000 階段二 P2-040／P2-041）。
     /// <b>陳述「目前用哪一條路徑開機」，不是「支援什麼」。</b>
     /// </summary>
-    public IReadOnlyList<HardwareFact> FirmwareModeFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> FirmwareModeFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// EFI 變數面事實（ULTIMATE-1000 階段二 P2-082／P2-089／P2-090）。
     /// <b>三把都是「平台不提供」的陳述</b>（Legacy BIOS 開機時則是「本機不適用」）。
     /// </summary>
-    public IReadOnlyList<HardwareFact> FirmwareVariableSurfaceFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> FirmwareVariableSurfaceFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// EFI 變數的屬性與長度（ULTIMATE-1000 階段二 P2-083，鍵 <c>ev.var.attrs</c>）。
     /// <b>與 <see cref="UefiSignatureFacts"/> 同一趟讀取</b>（見 <c>ReloadDriverBackedFacts</c>）——
     /// 這一支不自己去問韌體，只把同一批讀取的屬性與長度寫成事實。
     /// </summary>
-    public IReadOnlyList<HardwareFact> EfiVariableFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> EfiVariableFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// 開機順序事實（ULTIMATE-1000 階段二 P2-042）。
     /// <b>陳述 UEFI 變數裡寫的順序，不是實際的開機結果。</b>
     /// </summary>
-    public IReadOnlyList<HardwareFact> UefiBootOrderFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> UefiBootOrderFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// 電池充放狀態事實（ULTIMATE-1000 階段二 P2-095）。
     /// <b>陳述「現在是什麼狀況」，不是「這顆電池老了沒有」</b>——後者是 pw.battery.summary。
     /// </summary>
-    public IReadOnlyList<HardwareFact> BatteryStateFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> BatteryStateFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// 監控規劃存檔算出的設計事實（<c>plan.cctv.*</c>，3.13）。
     /// <b>不是量測</b>：來源是使用者存下的設計參數；沒有存檔時這一份是空的，不產鍵。
     /// 由 <see cref="LoadPlatformFacts"/> 讀入一次，<see cref="AllFacts"/> 只串接不讀檔。
     /// </summary>
-    public IReadOnlyList<HardwareFact> SurveillancePlanFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> SurveillancePlanFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// 周邊韌體版本盤點（ULTIMATE-1000 階段二 P2-096）。
     /// <b>裝置自述的韌體版本，不是「是否最新」的判斷</b>——後者是 P2-097、需要知識包。
     /// </summary>
-    public IReadOnlyList<HardwareFact> PeripheralFirmwareFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> PeripheralFirmwareFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// 階段二規格矩陣對實作的對帳（ULTIMATE-1000 階段二 P2-105）。
     /// <b>陳述本版建置對到哪裡，不是「階段完成度百分比」</b>——別名與新實作分開計數。
     /// </summary>
-    public IReadOnlyList<HardwareFact> FirmwareDocReconcileFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> FirmwareDocReconcileFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>周邊韌體可更新性宣告（P2-098）：裝置自述的 NVMe 韌體槽結構；ATA 半邊如實標缺源。</summary>
-    public IReadOnlyList<HardwareFact> FirmwareUpdatableFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> FirmwareUpdatableFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>U10-FW-0104（第 270 輪）：全裝置韌體版本盤點（存在面）。</summary>
-    public IReadOnlyList<HardwareFact> PeripheralFirmwareInventoryFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> PeripheralFirmwareInventoryFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// 快速開機與休眠狀態（ULTIMATE-1000 階段二 P2-045）。
     /// <b>這是「影響量測可信度的狀態」，不是一般設定。</b>
     /// </summary>
-    public IReadOnlyList<HardwareFact> BootFastStartupFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> BootFastStartupFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// 韌體設定可讀項盤點（ULTIMATE-1000 階段二 P2-046）。
     /// <b>回答「這條路現在通不通」，不是「值對不對」。</b>
     /// </summary>
-    public IReadOnlyList<HardwareFact> FirmwareSettingsReachFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> FirmwareSettingsReachFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// 微碼版本雙來源對帳（ULTIMATE-1000 階段二 P2-049）。
     /// MSR 是「現在生效的」、登錄檔是「OS 載入時拿到的」——
     /// <b>兩者不同不必然是錯的，本服務只列差異不判斷誰對。</b>
     /// </summary>
-    public IReadOnlyList<HardwareFact> MicrocodeVersionFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> MicrocodeVersionFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// 選項 ROM 盤點（ULTIMATE-1000 階段二 P2-051）。
     /// <b>只列「哪些裝置自述有 ROM BAR」，不讀內容——那需要核心層權限。</b>
     /// </summary>
-    public IReadOnlyList<HardwareFact> OptionRomFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> OptionRomFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>PPTT 拓撲事實（Vol2 AC-017）：韌體自述的處理器／快取節點，與 OS 邏輯處理器數並列。</summary>
-    public IReadOnlyList<HardwareFact> PpttFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> PpttFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>Server Core 判定（Vol2 SV-011）：由 InstallationType 登錄值分辨安裝型別。</summary>
-    public IReadOnlyList<HardwareFact> ServerModeFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> ServerModeFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>檔案鑑識主線（Vol 2 批次 B）：Shimcache（FS-001）＋MountedDevices（FS-009）——執行痕跡與掛載歷史，唯讀。</summary>
-    public IReadOnlyList<HardwareFact> FsForensicFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> FsForensicFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadFsForensics()
     {
@@ -2045,7 +2048,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>伺服器合規摘要（SV-014）：由既有角色事實聚合——裝了不等於配置好，只陳述計數。</summary>
-    public IReadOnlyList<HardwareFact> ServerComplianceFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> ServerComplianceFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadServerCompliance()
     {
@@ -2057,7 +2060,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>伺服器角色深層事實（Vol2 G4 第一波）：角色服務（SV-013）＋授權啟用（SV-012）＋檔案／列印共用（SV-006／SV-007），皆唯讀 WMI、零特權。</summary>
-    public IReadOnlyList<HardwareFact> ServerRoleDeepFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> ServerRoleDeepFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadServerRoleDeep()
     {
@@ -2066,7 +2069,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>伺服器角色條件式事實（Vol2 G4 第二波）：Hyper-V 交換器（SV-009）＋IIS 應用池（SV-002）＋DNS 區域（SV-004）＋AD DS 狀態（SV-003）＋DHCP 伺服器（SV-005）＋遠端桌面服務（SV-008）；角色缺席即不適用。</summary>
-    public IReadOnlyList<HardwareFact> ServerRoleConditionalFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> ServerRoleConditionalFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadServerRoleConditional()
     {
@@ -2076,7 +2079,7 @@ public sealed class EvidenceLabService : ObservableObject
 
     /// <summary>檔案與列印伺服器角色視角（Vol2 SV-006／SV-007）：共用路徑類別與授權廣度、實體／虛擬印表機。
     /// 與 sv.shares（共用名稱）／nw.print.summary（佇列健康）／sv.roles.services（服務存亡）分工，不重做那三層。</summary>
-    public IReadOnlyList<HardwareFact> ServerRoleFilePrintFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> ServerRoleFilePrintFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadServerRoleFilePrint()
     {
@@ -2085,7 +2088,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>維護與裝置健康事實（Vol2 第 32–41 項）：設定自我修復、進度記憶、裝置健康、BITS／安裝痕跡、更新來源與服務堆疊。</summary>
-    public IReadOnlyList<HardwareFact> MaintenanceFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> MaintenanceFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadMaintenance()
     {
@@ -2094,7 +2097,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>執行環境與治理事實（Vol2 第 42–51 項）：提權審計、自我更新、導覽歷史、符號路徑、線程池、GC、更新通道、喚醒、隱私禁項。</summary>
-    public IReadOnlyList<HardwareFact> EnvironmentRuntimeFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> EnvironmentRuntimeFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadEnvironmentRuntime()
     {
@@ -2103,7 +2106,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>收尾事實（Vol2 第 52–55 項）：環境聲明、模組衝突、診斷樹。</summary>
-    public IReadOnlyList<HardwareFact> ClosingFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> ClosingFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadClosing()
     {
@@ -2112,10 +2115,10 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>查詢與智慧層事實（Vol2 第 57、58、60 項）：說明覆蓋與鍵集 diff（需要事實集的部分在尾端補）。</summary>
-    public IReadOnlyList<HardwareFact> QueryInsightFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> QueryInsightFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>自訂檢查清單（Vol2 NG-002）：讀使用者清單檔、逐行驗證並回報行號。只讀不寫、不執行清單內容。</summary>
-    public IReadOnlyList<HardwareFact> ChecklistFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> ChecklistFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>載入自訂清單。鍵名檢查用 <see cref="FactKeyCatalog.Keys"/> 與動態家族——認不得不算錯。</summary>
     public void LoadChecklist()
@@ -2133,7 +2136,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>信任與運作事實（Vol2 第 61、63、64、65、66 項）：pipe 列舉、審計鏈頭、硬體變更、Passkey、傾摘閘門。</summary>
-    public IReadOnlyList<HardwareFact> TrustOpsFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> TrustOpsFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadTrustOps(HardwareSnapshotDiff? snapshotDiff = null)
     {
@@ -2143,7 +2146,7 @@ public sealed class EvidenceLabService : ObservableObject
 
     /// <summary>零信任與資料安全事實（Vol2 第 67–74 項）：MDM／Entra／遠端抹除、憑證時間線、
     /// 進階稽核政策、行程命令列（L2 opt-in）、感測器交叉、HDR 影片設定。</summary>
-    public IReadOnlyList<HardwareFact> ZeroTrustFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> ZeroTrustFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadZeroTrust(bool cmdlineOptedIn = false)
     {
@@ -2153,7 +2156,7 @@ public sealed class EvidenceLabService : ObservableObject
 
     /// <summary>資料安全深化事實（Vol2 第 75–83 項）：EFS／Hello 註冊數、憑證自動註冊、自簽憑證、
     /// PlayReady、TLS 停用、Smart App Control、裝置安裝政策、資料安全摘要。</summary>
-    public IReadOnlyList<HardwareFact> DataSecurityFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> DataSecurityFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadDataSecurity()
     {
@@ -2163,7 +2166,7 @@ public sealed class EvidenceLabService : ObservableObject
 
     /// <summary>端點政策與裝置類事實（Vol2 第 84–93 項）：RDP 憑證、NTLM、Kerberos、WinRE、CBA、
     /// 動態鎖定、PnP 資源衝突、相機數（不開鏡頭）、更新就緒度、合規報告。</summary>
-    public IReadOnlyList<HardwareFact> EndpointPolicyFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> EndpointPolicyFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadEndpointPolicy()
     {
@@ -2172,10 +2175,10 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>情境引導事實（Vol2 第 94–98 項）：藍牙／Wi-Fi／印表機／游標卡／白屏——只導航不下判決。</summary>
-    public IReadOnlyList<HardwareFact> ScenarioFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> ScenarioFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>情境引導第二波（Vol2 SG-008／SG-010）：USB 為什麼慢、聲音為什麼斷。與第一波同為導航非診斷。</summary>
-    public IReadOnlyList<HardwareFact> ScenarioSecondWaveFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> ScenarioSecondWaveFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadScenarios()
     {
@@ -2185,11 +2188,11 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>多媒體事實（Vol2 第 99–101 項）：編解碼器清單、擷取端點數（不錄音）、Media Foundation。</summary>
-    public IReadOnlyList<HardwareFact> MultimediaFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> MultimediaFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>媒體保護與空間音訊深化（Vol2 MU-003／MU-006）：DRM 元件盤點與空間音訊格式。
     /// 與 mu.drm.summary／mu.spatial.summary 的分工是「有／沒有」對「哪幾個／哪一種」。</summary>
-    public IReadOnlyList<HardwareFact> MediaProtectionFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> MediaProtectionFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadMultimedia()
     {
@@ -2206,7 +2209,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>匯出與查詢快取（Vol2 第 102–103 項）：JSONL 串流描述、查詢結果快取（指紋失效）。</summary>
-    public IReadOnlyList<HardwareFact> ExportCacheFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> ExportCacheFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadExportCache()
     {
@@ -2216,7 +2219,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>維護與排程事實（Vol2 第 104–108 項）：Storage Sense、維護視窗、清理處理器、任務時間線、摘要。</summary>
-    public IReadOnlyList<HardwareFact> MaintenanceDashboardFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> MaintenanceDashboardFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadMaintenanceDashboard()
     {
@@ -2225,7 +2228,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>BitLocker 卷級狀態（Vol2 第 109 項 DS-001）：WMI 磁碟加密提供者；不含金鑰。</summary>
-    public IReadOnlyList<HardwareFact> VolumeEncryptionFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> VolumeEncryptionFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadVolumeEncryption()
     {
@@ -2234,7 +2237,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>查詢治理事實（Vol2 第 110–112 項）：查詢歷史（記憶體、L1）、文法版本、CLI 轉發單一實例。</summary>
-    public IReadOnlyList<HardwareFact> QueryGovernanceFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> QueryGovernanceFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadQueryGovernance()
     {
@@ -2248,7 +2251,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>生命週期與報告事實（Vol2 第 113–118 項）：Office／瀏覽器版本、機隊 CSV、diff JSON、報告比較、公告草稿。</summary>
-    public IReadOnlyList<HardwareFact> LifecycleReportsFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> LifecycleReportsFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadLifecycleReports()
     {
@@ -2257,7 +2260,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>治理補充事實（Vol2 第 119–122 項）：DHA 未施測聲明、維護狀態史、零寫入邊界、裝置錯誤碼變更。</summary>
-    public IReadOnlyList<HardwareFact> GovernanceExtraFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> GovernanceExtraFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadGovernanceExtra()
     {
@@ -2266,7 +2269,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>外部介面與報告格式（Vol2 第 123–132 項）：C#／Python 範例、檔案觸發、快照整合、schema registry、匿名範本、SVG／xlsx／列印／離線手冊。</summary>
-    public IReadOnlyList<HardwareFact> InterchangeReportFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> InterchangeReportFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadInterchangeReports()
     {
@@ -2275,10 +2278,10 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>自動化與情境指引（Vol2 第 133–142 項）：CLI headless、YAML 組合、退出碼、stdin、輪轉、遠端禁做、開機／記憶體引導、硬解、Sysmon 對照。</summary>
-    public IReadOnlyList<HardwareFact> AutomationGuidanceFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> AutomationGuidanceFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>背景服務模式（Vol2 AG-005）：盤點「如果要常駐，缺什麼」——不建立服務、不註冊排程。</summary>
-    public IReadOnlyList<HardwareFact> ServiceModeFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> ServiceModeFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadAutomationGuidance()
     {
@@ -2289,7 +2292,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>電源／恢復與開發者互通（Vol2 第 143–152 項）：休眠檔、快速啟動、USB 暫停、停機時長、Grafana、PowerShell、deep-link、補完、別名、快照期限。</summary>
-    public IReadOnlyList<HardwareFact> RecoveryPowerInteropFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> RecoveryPowerInteropFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadRecoveryPowerInterop()
     {
@@ -2298,7 +2301,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>環境／顯示／診斷補充（Vol2 第 153–162 項）：睡眠能力、WSL、PATH、容器、工具鏈、著色器快取、HDR、繪圖板、uptime、網路中斷事件。</summary>
-    public IReadOnlyList<HardwareFact> EnvironmentDiagnosticsFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> EnvironmentDiagnosticsFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadEnvironmentDiagnostics()
     {
@@ -2307,7 +2310,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>先進補充批次（Vol2 第 163–172 項）：快取共享、巢狀虛擬化、執行階段、排程喚醒、螢幕拓撲、匿名 ID、往返、I/O 來源、DRM、空間音訊。</summary>
-    public IReadOnlyList<HardwareFact> AdvancedSupplementFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> AdvancedSupplementFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadAdvancedSupplement()
     {
@@ -2316,7 +2319,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>作業與資產盤點補充（Vol2 第 173–182 項）：虛擬網卡、舊式連接埠、服務依賴、傾印設定、NTFS 特性、磁碟交叉、舊式儲存、遙測、時區、診斷記錄器。</summary>
-    public IReadOnlyList<HardwareFact> OperationsInventoryFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> OperationsInventoryFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadOperationsInventory()
     {
@@ -2325,7 +2328,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>網路與系統盤點補充（Vol2 第 183–192 項）：列印佇列、WOL、路由、感應器、事件通道、Storage Spaces、磁碟電源轉換、廣告設定、語音／輸入設定、NTP 狀態。</summary>
-    public IReadOnlyList<HardwareFact> NetworkSystemInventoryFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> NetworkSystemInventoryFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadNetworkSystemInventory()
     {
@@ -2334,7 +2337,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>盤點與治理補充（Vol2 第 193–202 項）：APO、隱私、ICC、無線電量、USB 埠映射、自啟動、Minifilter、開機驅動、匿名化、哈希鏈。</summary>
-    public IReadOnlyList<HardwareFact> InventoryGovernanceFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> InventoryGovernanceFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadInventoryGovernance()
     {
@@ -2343,7 +2346,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>網路安全與資產補充（Vol2 第 203–212 項）：DNS、SMB、防火牆、憑證、Wi-Fi、卸載、藍牙／印表機韌體、音訊漂移、電源事件。</summary>
-    public IReadOnlyList<HardwareFact> NetworkSecurityInventoryFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> NetworkSecurityInventoryFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadNetworkSecurityInventory()
     {
@@ -2352,7 +2355,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>最終盤點（Vol2 第 213–222 項）：藍牙配對、USB 描述符、EDID、WOL 計數、LSA、AppX、虛擬化矛盾、排程任務、時鐘源、RTC 漂移。</summary>
-    public IReadOnlyList<HardwareFact> FinalInventoryFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> FinalInventoryFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadFinalInventory()
     {
@@ -2361,7 +2364,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>恢復盤點（Vol2 第 223–232 項）：LiveKernel、WER、懸掛、PendingFileRename、WinSxS、還原點、備份、資源耗盡、逐行程 I/O、連結審計。</summary>
-    public IReadOnlyList<HardwareFact> RecoveryInventoryFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> RecoveryInventoryFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadRecoveryInventory()
     {
@@ -2370,7 +2373,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>恢復／電源／顯示補充（Vol2 第 233–242 項）：ACL、VSS、MSI 孤兒、喚醒來源、SleepStudy、計畫漂移、Modern Standby、TDR、DirectX、熱插拔。</summary>
-    public IReadOnlyList<HardwareFact> RecoveryDisplayFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> RecoveryDisplayFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadRecoveryDisplay()
     {
@@ -2379,7 +2382,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>安全審計補充（Vol2 第 243–252 項）：COM 劫持、關聯、ADS、簽章、帳戶、自動登入、登入史、服務 ACL、PATH、WMI 訂閱。</summary>
-    public IReadOnlyList<HardwareFact> SecurityAuditSupplementFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> SecurityAuditSupplementFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadSecurityAuditSupplement()
     {
@@ -2388,7 +2391,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>生命週期與維護（Vol2 第 253–262 項）：EOL 對照、依賴完整性、安裝時長、驅動更新、更新大小、任務結果碼、隱藏任務。</summary>
-    public IReadOnlyList<HardwareFact> LifecycleMaintenanceFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> LifecycleMaintenanceFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadLifecycleMaintenance()
     {
@@ -2397,7 +2400,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>韌體與開機審計（Vol2 第 263–272 項）：BitLocker、Capsule、SPI 權限、SMM、dbx、GPT、BCD、ELAM、WDAC、開機鏈。</summary>
-    public IReadOnlyList<HardwareFact> FirmwareAuditFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> FirmwareAuditFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadFirmwareAudit()
     {
@@ -2534,7 +2537,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>平台深度補充（Vol2 第 283–292 項）：熱節流、WHEA、Uncore、SSD 韌體、4K 對齊、DWPD、KB、QPC、HAGS、Game DVR。</summary>
-    public IReadOnlyList<HardwareFact> PlatformDeepDiveFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> PlatformDeepDiveFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadPlatformDeepDive()
     {
@@ -2543,7 +2546,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>平台擴充（Vol2 第 293–302 項）：驅動史、EOL 包、AML 統計、SMI/C-state、功率牆、訓練、熱/NIC/更新引導與堆疊閘門。</summary>
-    public IReadOnlyList<HardwareFact> PlatformExpansionFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> PlatformExpansionFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadPlatformExpansion()
     {
@@ -2551,7 +2554,7 @@ public sealed class EvidenceLabService : ObservableObject
         OnPropertyChanged(nameof(FirmwareSecurityRows));
     }
     /// <summary>平台收口（Vol2 第 303–312 項）：Turbo、能效、MRC、延遲、TLB、逐核、電壓、步進、親和性與 NUMA。</summary>
-    public IReadOnlyList<HardwareFact> PlatformReconciliationFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> PlatformReconciliationFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadPlatformReconciliation()
     {
@@ -2559,7 +2562,7 @@ public sealed class EvidenceLabService : ObservableObject
         OnPropertyChanged(nameof(FirmwareSecurityRows));
     }
     /// <summary>磁碟為什麼滿（SG-002）：唯讀排行、不刪任何東西；預設只掃暫存與傾印根。</summary>
-    public IReadOnlyList<HardwareFact> DiskFullFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> DiskFullFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadDiskFull(DiskFullFactsService.ScanRequest? request = null)
     {
@@ -2569,7 +2572,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>電腦為什麼當（SG-011）：四類事件的事實面；觀察不是診斷。</summary>
-    public IReadOnlyList<HardwareFact> FreezeFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> FreezeFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadFreezeDiagnosis()
     {
@@ -2578,7 +2581,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>情境包第三波（Vol1 第 SC-001/002/003/010 項）：二手驗機精靈、該不該修摘要、效能為什麼慢、供電穩嗎。</summary>
-    public IReadOnlyList<HardwareFact> ScenarioThirdWaveFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> ScenarioThirdWaveFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadScenarioThirdWave()
     {
@@ -2587,7 +2590,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>資料安全深化二（Vol2 第 DS-006/007/010/011/012 項）：憑證自動更新、自簽清單、Smart App Control、裝置安裝政策、摘要卡。</summary>
-    public IReadOnlyList<HardwareFact> DataSecurityDeepFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> DataSecurityDeepFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadDataSecurityDeep()
     {
@@ -2596,7 +2599,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>ACPI 深化二（Vol2 第 AC-004/005/011/012/013/018 項）：電源資源、_DSM、BGRT、SPCR、DBG2、表匯總。</summary>
-    public IReadOnlyList<HardwareFact> AcpiDeepFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> AcpiDeepFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadAcpiDeep()
     {
@@ -2605,7 +2608,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>CPPC 處理器效能控制（Vol1 AC-002）：能力輪廓。刻意不解碼 AML——只陳述 OS 層看得到的三件事實。</summary>
-    public IReadOnlyList<HardwareFact> CppcCapabilityFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> CppcCapabilityFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadCppcCapability()
     {
@@ -2614,7 +2617,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>滑鼠輪詢率（Vol2 GP-004）：實測值。取樣窗內無輸入時是不適用，不是 0 Hz。</summary>
-    public IReadOnlyList<HardwareFact> MousePollRateFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> MousePollRateFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadMousePollRate()
     {
@@ -2623,7 +2626,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>安全審計深化（Vol1 第 SA-011/012/015/017/018/020 項）：ADS、已安裝程式簽章、登入聚合、服務二進位 ACL、PATH 可寫性、服務 SDDL。</summary>
-    public IReadOnlyList<HardwareFact> SecurityAuditDeepFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> SecurityAuditDeepFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadSecurityAuditDeep()
     {
@@ -2632,7 +2635,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>BitLocker 復原金鑰輪廓（Vol2 SA-016）：只數保護器型別與備份狀態——金鑰值永不讀取、輸出、落地。</summary>
-    public IReadOnlyList<HardwareFact> BitLockerRecoveryFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> BitLockerRecoveryFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadBitLockerRecovery()
     {
@@ -2641,7 +2644,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>開發者診斷補完＋相關性二（Vol2 第 DL-006/007、BL-006/009 項）：逐行程 DLL、句柄哨兵、相關性探索、負載分群。</summary>
-    public IReadOnlyList<HardwareFact> DevDiagCorrelationFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> DevDiagCorrelationFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadDevDiagCorrelation()
     {
@@ -2650,7 +2653,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>基線預測二（Vol2 第 BL-002/005/008/011/012 項）：溫度外推、季節模式、開機基線、預測不確定性、資料品質聲明。</summary>
-    public IReadOnlyList<HardwareFact> BaselineForecastFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> BaselineForecastFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadBaselineForecast()
     {
@@ -2659,7 +2662,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>儲存深化二（Vol1 第 ST-007/009/013/014/016/018 項）：控制器拓撲、外接盒橋接、儲存池拓撲、韌體問題表、WMI 交叉核對、DWPD 估計。</summary>
-    public IReadOnlyList<HardwareFact> StorageDeepFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> StorageDeepFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadStorageDeep()
     {
@@ -2668,7 +2671,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>檔案系統與陰影複製盤點（Vol1 ST-006）：各卷檔案系統與容量分布、ReFS 完整性串流、VSS 儲存空間。與 rc.backup.summary 的「陰影份數」是不同問題。</summary>
-    public IReadOnlyList<HardwareFact> FileSystemVolumeFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> FileSystemVolumeFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadFileSystemVolume()
     {
@@ -2677,7 +2680,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>iSCSI 工作階段深化（Vol1 ST-020）：工作階段數與多路徑。與 ent.iscsi（服務存亡）不同一層。</summary>
-    public IReadOnlyList<HardwareFact> IscsiSessionFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> IscsiSessionFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadIscsiSession()
     {
@@ -2686,7 +2689,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>Hyper-V 虛擬機盤點（Vol2 DV-006）：數量與資源配置。零 VM 是誠實空清單，不列 VM 名稱。</summary>
-    public IReadOnlyList<HardwareFact> HyperVInventoryFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> HyperVInventoryFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadHyperVInventory()
     {
@@ -2695,7 +2698,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>工程治理二（Vol2 第 470–489 項）：CI、PR 模板、效能回歸守門、docs 連結、SECURITY.md、逐頁導覽、ARM64、Win 分支、fuzz、真語料、覆蓋率、鍵文件、快照矩陣、SelfTelemetry。</summary>
-    public IReadOnlyList<HardwareFact> EngineeringGovernance2Facts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> EngineeringGovernance2Facts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadEngineeringGovernance2()
     {
@@ -2704,7 +2707,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>韌體深化（Vol2 第 454–468 項）：微碼 CVE、CSME/PSP、manifest、varstore、Runtime、TCG 階段、FV、微碼鏈、Boot Guard、ACPI 對照、FPDT、變數屬性、SBAT、WDAC 層級。</summary>
-    public IReadOnlyList<HardwareFact> FirmwareDeepFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> FirmwareDeepFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadFirmwareDeep()
     {
@@ -2712,7 +2715,7 @@ public sealed class EvidenceLabService : ObservableObject
         OnPropertyChanged(nameof(FirmwareSecurityRows));
     }
     /// <summary>GPU 深化（Vol2 第 440–453 項）：NVML 全狀態/風扇/功率/ECC、ADLX、Xe、VBIOS、VRAM 史、驅動鏈、多 GPU、虛擬顯示器、色深、RT/AI、驅動史。</summary>
-    public IReadOnlyList<HardwareFact> GpuDeepFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> GpuDeepFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadGpuDeep()
     {
@@ -2720,7 +2723,7 @@ public sealed class EvidenceLabService : ObservableObject
         OnPropertyChanged(nameof(FirmwareSecurityRows));
     }
     /// <summary>使用體驗二（Vol2 第 430–439 項）：逐值溯源、命令面板、Help 檢索、UIA 守門、DPI 守門、主題、節能取樣、錯誤聚合、鍵瀏覽器、右鍵複製。</summary>
-    public IReadOnlyList<HardwareFact> UserExperience2Facts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> UserExperience2Facts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadUserExperience2()
     {
@@ -2728,7 +2731,7 @@ public sealed class EvidenceLabService : ObservableObject
         OnPropertyChanged(nameof(FirmwareSecurityRows));
     }
     /// <summary>匯出收尾與使用體驗（Vol2 第 420–429 項）：匯出驗證、審計鏈時間軸、schema 遷移、命名查詢、浮水印、多語報告、.xinsig、匯入框架、資料年齡、崩潰報告。</summary>
-    public IReadOnlyList<HardwareFact> ExportUxFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> ExportUxFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadExportUx()
     {
@@ -2736,7 +2739,7 @@ public sealed class EvidenceLabService : ObservableObject
         OnPropertyChanged(nameof(FirmwareSecurityRows));
     }
     /// <summary>證據與匯出（Vol2 第 410–419 項）：PDF、證據包、報告差分、查詢聚合、CLI watch、快照排程、機隊並排、規則包版本、CSV/MD、自訂儀表板。</summary>
-    public IReadOnlyList<HardwareFact> EvidenceExportFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> EvidenceExportFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadEvidenceExport()
     {
@@ -2744,7 +2747,7 @@ public sealed class EvidenceLabService : ObservableObject
         OnPropertyChanged(nameof(FirmwareSecurityRows));
     }
     /// <summary>深測方法學二與攻擊面（Vol2 第 400–409 項）：網路延遲（opt-in 出網）、benchmark 漂移、GPU FP16、風扇分區、USB 吞吐（同意閘門）、開機全階段、攻擊面匯總、SMB 共用、安全基線、安全分級。</summary>
-    public IReadOnlyList<HardwareFact> DeepBenchMethodology2Facts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> DeepBenchMethodology2Facts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadDeepBenchMethodology2()
     {
@@ -2752,7 +2755,7 @@ public sealed class EvidenceLabService : ObservableObject
         OnPropertyChanged(nameof(FirmwareSecurityRows));
     }
     /// <summary>生命週期與安全收口（Vol2 第 395–399 項）：升級測試、設定遷移、多語安裝器、憑證漫遊、ESP 簽章基線。</summary>
-    public IReadOnlyList<HardwareFact> LifecycleSecurityFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> LifecycleSecurityFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadLifecycleSecurity()
     {
@@ -2760,7 +2763,7 @@ public sealed class EvidenceLabService : ObservableObject
         OnPropertyChanged(nameof(FirmwareSecurityRows));
     }
     /// <summary>深測方法學（Vol2 第 385–394 項）：DPC、跨 NUMA、熱 tau、風扇曲線、核心間延遲、內容切換、中斷親和、睡眠計時、環回吞吐、PSU 效率。</summary>
-    public IReadOnlyList<HardwareFact> MeasurementMethodologyFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> MeasurementMethodologyFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadMeasurementMethodology()
     {
@@ -2768,7 +2771,7 @@ public sealed class EvidenceLabService : ObservableObject
         OnPropertyChanged(nameof(FirmwareSecurityRows));
     }
     /// <summary>產品與平台（Vol2 第 378–384 項）：行程樹、工作集、系統呼叫、UI 品質、截圖基線、首載預算、雙包裝。</summary>
-    public IReadOnlyList<HardwareFact> ProductPlatformFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> ProductPlatformFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadProductPlatform()
     {
@@ -2776,7 +2779,7 @@ public sealed class EvidenceLabService : ObservableObject
         OnPropertyChanged(nameof(FirmwareSecurityRows));
     }
     /// <summary>離線分析（Vol2 第 371–378 項）：hive、.evtx、minidump、BCD、裸碟、快照差異、寫入封鎖。</summary>
-    public IReadOnlyList<HardwareFact> OfflineAnalysisFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> OfflineAnalysisFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadOfflineAnalysis()
     {
@@ -2784,7 +2787,7 @@ public sealed class EvidenceLabService : ObservableObject
         OnPropertyChanged(nameof(FirmwareSecurityRows));
     }
     /// <summary>視覺化（Vol2 第 366–370 項）：開機甘特、能力雷達、歷史縮放、多軸對照、主題匯出。</summary>
-    public IReadOnlyList<HardwareFact> VisualizationFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> VisualizationFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadVisualization()
     {
@@ -2792,7 +2795,7 @@ public sealed class EvidenceLabService : ObservableObject
         OnPropertyChanged(nameof(FirmwareSecurityRows));
     }
     /// <summary>工程治理（Vol2 第 356–365 項）：p95、版號語意、已知不可為、鍵 semver、混合架構、未施測、知識包、倉庫衛生、文件來源、corpus。</summary>
-    public IReadOnlyList<HardwareFact> EngineeringGovernanceFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> EngineeringGovernanceFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadEngineeringGovernance()
     {
@@ -2800,7 +2803,7 @@ public sealed class EvidenceLabService : ObservableObject
         OnPropertyChanged(nameof(FirmwareSecurityRows));
     }
     /// <summary>匯流排深化（Vol2 第 346–357 項）：TB 安全/路由、USB4、CXL、USB 描述元/電源角色、Hub、斷連、外接、速度歷史。</summary>
-    public IReadOnlyList<HardwareFact> BusDeepDiveFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> BusDeepDiveFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadBusDeepDive()
     {
@@ -2810,7 +2813,7 @@ public sealed class EvidenceLabService : ObservableObject
 
     /// <summary>匯流排能力殘項（Vol2 UV-005／UV-009）：CDAT 結構表與 USB 隨身碟 TRIM 宣告。
     /// 兩項都只說「宣告了什麼」——CDAT 不逐條解讀，TRIM 的宣告不等於執行。</summary>
-    public IReadOnlyList<HardwareFact> BusCapabilityFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> BusCapabilityFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadBusCapability()
     {
@@ -2818,7 +2821,7 @@ public sealed class EvidenceLabService : ObservableObject
         OnPropertyChanged(nameof(FirmwareSecurityRows));
     }
     /// <summary>治理與知識收口（Vol2 第 343–345 項）：規則候選、資料保留政策、文件-程式對帳。</summary>
-    public IReadOnlyList<HardwareFact> GovernanceKnowledgeFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> GovernanceKnowledgeFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadGovernanceKnowledge()
     {
@@ -2826,7 +2829,7 @@ public sealed class EvidenceLabService : ObservableObject
         OnPropertyChanged(nameof(FirmwareSecurityRows));
     }
     /// <summary>深測第二波（Vol2 第 333–342 項）：溫度響應、功率-頻率、Vdroop、記憶體保持、電池、UPS、封包損失、原始包、多機矩陣、夜間自跑。</summary>
-    public IReadOnlyList<HardwareFact> DeepBenchSecondWaveFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> DeepBenchSecondWaveFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadDeepBenchSecondWave()
     {
@@ -2834,10 +2837,10 @@ public sealed class EvidenceLabService : ObservableObject
         OnPropertyChanged(nameof(FirmwareSecurityRows));
     }
     /// <summary>效能觀測（Vol2 第 323–332 項）：分頁池、記憶體壓縮、頁面錯誤、ReadyBoost、handle、GDI、頻率波動、計時器解析度、服務崩潰、狀態遷移。</summary>
-    public IReadOnlyList<HardwareFact> PerformanceObservationFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> PerformanceObservationFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     /// <summary>服務就緒時間線（Vol1 PO-005）：各服務自開機起多久才開始服務；只出時間不出原因。</summary>
-    public IReadOnlyList<HardwareFact> ServiceBootFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> ServiceBootFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadPerformanceObservation()
     {
@@ -2847,7 +2850,7 @@ public sealed class EvidenceLabService : ObservableObject
         OnPropertyChanged(nameof(FirmwareSecurityRows));
     }
     /// <summary>儲存與情境收口（Vol2 第 313–322 項）：磨損／TBW、掉電、sanitize 能力、NVMe 錯誤、風扇軸承、溫度基線、開機階段、換零件、壽命估計。</summary>
-    public IReadOnlyList<HardwareFact> StorageScenarioReconciliationFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> StorageScenarioReconciliationFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadStorageScenarioReconciliation()
     {
@@ -2856,7 +2859,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>軟體物料清單（RS-002）：元件限本機可列舉的驅動＋作業系統＋本程式；只產生內容不寫檔。</summary>
-    public IReadOnlyList<HardwareFact> SbomFacts { get; private set; } = [];
+    public IReadOnlyList<HardwareFact> SbomFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadSbom()
     {
@@ -2892,7 +2895,7 @@ public sealed class EvidenceLabService : ObservableObject
     }
 
     /// <summary>最近一次 FV 解析的逐 FV 明細（服務層分析後填入；無資料時為空清單）。</summary>
-    public IReadOnlyList<UefiFvRow> UefiFvRegionsCache { get; private set; } = [];
+    public IReadOnlyList<UefiFvRow> UefiFvRegionsCache { get => GetPublishedList<UefiFvRow>(); private set => SetPublishedList(value); }
 
     /// <summary>
     /// 全部事實組合併成單一清單（CLI 與報告用）。與 FirmwareSecurityRows 同集合、不轉渲染列。
@@ -2960,10 +2963,10 @@ public sealed class EvidenceLabService : ObservableObject
             // 不含自己——避免自我指涉。
             baseFacts.AddRange(ScanStateFactsService.Collect(
                 at,
-                skeletonAdopted: ScanStateFactsService.Generators
-                    .Select(g => g.Generator).Distinct(StringComparer.Ordinal).Count(),
-                skeletonTotal: ScanStateFactsService.Generators
-                    .Select(g => g.Generator).Distinct(StringComparer.Ordinal).Count(),
+                // No complete inventory of fact-producing services/adopters is available here.
+                // Keep adoption unknown until both sides of the ratio have an evidenced source.
+                skeletonAdopted: -1,
+                skeletonTotal: -1,
                 steps: [],
                 outcome: null,
                 facts: baseFacts,

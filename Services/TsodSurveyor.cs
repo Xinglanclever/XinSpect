@@ -10,6 +10,17 @@ public static class TsodSurveyor
     private const string Category = "SMBus";
     private const byte FirstAddress = 0x18, LastAddress = 0x1F;
     private const byte RegTemperature = 0x05, RegManufacturer = 0x06;
+    // The whitelist is finite. Keep its existing per-address facts visible to the
+    // source/catalog reconciliation rather than adding an unbounded key family.
+    private const string Key18 = "smbus.tsod.0x18";
+    private const string Key19 = "smbus.tsod.0x19";
+    private const string Key1a = "smbus.tsod.0x1a";
+    private const string Key1b = "smbus.tsod.0x1b";
+    private const string Key1c = "smbus.tsod.0x1c";
+    private const string Key1d = "smbus.tsod.0x1d";
+    private const string Key1e = "smbus.tsod.0x1e";
+    private const string Key1f = "smbus.tsod.0x1f";
+    private static readonly string[] AddressKeys = [Key18, Key19, Key1a, Key1b, Key1c, Key1d, Key1e, Key1f];
 
     /// <summary>生產組合：先取軟體層匯流排鎖再掃描。鎖被別的本程式功能持有時如實三態，不等不搶。</summary>
     public static IReadOnlyList<HardwareFact> CollectWithLock(ISmbusIo? io, PciDwordReader read, DateTimeOffset at)
@@ -48,14 +59,14 @@ public static class TsodSurveyor
                 {
                     // 空位址（DEV_ERR）不是發現，不列；其餘失敗是發現，如實成列。
                     if (controller.LastStatus == SmbusStatus.NoDevice) continue;
-                    facts.Add(Unavailable($"smbus.tsod.0x{addr:x2}", $"TSOD 溫度感測器（0x{addr:X2}）", at,
+                    facts.Add(Unavailable(AddressKeys[addr - FirstAddress], $"TSOD 溫度感測器（0x{addr:X2}）", at,
                         FactAvailability.ReadError, controller.LastError));
                     continue;
                 }
                 found++;
                 double? c = Tsod.TemperatureC(temp.Value);
                 var source = $"PCH SMBus 0x{addr:X2} 暫存器 0x{RegTemperature:X2}（word）";
-                facts.Add(new HardwareFact($"smbus.tsod.0x{addr:x2}", Category, $"TSOD 溫度感測器（0x{addr:X2}）",
+                facts.Add(new HardwareFact(AddressKeys[addr - FirstAddress], Category, $"TSOD 溫度感測器（0x{addr:X2}）",
                     c is { } t ? $"{t:0.##}°C（原始 0x{temp.Value:X4}）" : $"原始 0x{temp.Value:X4}（溫度欄無定義值）",
                     "", source, FactTrustLevel.Measured, false, at, c));
             }

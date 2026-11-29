@@ -46,14 +46,14 @@
                     </StackPanel>
                     <TextBlock TextWrapping="Wrap" Opacity="0.7" FontSize="11"
                                Text="開＝產生本專案自簽 CA 並裝入信任庫，再嘗試載入 XsRegProbe 白名單唯讀驅動（僅允許清單內的 MSR/MMIO 讀取，退出即卸載）；關＝移除信任並卸載。需要管理員權限，未提權時不會做任何變更。注意：Windows 的核心簽章只接受 Microsoft 信任鏈，自簽驅動在未開 testsigning 的一般機器上會被拒絕載入（錯誤 577）——這是政策，不是設定漏了。WinRing0 只負責 MSR 與 PCI 設定空間（實測可用）；實體記憶體讀取會失敗，所以 SPIBAR／MCHBAR／ECAM 只能靠這支驅動——開發機專用。"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                    <DockPanel Margin="0,8,0,0">
                         <Button x:Name="DeepAccessEnableButton" AutomationProperties.AutomationId="DeepAccessEnableButton"
                                 Style="{StaticResource PrimaryButton}" Content="開啟" Click="DeepAccessEnable_Click"/>
                         <Button x:Name="DeepAccessDisableButton" AutomationProperties.AutomationId="DeepAccessDisableButton"
                                 Style="{StaticResource ToolButton}" Content="關閉" Click="DeepAccessDisable_Click" Margin="8,0,0,0"/>
-                        <TextBlock Text="{Binding EvidenceLab.DeepAccess.StatusText}" VerticalAlignment="Center"
+                        <TextBlock Text="{Binding EvidenceLab.DeepAccess.DisplayStatusText}" VerticalAlignment="Center"
                                    Margin="12,0,0,0" TextWrapping="Wrap" MaxWidth="700" Opacity="0.85"/>
-                    </StackPanel>
+                    </DockPanel>
                 </StackPanel>
             </Border>
 
@@ -63,13 +63,13 @@
                         <local:SectionHead Text="PMU 編程驗證（多輪測試・不保證可用）" HelpKey="firmware-security/PMU 編程驗證"/>
                     </Grid>
                     <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource CriticalBrush}" Margin="0,2,0,4"
-                               Text="{Binding EvidenceLab.PmuProgrammingNotice}"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                               Text="{Binding EvidenceLab.PmuProgrammingNotice, Converter={x:Static local:ProductTextConverter.Instance}}"/>
+                    <StackPanel Margin="0,8,0,0">
                         <CheckBox x:Name="PmuConsentCheckBox" VerticalAlignment="Center"
-                                  Content="我已了解風險（固定計數器使能位寫入可能影響其他工具；需嘗試還原並核對），明確同意執行"/>
+                                  HorizontalContentAlignment="Stretch"><TextBlock TextWrapping="Wrap" Text="我已了解風險（固定計數器使能位寫入可能影響其他工具；需嘗試還原並核對），明確同意執行"/></CheckBox>
                         <Button x:Name="PmuVerifyButton" AutomationProperties.AutomationId="PmuVerifyButton"
                                 Style="{StaticResource ToolButton}" Content="執行編程驗證（3 輪）" Click="PmuVerify_Click"
-                                Margin="12,0,0,0" IsEnabled="False"/>
+                                Margin="0,8,0,0" HorizontalAlignment="Left" IsEnabled="False"/>
                     </StackPanel>
                     <TextBlock x:Name="PmuResultText" Style="{StaticResource Subtitle}" Margin="0,6,0,0"
                                TextWrapping="Wrap" Text="未執行。本版原生編程未支援：核心釘選、計數器所有權與寫回能力尚未驗證。"/>
@@ -82,15 +82,16 @@
                         <local:SectionHead Text="記憶體壓力探測（危險・未經校驗）" HelpKey="firmware-security/記憶體壓力探測"/>
                     </Grid>
                     <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource CriticalBrush}" Margin="0,2,0,4"
-                               Text="{Binding EvidenceLab.RowhammerDangerText}"/>
+                               Text="{Binding EvidenceLab.RowhammerDangerText, Converter={x:Static local:ProductTextConverter.Instance}}"/>
                     <TextBlock TextWrapping="Wrap" Opacity="0.7" FontSize="11"
                                Text="【未經過校驗】本探測的結果沒有對照過任何參考實作（usermode 無 clflush），非保證觸發 Rowhammer；輸出僅代表壓力下自擁有頁面的翻轉觀察，不作為記憶體可靠性的結論。"/>
                     <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource CriticalBrush}" Margin="0,4,0,0"
                                Text="{x:Static local:RowhammerProbeService.GateNotice}"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                    <StackPanel Margin="0,8,0,0">
                         <CheckBox x:Name="RowhammerConsentCheckBox" VerticalAlignment="Center"
-                                  Content="我已了解風險（可能損壞資料、建議專用測試機），明確同意本次操作"
+                                  HorizontalContentAlignment="Stretch"
                                   IsEnabledChanged="RowhammerConsent_IsEnabledChanged">
+                            <CheckBox.Content><TextBlock TextWrapping="Wrap" Text="我已了解風險（可能損壞資料、建議專用測試機），明確同意本次操作"/></CheckBox.Content>
                             <CheckBox.Style>
                                 <Style TargetType="CheckBox">
                                     <Setter Property="IsEnabled" Value="False"/>
@@ -106,12 +107,14 @@
                                 </Style>
                             </CheckBox.Style>
                         </CheckBox>
+                        <WrapPanel Margin="0,8,0,0">
                         <Button x:Name="RowhammerRunButton" AutomationProperties.AutomationId="RowhammerRunButton"
                                 Style="{StaticResource RowhammerActionStyle}" Content="執行壓力探測（256 MiB）" Click="RowhammerRun_Click"
-                                Margin="12,0,0,0"/>
+                                Margin="0,0,8,8"/>
                         <Button x:Name="RowhammerMultiButton" AutomationProperties.AutomationId="RowhammerMultiButton"
                                 Style="{StaticResource RowhammerActionStyle}" Content="多輪模式（10 輪・不保證可用）" Click="RowhammerMulti_Click"
-                                Margin="8,0,0,0"/>
+                                Margin="0,0,8,8"/>
+                        </WrapPanel>
                     </StackPanel>
                     <TextBlock x:Name="RowhammerResultText" Style="{StaticResource Subtitle}" Margin="0,6,0,0"
                                TextWrapping="Wrap" Text="未執行。需啟用兩級風險開關並逐次勾選同意；關閉開關時於下一檢查點停止，不自動重啟。結果必定帶「未經過校驗」標註。"/>

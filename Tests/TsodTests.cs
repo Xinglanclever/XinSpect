@@ -81,6 +81,17 @@ public class TsodTests
         Assert.StartsWith("25°C", t18.Value);
         Assert.Equal(25.0, t18.NumericValue);
         Assert.Single(facts, f => f.Key == "smbus.tsod.0x1b");
+        Assert.All(facts, fact => Assert.True(FactKeyCatalog.Keys.Contains(fact.Key) || FactKeyDynamicCatalog.Matches(fact.Key),
+            $"TSOD producer emitted an unregistered key: {fact.Key}"));
+
+        var allAddresses = TsodSurveyor.Collect(new FakeSmbusIo
+        {
+            WordRespond = (slave7, cmd) => slave7 is >= 0x18 and <= 0x1F && cmd == 0x05 ? (ushort)0x1900 : null,
+        }, FakeDiscoveryIntelSmbus(), At);
+        Assert.Equal(8, allAddresses.Count);
+        Assert.Equal(8, allAddresses.Select(f => f.Key).Distinct().Count());
+        Assert.All(allAddresses, fact => Assert.True(FactKeyCatalog.Keys.Contains(fact.Key) || FactKeyDynamicCatalog.Matches(fact.Key),
+            $"TSOD producer emitted an unregistered key: {fact.Key}"));
     }
 
     [Fact]

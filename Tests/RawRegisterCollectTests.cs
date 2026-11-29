@@ -42,9 +42,9 @@ public sealed class RawRegisterCollectTests
             Assert.NotNull(r.UnavailableReason);
             Assert.Null(r.Bytes);
         });
-        var spi = regions.Single(r => r.Source == "mmio:spi:0xfed10000+88");
+        var spi = regions.Single(r => r.Source == "mmio:spi");
         Assert.Equal(FactAvailability.InsufficientPrivilege, spi.Availability);
-        Assert.Contains("缺自家核心驅動", spi.UnavailableReason);
+        Assert.Contains("缺 ring0", spi.UnavailableReason);
     }
 
     [Fact]
@@ -96,7 +96,9 @@ public sealed class RawRegisterCollectTests
         public bool Available => true;
         public string? UnavailableReason => null;
         public uint? ReadDword(byte bus, byte device, byte function, uint register)
-            => device == 0x1F && function == 0 && register == 0xDC ? biosCntl
+            => device == 0x1F && function == 5 && register == 0 ? 0x12348086u
+             : device == 0x1F && function == 5 && register == 0x10 ? 0xFED10000u
+             : device == 0x1F && function == 0 && register == 0xDC ? biosCntl
              : device == 0x00 && register == 0x88 ? smramc
              : null;
     }

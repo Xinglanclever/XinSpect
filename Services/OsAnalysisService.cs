@@ -13,6 +13,10 @@ public sealed class OsFactRow
     public string Value { get; }
     public Severity Sev { get; }
     public string Note { get; }
+    public string DisplayKey => LanguageService.T(Key);
+    public string DisplayValue => LanguageService.IsEnglish && Key == "啟用狀態" && Value == "已啟用"
+        ? "Activated" : ProductTextProjection.LocalizeKnown(Value);
+    public string DisplayNote => ProductTextProjection.LocalizeKnown(Note);
 }
 
 /// <summary>

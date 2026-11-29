@@ -20,6 +20,12 @@ internal static class CommandBook
 
     internal static readonly Cmd[] Commands =
     [
+        new("tui", "導覽", "進入互動選單，保留同一會話",
+            "tui", ["tui", "xsc --tui"],
+            "CLI 輸入 tui 或在空提示符按 F2。TUI 用方向鍵選擇、Enter 執行；各頁底部可直接輸入命令，Tab 補全、Shift+Tab 反向選擇；F2／Esc 或命令 cli 返回 CLI。快取、歷史、語言與安全開關共用；exit 結束整個程式。", ["cli", "help"]),
+        new("cli", "導覽", "返回命令列，保留同一會話",
+            "cli", ["cli"],
+            "從 TUI 命令列輸入 cli，或在選單按 F2／Esc 返回 CLI；再輸入 tui 即可回到互動選單。", ["tui"]),
         new("facts", "採集與查詢", "採集一輪全機硬體事實進快取",
             "facts",
             ["facts"],
@@ -253,7 +259,7 @@ internal static class CommandBook
         new("lang <zh-T|zh-S|en>", "系統", "切換繁體中文、簡體中文或英文介面",
             "lang [zh-T|zh-S|en]",
             ["lang", "lang zh-S", "lang zh-T", "lang en"],
-            "不帶參數顯示目前語言；指定 zh-T、zh-S 或 en 可即時切換終端介面。互動提示按 Shift+K 在 English 與简体中文間切換（繁中按一次先切簡中）。JSON 與 SARIF 輸出不受影響。",
+            "不帶參數顯示目前語言；指定 zh-T、zh-S 或 en 可即時切換終端介面。空提示符按 F6 或 Alt+K，TUI 瀏覽時按 F6，循環切換繁體中文、簡體中文、English；兩種介面共用語言。JSON 與 SARIF 輸出不受影響。",
             ["help", "settings"]),
         new("help [指令]", "系統", "指令書：分類功能表／單一指令詳解",
             "help [指令]",
@@ -272,6 +278,68 @@ internal static class CommandBook
             []),
     ];
 
+    // Human-readable usage pages share the same command entries and executor.
+    // Translate before ANSI decoration; captured TUI output and normal CLI output then agree.
+    private static readonly IReadOnlyDictionary<string, string> EnglishDetails = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["tui"] = "Type tui or press F2 at an empty CLI prompt. Use arrows to select and Enter to run. Type commands at the bottom of any menu, help, book or result page. Tab completes; Shift+Tab cycles backwards. F2 or cli returns to CLI; Esc goes back. Both views share cache, history, language and safety settings. exit quits the program.",
+        ["cli"] = "Type cli in the TUI command line, or press F2 to return to CLI. Esc at the main menu also returns to CLI. Type tui to reopen the menu in the same session.",
+        ["facts"] = "Collect hardware facts through the shared SMBIOS, WMI, PCI, MSR and sensor paths into the session cache. Later fact, domain and page queries reuse this snapshot. The key catalog and dynamic families describe possible facts, not guaranteed readings. Availability depends on hardware, permissions and safety settings; missing readings are reported honestly.",
+        ["refresh"] = "Equivalent to facts --refresh: invalidate the existing snapshot and collect again. The progress indicator runs during collection; completion reports the actual fact count.",
+        ["fact"] = "Search cached fact keys and values, ignoring case, and display up to 30 matches. Keys are catalog identifiers, such as msr.ia32_therm_status; values come from the collected snapshot.",
+        ["keys"] = "List the static key catalog, optionally filtered by a search term. With no argument, list all static keys. This describes what the program may collect; facts shows what this machine actually returned.",
+        ["domain"] = "Filter cached facts by a domain prefix such as cpu or nvme, ignoring case. A trailing dot is optional. Use keys or book 6 for the domain list. Use fact for a full-text key and value search.",
+        ["health"] = "Summarize fact availability and cross-source inconsistencies in the cached snapshot. The GUI health page provides its separate score; --errors lists read failures. Counts describe evidence availability and do not certify hardware health.",
+        ["battery"] = "Show reported battery design capacity, full-charge capacity, cycle count and wear. A desktop without a battery is reported as NotApplicable rather than an empty table presented as a successful reading.",
+        ["storage"] = "Show storage-domain facts, including reliability counters, file-system volumes, iSCSI and VSS. ata.smart.attr.lookup applies to ATA disks only. The NVMe ATA-SMART path is intentionally excluded because it can stall in non-cancellable kernel I/O; see book 8.",
+        ["surface"] = "Perform a buffered read-only scan of a local fixed volume, with up to 64 MiB per selected block size. Optionally repeat reads over the same range. Ctrl+C cancels. Read failures receive at most 10 additional retries per run, then remain reported as errors. Repeat-read speed differences do not establish cache capacity.",
+        ["sensor-crosscheck"] = "Enable CPU sensors only, without full-machine collection. Core Temp must already be running. Output is JSON: exit 0 means comparable candidates were found; exit 2 means no comparison is available. Provider update times and physical-core mapping have not been validated on a hardware matrix, so differences are not accuracy certification.",
+        ["net"] = "Show net.* and nw.* facts: listening ports, TCP offload, WMI inventory differences, Bluetooth, DNS, Wi-Fi, Wake-on-LAN, USB and related summaries. The GUI toolbox contains the network speed test; this report does not run that test.",
+        ["security"] = "Show sec.* security facts from the collected snapshot, including VBS, Credential Guard and related evidence. For the bridge engine's weighted posture and threat events, use ipc posture and ipc threats.",
+        ["bsod"] = @"Scan C:\Windows\Minidump and decode DUMP_HEADER64 BugCheck codes and parameters with the built-in knowledge table. This is read-only. If there are no dumps, the report says so.",
+        ["posture"] = "Read 13 security keys through WMI, including HVCI, VBS, IOMMU, DMA protection, Credential Guard, CET, Secure Boot, test signing, speculative-execution mitigations, driver counts, signatures, blocklist and Thunderbolt security. Unreported values remain unreported. This reads current WMI data; security uses the earlier facts snapshot, so their timestamps and values can differ. Use ipc posture for the bridge's weighted score.",
+        ["usb"] = "Enumerate USB controller ports and attached devices, including location, USB version, status and interpretation. Reading USB node information requires administrator permissions.",
+        ["pcie"] = "Show negotiated and maximum PCIe link speed and width for each device, with evidence of any difference. A negotiated downshift may warrant performance investigation.",
+        ["drivers"] = "Inventory device driver names, classes, versions and signature status through WMI. posture also reports the unsigned-driver count.",
+        ["firmware"] = "Show firmware-domain facts for BIOS write protection, SMRAM locks, management-engine state, UEFI boot evidence, SPI images and TPM. The GUI firmware-security page contains the separate risk interpretation.",
+        ["os"] = "Show os.* facts for operating-system version, licensing, updates and security posture, including Secure Boot, VBS, HVCI and UAC.",
+        ["power"] = "Show pw.* power facts for sleep capabilities, wake sources, power-plan drift and reported SRUM energy data. Use battery for battery details.",
+        ["history"] = "Read the GUI's persisted history for the past 30 days and summarize 13 metrics with minimum, average, maximum and P95. If history logging was not enabled, the report states that no history is available.",
+        ["sys"] = "Print a one-line live summary of CPU temperature and load, memory and GPU data, with progress and trend indicators. This reads sensor values and does not collect a static facts snapshot.",
+        ["fan"] = "List fan speeds recognized by the sensor backend. Fan-control curves are a hardware-write feature in the GUI fan page; this command reads speeds only.",
+        ["top"] = "Refresh the live sensor table, every 2 seconds by default. Supply an interval in seconds to change it. Ctrl+C stops monitoring and returns to the prompt.",
+        ["dash"] = "Open a full-screen live dashboard in the alternate screen, showing temperature, load and memory trends. Press q to leave and restore the previous terminal view.",
+        ["msr"] = "Read one Model Specific Register by hexadecimal index. A working Ring0 path is required. If the driver or permissions are unavailable, report the reason without substituting a fabricated value. No register is written.",
+        ["pci scan"] = "Perform a read-only scan of PCI buses 0 through 255 and list vendor, device and class identifiers.",
+        ["pci dump"] = "Display the selected device's 256-byte PCI configuration space as a hexadecimal dump. The device index is taken from pci scan.",
+        ["ipc"] = "Send a command through the BlueSquadronBridge named pipe and show the actual JSON response. If the bridge is unavailable, report that connection failure.",
+        ["redfish"] = "Parse an offline Redfish directory into rf.* out-of-band facts. These are BMC self-reports with Reported trust, kept distinct from local measurements.",
+        ["compliance"] = "Compare cached facts with compliance baselines and export the requested format. Both compliance sarif and compliance --format sarif are accepted. Reuse the session cache when it exists.",
+        ["merkle"] = "Calculate a SHA-256 Merkle fingerprint of confirmed stable facts for audit comparison. Missing placeholders and unverified facts are excluded. A fingerprint is evidence of the included data, not hardware accuracy certification.",
+        ["pages"] = "List the GUI page registry and the corresponding CLI entry points. In the TUI, select a row and press Enter to query that page's facts; a first query may need collection.",
+        ["page"] = "Filter the cached hardware facts using the selected GUI page's query keys, so the terminal can present the corresponding evidence. Use pages to find a page key.",
+        ["book"] = "Read the embedded offline encyclopedia. book opens the contents; book 6 lists a part; book 6.3 opens a section. Appendix identifiers such as F-2 also work. In the TUI, use Up/Down and Enter to browse, Esc for the parent, and Left/Right for adjacent sections. The reference text is the original Chinese edition.",
+        ["elevate"] = "Restart the CLI with runas and request UAC elevation. After approval, the elevated instance takes over and performs a read-only WinRing0 service check. Cancelling UAC leaves the current REPL available. xsc --elevate is equivalent. This does not repair services: removing a stale service requires the separate explicit administrator action --repair-ring0.",
+        ["settings"] = "Show the current user's settings. API keys, passwords, tokens and other secret fields are redacted.",
+        ["ec"] = "Query collected ACPI ECDT, Windows PnP, temperature and WHEA evidence. This command does not directly access EC ports or EC RAM.",
+        ["me"] = "Query HECI/MKHI firmware-version evidence and existing Intel ME facts. The MEI driver version is not substituted for the firmware version. No firmware is flashed.",
+        ["chipset"] = "Query this snapshot's chipset evidence, such as BIOS_CNTL, ME_HFS and SMRAMC. CPU, memory and PCIe capabilities still require interpretation against the actual CPU SKU and motherboard.",
+        ["ecc"] = "Keep module ECC width, RAS capabilities and WHEA error records separate. Zero recorded events does not establish that ECC has been validated as working.",
+        ["safety"] = "Both risk levels default to off. Enable diagnostics before hardware. Diagnostics includes high-load CPU and DRAM tests; hardware marks additional hardware-write and threat-test risks. Commands retain their own permission and confirmation checks.",
+        ["deepbench"] = "Enable the diagnostics level first and explicitly supply --confirm. Tests depend on the selected target package. Packages that write temporary disk data require --storage with a path. After Ctrl+C cancellation, retain only completed samples.",
+        ["changelog"] = "Show the latest 3 release entries by default, or specify a count. The full project history is in book 11.",
+        ["mascot"] = "Preview the A, B and C ASCII mascot candidates, or choose one by letter. C shows a rotating globe followed by Global Village. This is decorative and does not read hardware or change product capabilities.",
+        ["ver"] = "Show the version, codename and the terminal's read-only, no-hardware-writes and offline pledge.",
+        ["lang"] = "Use lang without arguments for the current language, or specify zh-T, zh-S or en. F6 or Alt+K at an empty prompt cycles languages; F6 also works while browsing the TUI. Both views share language state. JSON and SARIF output is unchanged.",
+        ["help"] = "With no argument, open the command list. Supply a command name to read its usage, examples, details and related commands. In the TUI, selecting a help row opens its usage page without running that hardware command.",
+        ["clear"] = "Clear the terminal screen and return the prompt to the top.",
+        ["exit"] = "Quit the CLI program. The normal CLI also supports its Ctrl+C exit sequence.",
+    };
+
+    private static string Display(string text) => InteractiveMenu.MenuText(text);
+    private static string DetailKey(Cmd command) => command.Name.StartsWith("pci ", StringComparison.Ordinal)
+        ? string.Join(' ', command.Name.Split(' ').Take(2)) : command.Name.Split(' ')[0];
+
     private static readonly (string Name, string Hint)[] CategoryOrder =
     [
         ("採集與查詢", "先 facts 進快取，再查"),
@@ -285,19 +353,20 @@ internal static class CommandBook
     /// <summary>分類功能表：依類別分組的指令總表。</summary>
     public static void ShowMenu()
     {
-        Console.WriteLine($"{Bold}指令書 ・ 全部 {Commands.Length} 個指令{Reset}");
-        Console.WriteLine($"  {Dim}help <指令> 看單一指令詳解 ・ book 讀整本百科{Reset}");
+        Console.WriteLine(Bold + CliLocalization.Text($"指令書 ・ 全部 {Commands.Length} 個指令", $"COMMAND BOOK / {Commands.Length} commands") + Reset);
+        Console.WriteLine("  " + Dim + CliLocalization.Text("help <指令> 看單一指令詳解 ・ book 讀整本百科", "help <command> opens usage; book opens the offline encyclopedia") + Reset);
         Console.WriteLine();
         foreach (var (cat, hint) in CategoryOrder)
         {
             var rows = Commands.Where(c => c.Category == cat)
-                .Select(c => new[] { Bold + c.Name + Reset, c.Summary }).ToArray();
+                .Select(c => new[] { Bold + Display(c.Name) + Reset, Display(c.Summary) }).ToArray();
             if (rows.Length == 0) continue;
-            Console.WriteLine($"{SwissRed}{Bold}■{Reset} {Bold}{cat}{Reset} {Dim}· {hint}{Reset}");
-            Tui.Table(["指令", "說明"], rows);
+            Console.WriteLine($"{SwissRed}{Bold}■{Reset} {Bold}{Display(cat)}{Reset} {Dim}· {Display(hint)}{Reset}");
+            Tui.Table([CliLocalization.Text("指令", "Command"), CliLocalization.Text("說明", "Description")], rows);
             Console.WriteLine();
         }
-        Console.WriteLine($"  {Dim}承諾：唯讀 ・ 不寫硬體 ・ 不連網——任何通路只讀，讀不到如實標 [ -- ]。{Reset}");
+        Console.WriteLine("  " + Dim + CliLocalization.Text("承諾：唯讀 ・ 不寫硬體 ・ 不連網——任何通路只讀，讀不到如實標 [ -- ]。",
+            "Pledge: read-only, no hardware writes, offline. Unavailable readings remain [ -- ].") + Reset);
     }
 
     /// <summary>單一指令的用法頁。</summary>
@@ -308,28 +377,35 @@ internal static class CommandBook
             c.Name.Split(' ')[0].Equals(name, StringComparison.OrdinalIgnoreCase));
         if (cmd is null)
         {
-            Console.WriteLine($"{Tui.SwissRed}沒有指令「{name}」。{Reset} help 看功能表。");
+            Console.WriteLine(Tui.SwissRed + CliLocalization.Text($"沒有指令「{name}」。", $"Unknown command: {name}.") + Reset
+                + CliLocalization.Text(" help 看功能表。", " Use help for the command list."));
             return;
         }
-        Console.WriteLine($"{BrandRed}{Bold}⏺{Reset} {Bold}{cmd.Name}{Reset}{Dim} ・ {cmd.Category}{Reset}");
+        Console.WriteLine($"{BrandRed}{Bold}⏺{Reset} {Bold}{Display(cmd.Name)}{Reset}{Dim} ・ {Display(cmd.Category)}{Reset}");
         Console.WriteLine();
-        Console.WriteLine($"  {Dim}用法{Reset}");
-        Console.WriteLine($"    {Bold}{cmd.Usage}{Reset}");
+        Console.WriteLine("  " + Dim + CliLocalization.Text("用法", "Usage") + Reset);
+        Console.WriteLine($"    {Bold}{Display(cmd.Usage)}{Reset}");
         Console.WriteLine();
         if (cmd.Examples.Length > 0)
         {
-            Console.WriteLine($"  {Dim}範例{Reset}");
+            Console.WriteLine("  " + Dim + CliLocalization.Text("範例", "Examples") + Reset);
             foreach (var ex in cmd.Examples)
-                Console.WriteLine($"    {BrandRed}>{Reset} {ex}");
+            {
+                string example = CliLocalization.Current == CliLanguage.English ? ex switch
+                { "book 六態" => "book 0.8", "fact nvme 溫度" => "fact nvme temperature", "吉祥物" => "mascot", _ => Display(ex) } : Display(ex);
+                Console.WriteLine($"    {BrandRed}>{Reset} {example}");
+            }
             Console.WriteLine();
         }
-        Console.WriteLine($"  {Dim}說明{Reset}");
-        foreach (var para in cmd.Details.Split('\n'))
+        Console.WriteLine("  " + Dim + CliLocalization.Text("說明", "Details") + Reset);
+        string details = CliLocalization.Current == CliLanguage.English && EnglishDetails.TryGetValue(DetailKey(cmd), out string? english) ? english : Display(cmd.Details);
+        foreach (var para in details.Split('\n'))
             Console.WriteLine("    " + para);
         Console.WriteLine();
         if (cmd.Related.Length > 0)
-            Console.WriteLine($"  {Dim}相關{Reset}  {string.Join(" · ", cmd.Related.Select(r => Bold + r + Reset))}");
-        Console.WriteLine($"  {Dim}百科對照{Reset}  book 指令書第 9 部（命令列與查詢語言）");
+            Console.WriteLine("  " + Dim + CliLocalization.Text("相關", "Related") + Reset + "  " + string.Join(" · ", cmd.Related.Select(r => Bold + Display(r) + Reset)));
+        Console.WriteLine("  " + Dim + CliLocalization.Text("百科對照", "Reference") + Reset + "  "
+            + CliLocalization.Text("book 指令書第 9 部（命令列與查詢語言）", "book 9 (command line and query language; original Chinese reference)"));
         Console.WriteLine();
     }
 
@@ -338,5 +414,72 @@ internal static class CommandBook
     {
         if (string.IsNullOrWhiteSpace(arg)) ShowMenu();
         else ShowCommand(arg.Trim());
+    }
+
+    internal static MenuResultInfo? ResultInfo(string command)
+    {
+        string[] parts = command.Trim().Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0) return null;
+        string head = parts[0].ToLowerInvariant(), rest = parts.Length > 1 ? parts[1].Trim() : "";
+        if (head is "help" or "?")
+        {
+            return rest.Length == 0
+                ? new MenuResultInfo(InteractiveMenu.Text("指令書", "COMMAND BOOK"), Commands.Select(c => new MenuCommand(
+                    c.Name, c.Category, c.Summary, c.Usage, c.Examples, Replay: "help " + c.Name.Split(' ')[0])).ToArray())
+                : new MenuResultInfo(InteractiveMenu.Text("命令用法", "COMMAND HELP"), ParentCommand: "help",
+                    RenderText: () => MenuOutputBuffer.CapturePresentation(() => ShowCommand(rest)));
+        }
+        if (head is "book" or "百科") return Book.ResultInfo(rest) with
+            { RenderText = () => MenuOutputBuffer.CapturePresentation(() => Book.Run(rest)) };
+        if (head == "pages") return new MenuResultInfo(InteractiveMenu.Text("頁面目錄", "PAGE DIRECTORY"),
+            PageRegistry.Pages.Concat(PageRegistry.Utilities).Select(p => new MenuCommand(
+                "page " + p.Key, "", p.Title, Replay: "page " + p.Key)).ToArray());
+        return null;
+    }
+
+    internal static IReadOnlyList<string> Complete(string input, IReadOnlyList<string>? commandHeads = null)
+    {
+        var heads = commandHeads ?? Commands.Select(c => c.Name.Split(' ')[0]).ToArray();
+        int separator = input.IndexOf(' ');
+        IEnumerable<string> candidates;
+        if (separator < 0) candidates = heads;
+        else
+        {
+            string head = input[..separator].ToLowerInvariant();
+            string argument = input[(separator + 1)..];
+            candidates = head switch
+            {
+                "help" or "?" => heads.Select(name => head + " " + name),
+                "book" or "百科" => Book.CompletionArguments(argument).Select(number => head + " " + number),
+                "lang" or "language" => new[] { "zh-T", "zh-S", "en" }.Select(value => head + " " + value),
+                "page" => PageRegistry.Pages.Concat(PageRegistry.Utilities).Select(p => "page " + p.Key),
+                "safety" => new[] { "status", "diagnostics on", "diagnostics off", "hardware on", "hardware off" }.Select(value => "safety " + value),
+                _ => [],
+            };
+        }
+        return candidates.Where(value => value.StartsWith(input, StringComparison.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+}
+
+internal sealed class CommandCompletionSession
+{
+    private string? _last;
+    private IReadOnlyList<string> _matches = [];
+    private int _index = -1;
+    internal void Reset() { _last = null; _matches = []; _index = -1; }
+    internal (string Text, string Hint) Next(string input, bool reverse, Func<string, IReadOnlyList<string>> complete)
+    {
+        if (_last is null || !string.Equals(input, _last, StringComparison.Ordinal))
+        {
+            _matches = complete(input); _index = reverse ? 0 : -1;
+        }
+        if (_matches.Count == 0) return (input, InteractiveMenu.Text("沒有符合的補全；可繼續輸入。", "No matching completion; continue typing."));
+        _index = (_index + (reverse ? -1 : 1) + _matches.Count) % _matches.Count;
+        _last = _matches[_index];
+        int start = _index; // Keep the active candidate visible first, including in narrow terminals.
+        string hint = $"Tab {_index + 1}/{_matches.Count}  " + string.Join("  |  ", _matches.Skip(start).Take(4)
+            .Select((value, i) => start + i == _index ? "[" + value + "]" : value));
+        return (_last, hint);
     }
 }

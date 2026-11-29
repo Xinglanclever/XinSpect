@@ -42,11 +42,12 @@ public sealed class ComputeMetric
         {
             string raw = RawValue >= 1000 ? RawValue.ToString("#,0") : RawValue.ToString("0.#");
             string rf = RefMax >= 1000 ? RefMax.ToString("#,0") : RefMax.ToString("0.#");
-            return LanguageService.T($"{raw} {Unit} ÷ {rf} {Unit} × 100 ≈ {Score:0} 分");
+            return LanguageService.Format("{0} {1} ÷ {2} {1} × 100 ≈ {3:0} 分", raw, Unit, rf, Score);
         }
     }
     /// <summary>來源＋性質的一行展示文字。</summary>
-    public string SourceText => LanguageService.T((IsEstimated ? "［估算值・非本機實測］" : "") + "來源：" + Source);
+    public string SourceText => LanguageService.Format(IsEstimated
+        ? "［估算值・非本機實測］來源：{0}" : "來源：{0}", Source);
 }
 
 /// <summary>
@@ -121,7 +122,7 @@ public sealed class ComputeChartService : ObservableObject
         if (gpuTflops > 0)
         {
             Metrics.Add(Make("顯示卡算力", gpuTflops, RefGpuCompute, "顯示卡", "TFLOPS",
-                             "型號規格查表（" + vm.GpuOc.GpuName + "）", isEstimated: true, note: gpuNote));
+                             LanguageService.Format("型號規格查表（{0}）", vm.GpuOc.GpuName), isEstimated: true, note: gpuNote));
             added++;
         }
 
@@ -148,7 +149,7 @@ public sealed class ComputeChartService : ObservableObject
         }
 
         StatusLine = added > 0
-            ? $"讀到 {added} 個維度。未顯示的維度請先去對應頁面執行測試。"
+            ? LanguageService.Format("讀到 {0} 個維度。未顯示的維度請先去對應頁面執行測試。", added)
             : "尚無跑分數據——請先到「綜合跑分」、「磁碟測試」等頁面執行至少一項測試。";
 
         BuildAnalysis(added);
@@ -156,7 +157,7 @@ public sealed class ComputeChartService : ObservableObject
     }
 
     /// <summary>總結分析：最強／最弱維度、均衡判讀、缺哪些資料與去哪補測。</summary>
-    private void BuildAnalysis(int added)
+    internal void BuildAnalysis(int added)
     {
         var sb = new System.Text.StringBuilder();
         var present = Metrics.ToList();
@@ -170,8 +171,8 @@ public sealed class ComputeChartService : ObservableObject
         if (present.Count == 1)
         {
             var only = present[0];
-            sb.Append($"目前只有「{only.Name}」一個維度有數據（{only.Score:0} 分，{only.RawText}）——"
-                    + "多跑幾項測試後，強弱對比與均衡判讀才會有意義。");
+            sb.Append(LanguageService.Format("目前只有「{0}」一個維度有數據（{1:0} 分，{2}）——多跑幾項測試後，強弱對比與均衡判讀才會有意義。",
+                only.Name, only.Score, only.RawText));
             AnalysisText = sb.ToString();
             MissingText = MissingGuide(present);
             return;
@@ -179,19 +180,19 @@ public sealed class ComputeChartService : ObservableObject
 
         var best = present.OrderByDescending(m => m.Score).First();
         var worst = present.OrderBy(m => m.Score).First();
-        sb.AppendLine($"最強：{best.Name}（{best.Score:0} 分，{best.RawText}）。");
-        sb.AppendLine($"最弱：{worst.Name}（{worst.Score:0} 分，{worst.RawText}）。");
+        sb.AppendLine(LanguageService.Format("最強：{0}（{1:0} 分，{2}）。", best.Name, best.Score, best.RawText));
+        sb.AppendLine(LanguageService.Format("最弱：{0}（{1:0} 分，{2}）。", worst.Name, worst.Score, worst.RawText));
         double spread = best.Score - worst.Score;
         if (present.Count >= 3 && spread <= 15)
-            sb.Append("各維度分數接近，配置相當均衡，沒有明顯短板。");
+            sb.Append(LanguageService.T("各維度分數接近，配置相當均衡，沒有明顯短板。"));
         else if (best.Score >= worst.Score * 2.5)
-            sb.Append($"「{best.Name}」明顯強於「{worst.Name}」——若使用情境剛好壓在弱項上，升級時優先補那一塊才划算。");
+            sb.Append(LanguageService.Format("「{0}」明顯強於「{1}」——若使用情境剛好壓在弱項上，升級時優先補那一塊才划算。", best.Name, worst.Name));
         else
-            sb.Append($"強弱差距約 {spread:0} 分，屬常見範圍；瓶頸判讀可再參考「健康 › 瓶頸診斷」的即時負載歸因。");
+            sb.Append(LanguageService.Format("強弱差距約 {0:0} 分，屬常見範圍；瓶頸判讀可再參考「健康 › 瓶頸診斷」的即時負載歸因。", spread));
         sb.AppendLine();
         int estimated = present.Count(m => m.IsEstimated);
         if (estimated > 0)
-            sb.Append($"其中 {estimated} 項為查表／推算值（長條上已標「估算」），要更準請以對應頁面的實測為準。");
+            sb.Append(LanguageService.Format("其中 {0} 項為查表／推算值（長條上已標「估算」），要更準請以對應頁面的實測為準。", estimated));
         AnalysisText = sb.ToString();
         MissingText = MissingGuide(present);
     }

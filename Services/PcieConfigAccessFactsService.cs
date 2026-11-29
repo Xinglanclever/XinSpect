@@ -95,10 +95,15 @@ public static class PcieConfigAccessFactsService
         {
             var segment0 = acpi.ReadAll().SelectMany(t => AcpiTable.McfgEntries(t))
                 .FirstOrDefault(e => e.SegmentGroup == 0 && e.Base != 0);
-            if (segment0 is not null)
+            if (segment0 is not null && bus >= segment0.StartBus && bus <= segment0.EndBus
+                && device < 32 && function < 8)
             {
-                ulong addr = segment0.Base + ((ulong)bus << 20 | (ulong)device << 15 | (ulong)function << 12);
-                if (mmio.ReadBlock(addr, 0x10) is { Length: >= 4 } head)
+                ulong offset = (ulong)bus << 20 | (ulong)device << 15 | (ulong)function << 12;
+                if (segment0.Base > ulong.MaxValue - offset || segment0.Base + offset > ulong.MaxValue - 4095)
+                    return new ConfigAccessProbe(bus, device, function, legacyId, null);
+                ulong addr = segment0.Base + offset;
+                var pageReader = MmioRegionAccess.Bind(mmio, addr, 4096, "ACPI MCFG configuration page");
+                if (pageReader.ReadBlock(addr, 0x10) is { Length: >= 4 } head)
                     ecamId = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(head);
             }
         }

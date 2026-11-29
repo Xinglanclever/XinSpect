@@ -49,26 +49,12 @@ public static class BootGuardFactsService
     /// 這裡只挑出與信任鏈有關的幾個，其餘留給既有的目錄顯示。
     /// </summary>
     private const ushort TypeAcm = 0x02;            // Co-Security／ACM
-    private const ushort TypeBootPolicy = 0x05;     // Platform Boot Policy
+    private const ushort TypeBootPolicy = 0x0C;     // Boot Policy Manifest
     private const ushort TypeStartupModule = 0x07;  // BIOS Startup Module（IBB 的起點）
 
-    // ═══ 這裡「沒有」一個常數，而那是刻意的 ═══
-    //
-    // Key Manifest 的 FIT 型別編號**不在本專案任何地方**——
-    // 既有的 FitDecoder.TypeNames 收錄了 8 個型別，而 KM 不在裡面。
-    //
-    // 我的第一版在這裡寫了 `private const ushort TypeKeyManifest = 0x0B;`，
-    // 並在註解裡承認「我在本專案裡找不到那個編號的出處」——
-    // **然後我還是把它填進去了**，並在事實的措辭裡小心地說它沒有出處。
-    //
-    // **那是錯的。** 一旦寫下 0x0B，無論措辭多小心，那個數字就會被當成事實讀。
-    // 而「填錯的編號會讓一個不存在的條目看起來存在」正是我自己在同一段寫下的警告
-    // ——**我把「我知道這有問題」寫成了註解，卻仍然產出了一個值。**
-    //
-    // 這與撤回 P2-052（FIT）／P2-008（HMAT）／P2-024（Type 19）／
-    // Type 44 那半是同一件事，而我差點在同一天又犯一次。
-    //
-    // 所以 bt.km 永遠 NotSupported，理由誠實：**沒有出處就不給編號。**
+    // FIT type IDs follow Intel Firmware Interface Table 1.6. Directory presence
+    // does not validate the referenced key/signature or establish Boot Guard enablement.
+    private const ushort TypeKeyManifest = 0x0B;
 
     public static IReadOnlyList<HardwareFact> Collect(DateTimeOffset at, FitTable? fit)
     {
@@ -77,6 +63,9 @@ public static class BootGuardFactsService
                 + "前者代表那條讀取路徑不通（快閃尾端不可讀、驅動未載），"
                 + "後者代表這台機器沒有 Boot Guard 目錄。本服務不自己去讀快閃",
                 FactAvailability.NotSupported);
+
+        if (fit.TruncatedReason is not null)
+            return Na(at, fit.TruncatedReason + "；目錄不完整，不能據此判定條目不存在", FactAvailability.Unknown);
 
         if (fit.Entries.Count == 0)
             return Na(at, "FIT 表存在但沒有任何條目——本服務不猜沒有目錄內容的信任鏈",
@@ -89,7 +78,7 @@ public static class BootGuardFactsService
         return
         [
             Ibb(at, startup, policy),
-            Km(at),
+            Km(at, fit.Entries.Where(e => e.Type == TypeKeyManifest).ToList()),
             Manifests(at, acm, startup, policy, fit),
         ];
     }
@@ -107,7 +96,7 @@ public static class BootGuardFactsService
                 + "「**Boot Guard 目錄沒有描述 IBB**」，不是「沒有 IBB」");
 
         string detail = string.Join("；", startup.Select(e =>
-            $"位移 0x{e.Offset:X}、長度 {e.Size} bytes"));
+            $"表內位移 0x{e.Offset:X}、實體位址 0x{e.Address:X}、長度 {(ulong)e.Size * 16} bytes"));
 
         return new HardwareFact(IbbKey, Category, "初始開機塊（IBB）",
             $"啟動模組 {startup.Count} 條：{detail}"
@@ -121,15 +110,15 @@ public static class BootGuardFactsService
             + "目錄是索引，不是結論");
     }
 
-    private static HardwareFact Km(DateTimeOffset at)
+    private static HardwareFact Km(DateTimeOffset at, List<FitEntry> entries)
     {
-        return new HardwareFact(KmKey, Category, "金鑰模組（KM）", "", "", Source,
-            FactTrustLevel.Unknown, false, at, null, FactAvailability.NotSupported,
-            "**本版不判定 KM。**既有的 FIT 型別表（FitDecoder.TypeNames）沒有收錄 "
-            + "Key Manifest 的編號，而本服務**不憑印象填一個進去**——"
-            + "**填錯的編號會讓一個不存在的條目看起來存在**，那比「未收錄」更糟。"
-            + "要補上這一項，需要先對準 Intel FWI 的型別編號出處，"
-            + "再把它加進 FitDecoder.TypeNames（**那是一處改、兩處受益**）");
+        return entries.Count == 0
+            ? new HardwareFact(KmKey, Category, "金鑰模組（KM）", "", "條", Source,
+                FactTrustLevel.Unknown, false, at, null, FactAvailability.NotApplicable,
+                "完整 FIT 目錄未列 Key Manifest；不代表已驗證金鑰或 Boot Guard 狀態")
+            : new HardwareFact(KmKey, Category, "金鑰模組（KM）",
+                $"FIT Key Manifest 目錄條目 {entries.Count} 條；未解析／驗證金鑰內容或簽章", "條", Source,
+                FactTrustLevel.Measured, false, at, entries.Count);
     }
 
     private static HardwareFact Manifests(DateTimeOffset at, List<FitEntry> acm,
@@ -160,7 +149,7 @@ public static class BootGuardFactsService
             + (unknownTypes.Count > 0
                 ? "。**另有未收錄型別的條目**——它們如實列出編號而不命名，"
                   + "因為猜一個名字會讓它們看起來像我們知道的東西"
-                  + "（**Key Manifest 很可能就在其中，但本版不指名**）"
+                  + "（未收錄型別不推測用途）"
                 : ""));
     }
 

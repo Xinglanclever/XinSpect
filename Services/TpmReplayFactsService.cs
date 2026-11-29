@@ -57,7 +57,7 @@ public static class TpmReplayFactsService
                 if (!r.Covered) { uncovered++; facts.Add(PcrFact(i, "log 無此 PCR 的事件", "", FactAvailability.NotApplicable, at)); continue; }
                 var (result, output, outputLen) = submitFn(ctx, Tpm2.BuildPcrReadCommand(i, Tpm2.AlgSha256));
                 if (result != 0 || Tpm2.DecodePcrResponse(
-                        outputLen is > 0 and <= int.MaxValue and var n ? output[..(int)Math.Min(n, output.Length)] : [], out _) is not { } actual)
+                        outputLen is > 0 and <= int.MaxValue and var n ? output[..(int)Math.Min(n, output.Length)] : [], out _, Tpm2.AlgSha256, i) is not { } actual)
                 { readError++; facts.Add(PcrFact(i, "PCR 實讀失敗——比對不成立，如實標", "", FactAvailability.ReadError, at)); continue; }
                 bool same = r.Expected.AsSpan().SequenceEqual(actual);
                 if (same) match++;

@@ -98,6 +98,8 @@ public class RawSnapshotUiTests : IDisposable
         public string? UnavailableReason => null;
         public uint? ReadDword(byte bus, byte device, byte function, uint register) => (bus, device, function, register) switch
         {
+            (0, 31, 5, 0) => 0x12348086, // Explicit Intel SPI function identity and BAR.
+            (0, 31, 5, 0x10) => 0xFED10000,
             (0, 31, 0, 0xDC) => 0x22,   // BIOS_CNTL：SMM_BWP+BLE
             (0, 0, 0, 0x88) => 0x10,    // SMRAMC：D_LCK
             _ => 0xFFFF_FFFF,

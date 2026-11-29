@@ -94,7 +94,9 @@
                                             <DataTemplate>
                                                 <StackPanel Orientation="Horizontal" Margin="0,0,8,8">
                                                     <Button Style="{StaticResource ToolButton}"
-                                                            Content="{Binding Name}" ToolTip="{Binding Tip}"
+                                                            Content="{Binding DisplayName}" ToolTip="{Binding Tip}"
+                                                            local:LanguageService.IsUiText="True"
+                                                            local:LanguageService.IsRawText="{Binding IsCustom}"
                                                             Tag="{Binding}" Click="Tool_Click"/>
                                                     <!-- 危險等級徽章。這個位置原本掛的是「曦覽內建：X」，
                                                          1.9.0 移除：那枚標籤不可點，只是在每一列後面重複「我們也有」。
@@ -104,11 +106,11 @@
                                                             BorderBrush="{DynamicResource WarningBrush}" BorderThickness="1.2"
                                                             ToolTip="{Binding RiskTip}"
                                                             Visibility="{Binding HasRisk, Converter={StaticResource BoolToVis}}">
-                                                        <TextBlock Text="{Binding RiskLabel}" FontSize="12" FontWeight="SemiBold"
+                                                        <TextBlock Text="{Binding RiskLabel}" local:LanguageService.IsUiText="True" FontSize="12" FontWeight="SemiBold"
                                                                    Foreground="{DynamicResource WarningBrush}"/>
                                                     </Border>
                                                     <Button Style="{StaticResource ToolButton}" Margin="4,0,0,0"
-                                                            Content="{Binding SlotLabel}" ToolTip="{Binding SlotTip}"
+                                                            Content="{Binding SlotLabel}" ToolTip="{Binding SlotTip}" local:LanguageService.IsUiText="True"
                                                             Tag="{Binding}" Click="Slot_Click"
                                                             Visibility="{Binding CanSlot, Converter={StaticResource BoolToVis}}">
                                                         <Button.ContextMenu>

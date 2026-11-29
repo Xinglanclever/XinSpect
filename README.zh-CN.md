@@ -14,10 +14,10 @@
 
 *Altius, accuratius, stabilius—veracius.*
 
-![版本](https://img.shields.io/badge/version-3.34-4C8DFF)
+![版本](https://img.shields.io/badge/version-3.35-4C8DFF)
 ![平台](https://img.shields.io/badge/platform-Windows%20x64-0A7EA4)
 ![框架](https://img.shields.io/badge/.NET-10.0--windows%20(WPF)-512BD4)
-![测试](https://img.shields.io/badge/tests-10042%20passed-3FB950)
+![测试](https://img.shields.io/badge/tests-10166%20passed-3FB950)
 ![突变分数](https://img.shields.io/badge/Stryker-82%25-8B5CF6)
 > Stryker 82% 仅覆盖 `XinSpect.Decoders` 纯解码器类库，不代表整个 GUI、CLI 或内核访问层。
 ![授权](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)
@@ -93,19 +93,19 @@
 
 | 文件 | 大小 | 说明 |
 |---|---|---|
-| [XinSpect.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.34/XinSpect.exe) | 28,037,273 bytes | 主程序；不内嵌蓝色中队。防护页标注未完工并保留桥接接口；关于页面提供 CLI 下载入口 |
-| [XinSpectConsole.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.34/XinSpectConsole.exe) | 94,794,071 bytes | 曦览终端机（CLI）。可独立运行；自带 .NET 10 运行时故体积较大 |
-| [BlueSquadronBridge.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.34/BlueSquadronBridge.exe) | 6,531,620 bytes | 独立桥接资产；蓝色中队功能尚未完工，不会内嵌于 Desktop |
-| [XinSpect-full.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.34/XinSpect-full.exe) | 200,803,520 bytes | 主程序・带环境版：.NET 10 Desktop Runtime 一并打包，免装运行时（功能与 XinSpect.exe 相同） |
-| [XinSpectConsole-nort.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.34/XinSpectConsole-nort.exe) | 56,183,814 bytes | 曦览终端机・Windows 11／Server 2025・不带环境：需已装 .NET 10 Desktop Runtime |
-| [XinSpectConsole-legacy-nort.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.34/XinSpectConsole-legacy-nort.exe) | 56,183,902 bytes | 曦览终端机・Windows 10／2016/2019/2022・不带环境：纯文本界面，需已装 .NET 10 Desktop Runtime |
-| [XinSpectDeploy.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.34/XinSpectDeploy.exe) | 62,976 bytes | 部署器：A＝Desktop、B＝CLI、AC／BC＝产品加百科、C＝只下载百科；产品可选 GitHub／Drive／加速节点，百科固定从 GitHub Release 下载并校验 |
-| [XinSpectDeploy-zh.zip](https://github.com/Xinglanclever/XinSpect/releases/download/v3.34/XinSpectDeploy-zh.zip) | 26,790 bytes | 解压后运行 `XinSpect部署器.exe`：默认繁体中文，按 K 切换简体中文 |
-| [XinSpect-Encyclopedia.html](https://github.com/Xinglanclever/XinSpect/releases/download/v3.34/XinSpect-Encyclopedia.html) | 2,073,563 bytes | Desktop 用户点击「百科」后自动下载、校验并缓存；CLI 百科仍自包含 |
-| [XsRegProbe.sys](https://github.com/Xinglanclever/XinSpect/releases/download/v3.34/XsRegProbe.sys) | 24,064 bytes | XsRegProbe 内核探测驱动（白名单只读 MSR／MMIO；内部检视不构成第三方认证）。未微软签名：主程序以提权会话安装到 `ProgramData\XinSpect\Driver\` 并建服务；手动加载需测试签名环境（testsigning） |
-| [XinSpectConsole-legacy.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.34/XinSpectConsole-legacy.exe) | 94,794,159 bytes | 曦览终端机（CLI）**纯文本兼容版**：给 Windows 10／Windows Server 2016、2019、2022 的传统主控台——无色彩、无框线定位，其余功能（facts／book／help）相同 |
+| [XinSpect.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpect.exe) | 28,037,273 bytes | 主程序；不内嵌蓝色中队。防护页标注未完工并保留桥接接口；关于页面提供 CLI 下载入口 |
+| [XinSpectConsole.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpectConsole.exe) | 94,794,071 bytes | 曦览终端机（CLI）。可独立运行；自带 .NET 10 运行时故体积较大 |
+| [BlueSquadronBridge.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/BlueSquadronBridge.exe) | 6,531,620 bytes | 独立桥接资产；蓝色中队功能尚未完工，不会内嵌于 Desktop |
+| [XinSpect-full.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpect-full.exe) | 200,803,520 bytes | 主程序・带环境版：.NET 10 Desktop Runtime 一并打包，免装运行时（功能与 XinSpect.exe 相同） |
+| [XinSpectConsole-nort.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpectConsole-nort.exe) | 56,183,814 bytes | 曦览终端机・Windows 11／Server 2025・不带环境：需已装 .NET 10 Desktop Runtime |
+| [XinSpectConsole-legacy-nort.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpectConsole-legacy-nort.exe) | 56,183,902 bytes | 曦览终端机・Windows 10／2016/2019/2022・不带环境：纯文本界面，需已装 .NET 10 Desktop Runtime |
+| [XinSpectDeploy.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpectDeploy.exe) | 62,976 bytes | 部署器：A＝Desktop、B＝CLI、AC／BC＝产品加百科、C＝只下载百科；产品可选 GitHub／Drive／加速节点，百科固定从 GitHub Release 下载并校验 |
+| [XinSpect部署器.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpect%E9%83%A8%E7%BD%B2%E5%99%A8.exe) | 64,512 bytes | 独立执行文件：默认繁体中文，按 K 切换简体中文 |
+| [XinSpect-Encyclopedia.html](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpect-Encyclopedia.html) | 2,073,563 bytes | Desktop 用户点击「百科」后自动下载、校验并缓存；CLI 百科仍自包含 |
+| [XsRegProbe.sys](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XsRegProbe.sys) | 24,064 bytes | XsRegProbe 内核探测驱动（白名单只读 MSR／MMIO；内部检视不构成第三方认证）。未微软签名：主程序以提权会话安装到 `ProgramData\XinSpect\Driver\` 并建服务；手动加载需测试签名环境（testsigning） |
+| [XinSpectConsole-legacy.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpectConsole-legacy.exe) | 94,794,159 bytes | 曦览终端机（CLI）**纯文本兼容版**：给 Windows 10／Windows Server 2016、2019、2022 的传统主控台——无色彩、无框线定位，其余功能（facts／book／help）相同 |
 
-> 本表字节数为本版（v3.34）实际发布的文件大小；下载后可用 `SHA256SUMS.txt` 校验。
+> 本表字节数为本版（v3.35）实际发布的文件大小；下载后可用 `SHA256SUMS.txt` 校验。
 
 v3.33 提供英文 `XinSpectDeploy.exe` 和默认繁体中文的 `XinSpect部署器.exe`。两个发布文件均为 62,976 bytes，部署器大小上限为 128 KB（131,072 bytes）。
 
@@ -164,23 +164,23 @@ xsc --lang zh-T             # 界面语言（繁體中文）
 
 | 项目 | 数量 | 数法（在仓库根运行） |
 |---|---:|---|
-| 事实键目录 | 1,216 键／162 个前缀 | `Services/FactKeyCatalog.cs` 的 `Keys` 成员数，取第一段前缀去重 |
+| 事实键目录 | 1,224 键／162 个前缀 | `Services/FactKeyCatalog.cs` 的 `Keys` 成员数，取第一段前缀去重 |
 | 动态键家族 | 72 个 | `Services/FactKeyDynamicCatalog.cs` 的 `Families` 成员数 |
 | 可到达导航页面 | 63 | `Nav/PageRegistry.cs` 的 `Key =` 条目数 |
 | XAML 文件（含对话框与控件） | 87 | `ls Views/*.xaml` |
 | 说明条目 | 287 | `Nav/HelpCatalog.cs` 的 `Entries` 成员数 |
-| 服务文件 | 733 | `find Services -name '*.cs' \| wc -l` |
-| 全局 C# 文件 | 1,788 | 遍历 `*.cs`，排除构建、发布、工作与依赖目录 |
-| 最近一次完整测试 | 10,042 | v3.34 本版全套回归实跑结果 |
-| 项目测试基线 | 10,042（`TestSuiteBaseline.ProjectTests`） | `Tests/TestSuiteBaseline.cs` |
-| 运行期测试案例 | 10,042（`TestSuiteBaseline.ProjectTests`） | v3.34 本版全套回归；方法数另列 |
-| 测试文件与方法 | 753 个测试文件；7,536 个 Fact（含 7 个 FsCheck Property）＋542 个 Theory＝8,078 个方法 | 文件及方法数按源码目录与 AST 计数，不换算成运行期案例 |
+| 服务文件 | 737 | `find Services -name '*.cs' \| wc -l` |
+| 全局 C# 文件 | 1,802 | 遍历 `*.cs`，排除构建、发布、工作与依赖目录 |
+| 最近一次完整测试 | 10,166 | v3.35 本版全套回归实跑结果 |
+| 项目测试基线 | 10,166（`TestSuiteBaseline.ProjectTests`） | `Tests/TestSuiteBaseline.cs` |
+| 运行期测试案例 | 10,166（`TestSuiteBaseline.ProjectTests`） | v3.35 本版全套回归；方法数另列 |
+| 测试文件与方法 | 762 个测试文件；7,585 个 Fact（含 7 个 FsCheck Property）＋559 个 Theory＝8,144 个方法 | 文件及方法数按源码目录与 AST 计数，不换算成运行期案例 |
 | CLI 指令 | 51 | `grep -c 'case "' XinSpectCli/Program.cs` |
-| 版本记录 | 139 | `Nav/ChangelogCatalog.cs` 的 `Entries` 成员数 |
+| 版本记录 | 140 | `Nav/ChangelogCatalog.cs` 的 `Entries` 成员数 |
 
-源码快照（2026-11-28）：733 个服务文件、1,788 个 C# 文件、753 个测试文件；public instance 测试方法为 7,536 个 Fact（含 7 个 FsCheck Property）及 542 个 Theory，共 8,078 个。方法数来自源码 AST，不换算为运行期案例或 ULTIMATE-10000 完成率；10,042 为 v3.34 最近一次完整回归实跑案例数，测试案例与源码规模分别计数。
+源码快照（2026-11-29，本机开发树）：737 个服务文件、1,802 个 C# 文件、762 个测试文件；public instance 测试方法为 7,585 个 Fact（含 7 个 FsCheck Property）及 559 个 Theory，共 8,144 个。方法数来自源码 AST，不换算为运行期案例或 ULTIMATE-10000 完成率；10,166 为 v3.35 最近一次完整回归实跑案例数，测试案例与源码规模分别计数。
 
-**这张表不能证明什么。** 1,216 是硬件、操作系统、安全、诊断、来源与治理等项目的整体目录数，不是 1,216 项硬件读值。
+**这张表不能证明什么。** 1,224 是硬件、操作系统、安全、诊断、来源与治理等项目的整体目录数，不是 1,224 项硬件读值。
 
 ## 诚实边界
 
@@ -202,7 +202,7 @@ cd XinSpect
 
 dotnet build XinSpect.csproj -c Release
 dotnet build XinSpectCli/XinSpectCli.csproj -c Release
-dotnet test Tests/XinSpect.Tests.csproj          # 最近一次完整回归：10,042 项通过（v3.34）
+dotnet test Tests/XinSpect.Tests.csproj          # 最近一次完整回归：10,166 项通过（v3.35）
 
 python Tools/gen-docs-html.py                    # 生成 百科.html／手册.html
 python Tools/gen-readme-domains.py --check       # 守门：README 逐域展开与键目录一致
@@ -238,6 +238,7 @@ python Tools/gen-readme-domains.py --check       # 守门：README 逐域展开�
 
 ## 版本沿革
 
+- **v3.35 ULTIMA XXXV**（2026-11-29）：三语 CLI／TUI 融合、键盘导航与徽章可读性修正
 - **v3.34 ULTIMA XXXIV**（2026-11-28）：硬件工具整合与多语言界面修复
 - **v3.33 ULTIMA XXXIII**（2026-11-22）：吉米国、实时监控与双语部署器
 - **v3.32 ULTIMA XXXII**（2026-11-21）：百科下载、部署器选项与桌面功能更新
@@ -274,4 +275,4 @@ python Tools/gen-readme-domains.py --check       # 守门：README 逐域展开�
 
 ---
 
-**本文档对应 XinSpect v3.34 特别版（2026-11-28）**，与 [docs/百科-v3.17.md](docs/百科-v3.17.md) 的叙述主体同步；三份 README 的差异只在语言，数字与安全边界由守门测试钉成同一组。
+**本文档对应 XinSpect v3.35 特别版（2026-11-29）**，与 [docs/百科-v3.17.md](docs/百科-v3.17.md) 的叙述主体同步；三份 README 的差异只在语言，数字与安全边界由守门测试钉成同一组。
