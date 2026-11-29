@@ -33,7 +33,9 @@
     <Compile Include="..\XinSpectCli\CommandBook.cs" Link="CliCommandBook.cs" />
     <Compile Include="..\XinSpectCli\Tui.cs" Link="CliTui.cs" />
     <Compile Include="..\XinSpectCli\InteractiveMenu.cs" Link="InteractiveMenu.cs" />
+    <Compile Include="..\XinSpectCli\SessionStatus.cs" Link="SessionStatus.cs" />
     <EmbeddedResource Include="..\docs\百科-v3.17.md" Link="docs\百科-v3.17.md" />
+    <EmbeddedResource Include="..\docs\XINSPECT-USER-GUIDE.*.md" WithCulture="false" Link="docs\%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

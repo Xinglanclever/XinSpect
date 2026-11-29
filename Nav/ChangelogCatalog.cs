@@ -51,6 +51,23 @@ public static class ChangelogCatalog
     [
         new ChangeEntry
         {
+            Version = "3.36",
+            Date = "2026-11-30",
+            Title = "終端權限狀態、完整風扇盤點與新版操作手冊",
+            Items =
+            [
+                "恢復 CLI／TUI 的 Administrator 身分與 WinRing0.sys 服務狀態摘要，新增 status／permissions／whoami／ring0 查詢。",
+                "以程序 token 區分 SYSTEM、LOCAL SERVICE、NETWORK SERVICE、管理員及其他群組；分開呈現提升、啟用、停用及 deny-only 狀態。",
+                "WinRing0 註冊與執行狀態由 SCM 唯讀查詢，不再顯示固定字串，也不把服務執行等同硬體存取成功。",
+                "風扇盤點遞迴全部子硬體並保留 0 RPM／無讀值通道；完整感測器與裝置名稱可在窄終端展開。",
+                "新增中英操作說明書 U0–U11、正文搜尋及 TUI 可選章節；保留原百科章號與附錄書籤。",
+                "CLI 每次啟動預設繁體中文，F6 固定依繁體、簡體、English 循環；明確 --lang 與會話內切換繼續有效。",
+                "補齊 Wi-Fi 清單摘要的英文模板；修正新版說明書與原百科間的章節邊界。",
+                "TUI 持續標示測試階段，不保證功能完整；權限查詢不安裝驅動、不啟動服務、不修改權限。",
+            ],
+        },
+        new ChangeEntry
+        {
             Version = "3.35",
             Date = "2026-11-29",
             Title = "三語 CLI／TUI 融合、鍵盤導航與徽章可讀性修正",

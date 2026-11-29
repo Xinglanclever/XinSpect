@@ -139,7 +139,7 @@ internal static class CommandBook
         new("fan", "即時監控", "風扇轉速（唯讀）",
             "fan",
             ["fan"],
-            "列出 LHM 認出的風扇轉速（主板／SuperIO 感測器）。調速曲線是寫入路徑，只在 GUI 風扇頁——終端機的承諾是唯讀，這裡也一樣。",
+            "遞迴列出 LHM 暴露的所有轉速通道，包括 0 RPM 與無讀值。保留完整感測器名稱及裝置路徑；逐裝置讀取失敗不抹掉其他成功通道。通道數不等於實體風扇數：分接器可能只回一路，LHM 未暴露的通道仍無法讀取。調速曲線只在 GUI 風扇頁。",
             ["sys", "top"]),
         new("top [秒]", "即時監控", "即時表格持續刷新",
             "top [秒]",
@@ -196,10 +196,10 @@ internal static class CommandBook
             ["page cpu"],
             "以該頁的關鍵字過濾事實快取，呈現 GUI 某頁在終端會看到的同一批資料。",
             ["pages", "domain"]),
-        new("book [部號|節號|關鍵字]", "導覽", "曦覽百科全書（離線嵌入）",
+        new("book [部號|節號|關鍵字]", "導覽", "新版說明書與技術百科（離線）",
             "book [部號|節號|關鍵字]",
-            ["book", "book 6", "book 6.3", "book 六態"],
-            "整本百科離線嵌入，章節編號與文件目錄一致；部節實數以 book 目錄自報（不硬編防漂移）。book＝目錄；book 6＝第 6 部的節清單；book 6.3＝讀該節全文；book 六態＝搜節標題。",
+            ["book", "book U2", "book U4.5", "book search WinRing0", "book reference"],
+            "book 開新版操作說明書，U 開頭為新章號，英文模式載入獨立英文稿。book U2 看權限；book U4.5 看風扇排查。book reference 開原技術百科，舊的 book 6、6.3 與 F-2 等書籤保留。book <關鍵字> 搜標題；book search <文字> 搜全文，多個詞必須同節命中，最多顯示 40 節。TUI 目錄與搜尋可選擇開啟，正文左右切前後節，Esc 返回。",
             ["help", "keys", "book 0"]),
         new("elevate", "系統", "以系統管理員重新啟動 xsc（UAC）",
             "elevate",
@@ -276,12 +276,17 @@ internal static class CommandBook
             ["exit"],
             "結束 xsc。Ctrl+C 兩次亦可。",
             []),
+        new("status", "系統", "權限與 WinRing0 服務狀態",
+            "status", ["status", "permissions", "whoami", "ring0"],
+            "唯讀查詢本程序的帳戶身分、token 是否提升、群組 SID 與啟用／停用／僅拒絕屬性。分辨 SYSTEM、LOCAL SERVICE、NETWORK SERVICE、Administrators、Backup Operators、Power Users、Users、Guests 等；群組可以並存，不排成單一權限等級。另從 SCM 顯示 WinRing0 服務註冊及執行狀態，與硬體讀取成功分開。別名 permissions、whoami、ring0 均顯示同一份完整報告。",
+            ["elevate", "fan", "book U2"]),
     ];
 
     // Human-readable usage pages share the same command entries and executor.
     // Translate before ANSI decoration; captured TUI output and normal CLI output then agree.
     private static readonly IReadOnlyDictionary<string, string> EnglishDetails = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
+        ["status"] = "Read the process identity, token elevation and group SIDs with enabled, disabled and deny-only attributes. Distinguish SYSTEM, LOCAL SERVICE, NETWORK SERVICE, Administrators, Backup Operators, Power Users, Users, Guests and other token groups. Groups may overlap. Show WinRing0 registration and running state from SCM separately from successful hardware access. Aliases: permissions, whoami, ring0. No privileges or service configuration are changed.",
         ["tui"] = "Type tui or press F2 at an empty CLI prompt. Use arrows to select and Enter to run. Type commands at the bottom of any menu, help, book or result page. Tab completes; Shift+Tab cycles backwards. F2 or cli returns to CLI; Esc goes back. Both views share cache, history, language and safety settings. exit quits the program.",
         ["cli"] = "Type cli in the TUI command line, or press F2 to return to CLI. Esc at the main menu also returns to CLI. Type tui to reopen the menu in the same session.",
         ["facts"] = "Collect hardware facts through the shared SMBIOS, WMI, PCI, MSR and sensor paths into the session cache. Later fact, domain and page queries reuse this snapshot. The key catalog and dynamic families describe possible facts, not guaranteed readings. Availability depends on hardware, permissions and safety settings; missing readings are reported honestly.",
@@ -306,7 +311,7 @@ internal static class CommandBook
         ["power"] = "Show pw.* power facts for sleep capabilities, wake sources, power-plan drift and reported SRUM energy data. Use battery for battery details.",
         ["history"] = "Read the GUI's persisted history for the past 30 days and summarize 13 metrics with minimum, average, maximum and P95. If history logging was not enabled, the report states that no history is available.",
         ["sys"] = "Print a one-line live summary of CPU temperature and load, memory and GPU data, with progress and trend indicators. This reads sensor values and does not collect a static facts snapshot.",
-        ["fan"] = "List fan speeds recognized by the sensor backend. Fan-control curves are a hardware-write feature in the GUI fan page; this command reads speeds only.",
+        ["fan"] = "Recursively list every tachometer channel exposed by LHM, including 0 RPM and unavailable readings. Full sensor names and device paths are preserved. A device update failure does not discard other devices. Channels are not a physical fan count: splitters may expose only one tachometer, and unsupported channels remain unavailable. Fan-curve writes are available only in the GUI.",
         ["top"] = "Refresh the live sensor table, every 2 seconds by default. Supply an interval in seconds to change it. Ctrl+C stops monitoring and returns to the prompt.",
         ["dash"] = "Open a full-screen live dashboard in the alternate screen, showing temperature, load and memory trends. Press q to leave and restore the previous terminal view.",
         ["msr"] = "Read one Model Specific Register by hexadecimal index. A working Ring0 path is required. If the driver or permissions are unavailable, report the reason without substituting a fabricated value. No register is written.",
@@ -318,7 +323,7 @@ internal static class CommandBook
         ["merkle"] = "Calculate a SHA-256 Merkle fingerprint of confirmed stable facts for audit comparison. Missing placeholders and unverified facts are excluded. A fingerprint is evidence of the included data, not hardware accuracy certification.",
         ["pages"] = "List the GUI page registry and the corresponding CLI entry points. In the TUI, select a row and press Enter to query that page's facts; a first query may need collection.",
         ["page"] = "Filter the cached hardware facts using the selected GUI page's query keys, so the terminal can present the corresponding evidence. Use pages to find a page key.",
-        ["book"] = "Read the embedded offline encyclopedia. book opens the contents; book 6 lists a part; book 6.3 opens a section. Appendix identifiers such as F-2 also work. In the TUI, use Up/Down and Enter to browse, Esc for the parent, and Left/Right for adjacent sections. The reference text is the original Chinese edition.",
+        ["book"] = "Open the new offline operational guide. U-prefixed chapters have a separate English edition: book U2 covers identity; book U4.5 covers missing fans. book reference opens the retained Chinese technical encyclopedia. Original book 6, book 6.3 and appendix F-2 still work. book <keyword> searches titles; book search <text> searches full sections with all terms required, showing up to 40 matches. In the TUI, select with arrows and Enter, use Left/Right for adjacent sections and Esc for the parent.",
         ["elevate"] = "Restart the CLI with runas and request UAC elevation. After approval, the elevated instance takes over and performs a read-only WinRing0 service check. Cancelling UAC leaves the current REPL available. xsc --elevate is equivalent. This does not repair services: removing a stale service requires the separate explicit administrator action --repair-ring0.",
         ["settings"] = "Show the current user's settings. API keys, passwords, tokens and other secret fields are redacted.",
         ["ec"] = "Query collected ACPI ECDT, Windows PnP, temperature and WHEA evidence. This command does not directly access EC ports or EC RAM.",

@@ -16,6 +16,36 @@ namespace XinSpect.Tests;
 /// </remarks>
 public class XinSpectCliTests
 {
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void CliStartsTraditionalWithoutChangingSavedDesktopLanguage(bool english, bool simplified)
+    {
+        var settings = new XinSpect.SettingsService(loadFromDisk: false)
+        { IsEnglish = english, SimplifiedChinese = simplified };
+        try
+        {
+            CliLocalization.Initialize(settings);
+            Assert.Equal(CliLanguage.Traditional, CliLocalization.Current);
+            Assert.Equal(english, settings.IsEnglish);
+            Assert.Equal(simplified, settings.SimplifiedChinese);
+            CliLocalization.CycleLanguage();
+            Assert.Equal(CliLanguage.Simplified, CliLocalization.Current);
+            CliLocalization.CycleLanguage();
+            Assert.Equal(CliLanguage.English, CliLocalization.Current);
+            CliLocalization.CycleLanguage();
+            Assert.Equal(CliLanguage.Traditional, CliLocalization.Current);
+            Assert.True(CliLocalization.TryConsumeOption(["--lang", "en", "status"], out var remaining, out var error));
+            Assert.Null(error);
+            Assert.Equal(["status"], remaining);
+            Assert.Equal(CliLanguage.English, CliLocalization.Current);
+        }
+        finally
+        {
+            CliLocalization.Initialize(new XinSpect.SettingsService(loadFromDisk: false));
+        }
+    }
+
     [Fact]
     public void EnglishWelcomeLocalizesBeforeAddingTerminalDecoration()
     {

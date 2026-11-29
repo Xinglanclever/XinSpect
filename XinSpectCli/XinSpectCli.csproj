@@ -16,7 +16,7 @@
     <StartupObject>XinSpectCli.Program</StartupObject>
     <AssemblyTitle>XinSpect CLI+TUI</AssemblyTitle>
     <Product>XinSpect CLI+TUI</Product>
-    <Version>3.35</Version>
+    <Version>3.36</Version>
     <!-- 版號由 Tools/bump-version.py 逐版改；這裡只供顯示，主程式仍以 XinSpect.csproj 為單一來源 -->
     <!-- AssemblyName XinSpectConsole：全名上傳；互動模式與一次性指令同一支執行檔 -->
     <InvariantGlobalization>true</InvariantGlobalization>
@@ -36,6 +36,7 @@
   <!-- 百科全書（docs/百科-v3.17.md，約 1.5MB）整本嵌入（主版嵌入；Legacy 版改內容檔隨行，見 patch-32 P4-28）：book 指令離線可讀，不需要外部檔案 -->
   <ItemGroup>
     <EmbeddedResource Include="..\docs\百科-v3.17.md" Link="docs\百科-v3.17.md" />
+    <EmbeddedResource Include="..\docs\XINSPECT-USER-GUIDE.*.md" WithCulture="false" Link="docs\%(Filename)%(Extension)" />
   </ItemGroup>
 
 

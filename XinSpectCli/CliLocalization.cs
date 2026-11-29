@@ -36,6 +36,8 @@ internal static class CliLocalization
     // command explanation has not yet been added to the shared catalog.
     private static readonly Dictionary<string, string> EnglishOverrides = new(StringComparer.Ordinal)
     {
+        ["權限與 WinRing0 服務狀態"] = "Permissions and WinRing0 service status",
+        ["新版說明書與技術百科（離線）"] = "New user guide and technical encyclopedia (offline)",
         ["曦覽終端機"] = "XinSpect CLI", ["快速開始"] = "Quick start",
         ["指令書"] = "Command book", ["採集與查詢"] = "Collection & queries",
         ["CLI 輸入 tui 或在空提示符按 F2。TUI 用方向鍵選擇、Enter 執行；各頁底部可直接輸入命令，Tab 補全、Shift+Tab 反向選擇；F2／Esc 或命令 cli 返回 CLI。快取、歷史、語言與安全開關共用；exit 結束整個程式。"] = "Type tui or press F2 at an empty CLI prompt. Use arrows to select and Enter to run. Every TUI page has a command line: type directly, Tab completes, and Shift+Tab cycles backwards. F2, Esc at the main menu, or cli returns to CLI. Cache, history, language and safety settings are shared; exit quits the program.",
@@ -65,8 +67,9 @@ internal static class CliLocalization
     public static void Initialize(SettingsService settings)
     {
         _settings = settings;
-        Current = settings.IsEnglish ? CliLanguage.English
-            : settings.SimplifiedChinese ? CliLanguage.Simplified : CliLanguage.Traditional;
+        // Every new terminal session starts in Traditional Chinese. Desktop preferences
+        // are left intact; an explicit --lang option is applied by Program afterwards.
+        Current = CliLanguage.Traditional;
     }
 
     public static bool TrySet(string? value)

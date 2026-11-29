@@ -29,7 +29,7 @@
     <StartupObject>XinSpectCli.Program</StartupObject>
     <AssemblyTitle>XinSpect CLI+TUI (Legacy)</AssemblyTitle>
     <Product>XinSpect CLI+TUI</Product>
-    <Version>3.35</Version>
+    <Version>3.36</Version>
     <DefineConstants>XINSPECT_LEGACY</DefineConstants>
     <InvariantGlobalization>true</InvariantGlobalization>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
@@ -45,6 +45,7 @@
        省下 ~1.5MB；發佈流程零額外步驟。 -->
   <ItemGroup>
     <Content Include="..\docs\百科-v3.17.md" Link="docs\百科-v3.17.md" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="..\docs\XINSPECT-USER-GUIDE.*.md" WithCulture="false" Link="docs\%(Filename)%(Extension)" />
   </ItemGroup>
 
 

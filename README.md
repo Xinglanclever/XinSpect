@@ -13,10 +13,10 @@
 
 能讀的給數值與出處（哪個暫存器、哪個 WMI 類別、哪個 API），讀不到的給原因，互相矛盾的紅字具名列出雙方——判讀留給你。
 
-![版本](https://img.shields.io/badge/version-3.35-4C8DFF)
+![版本](https://img.shields.io/badge/version-3.36-4C8DFF)
 ![平台](https://img.shields.io/badge/platform-Windows%20x64-0A7EA4)
 ![框架](https://img.shields.io/badge/.NET-10.0--windows%20(WPF)-512BD4)
-![測試](https://img.shields.io/badge/tests-10166%20passed-3FB950)
+![測試](https://img.shields.io/badge/tests-10200%20passed-3FB950)
 ![突變分數](https://img.shields.io/badge/Stryker-82%25-8B5CF6)
 > Stryker 82% 僅涵蓋 `XinSpect.Decoders` 純解碼器類別庫，不代表整個 GUI、CLI 或核心存取層。
 ![授權](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)
@@ -89,19 +89,19 @@
 
 | 檔案 | 大小 | 說明 |
 |---|---|---|
-| [XinSpect.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpect.exe) | 28,162,201 bytes | 主程式；不內嵌藍色中隊。防護頁標示未完工並保留橋接介面；關於頁提供 CLI 下載入口 |
-| [XinSpectConsole.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpectConsole.exe) | 94,867,875 bytes | XinSpect CLI+TUI（TUI 測試版）。可獨立執行；自含 .NET 10 執行階段故體積較大（見下方說明） |
-| [BlueSquadronBridge.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/BlueSquadronBridge.exe) | 6,531,620 bytes | 獨立橋接資產；藍色中隊功能尚未完工，不會內嵌於 Desktop |
-| [XinSpect-full.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpect-full.exe) | 200,928,448 bytes | 主程式・帶環境版：.NET 10 Desktop Runtime 一併打包，免裝執行階段（功能與 XinSpect.exe 相同） |
-| [XinSpectConsole-nort.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpectConsole-nort.exe) | 56,388,614 bytes | 曦覽終端機・Windows 11／Server 2025・不帶環境：需已裝 .NET 10 Desktop Runtime |
-| [XinSpectConsole-legacy-nort.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpectConsole-legacy-nort.exe) | 56,384,606 bytes | 曦覽終端機・Windows 10／2016/2019/2022・不帶環境：純文字界面，需已裝 .NET 10 Desktop Runtime |
-| [XinSpectDeploy.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpectDeploy.exe) | 65,024 bytes | 部署器：A＝Desktop、B＝CLI+TUI、AC／BC＝產品加百科、C＝只下載百科；產品可選 GitHub／Drive／加速節點，百科固定由 GitHub Release 下載並校驗 |
-| [中文部署器 · XinSpectDeploy-zh-TW.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpectDeploy-zh-TW.exe) | 65,024 bytes | 獨立執行檔：預設繁體中文，按 K 切換簡體中文 |
-| [XinSpect-Encyclopedia.html](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpect-Encyclopedia.html) | 2,077,869 bytes | Desktop 使用者點擊「百科」後自動下載、校驗並快取；CLI 百科仍自包含 |
-| [XsRegProbe.sys](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XsRegProbe.sys) | 24,064 bytes | XsRegProbe 內核探測驅動（白名單唯讀 MSR／MMIO；內部檢視不構成第三方認證）。未微軟簽章：主程式以提權會話安裝到 `ProgramData\XinSpect\Driver\` 並建服務；手動載入需測試簽章環境（testsigning） |
-| [XinSpectConsole-legacy.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpectConsole-legacy.exe) | 94,863,867 bytes | 曦覽終端機（CLI）**純文字相容版**：給 Windows 10／Windows Server 2016、2019、2022 的傳統主控台——無色彩、無框線定位，其餘功能（facts／book／help）相同 |
+| [XinSpect.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.36/XinSpect.exe) | 28,162,201 bytes | 主程式；不內嵌藍色中隊。防護頁標示未完工並保留橋接介面；關於頁提供 CLI 下載入口 |
+| [XinSpectConsole.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.36/XinSpectConsole.exe) | 94,867,875 bytes | XinSpect CLI+TUI（TUI 測試版）。可獨立執行；自含 .NET 10 執行階段故體積較大（見下方說明） |
+| [BlueSquadronBridge.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.36/BlueSquadronBridge.exe) | 6,531,620 bytes | 獨立橋接資產；藍色中隊功能尚未完工，不會內嵌於 Desktop |
+| [XinSpect-full.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.36/XinSpect-full.exe) | 200,928,448 bytes | 主程式・帶環境版：.NET 10 Desktop Runtime 一併打包，免裝執行階段（功能與 XinSpect.exe 相同） |
+| [XinSpectConsole-nort.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.36/XinSpectConsole-nort.exe) | 56,388,614 bytes | 曦覽終端機・Windows 11／Server 2025・不帶環境：需已裝 .NET 10 Desktop Runtime |
+| [XinSpectConsole-legacy-nort.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.36/XinSpectConsole-legacy-nort.exe) | 56,384,606 bytes | 曦覽終端機・Windows 10／2016/2019/2022・不帶環境：純文字界面，需已裝 .NET 10 Desktop Runtime |
+| [XinSpectDeploy.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.36/XinSpectDeploy.exe) | 65,024 bytes | 部署器：A＝Desktop、B＝CLI+TUI、AC／BC＝產品加百科、C＝只下載百科；產品可選 GitHub／Drive／加速節點，百科固定由 GitHub Release 下載並校驗 |
+| [中文部署器 · XinSpectDeploy-zh-TW.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.36/XinSpectDeploy-zh-TW.exe) | 65,024 bytes | 獨立執行檔：預設繁體中文，按 K 切換簡體中文 |
+| [XinSpect-Encyclopedia.html](https://github.com/Xinglanclever/XinSpect/releases/download/v3.36/XinSpect-Encyclopedia.html) | 2,077,869 bytes | Desktop 使用者點擊「百科」後自動下載、校驗並快取；CLI 百科仍自包含 |
+| [XsRegProbe.sys](https://github.com/Xinglanclever/XinSpect/releases/download/v3.36/XsRegProbe.sys) | 24,064 bytes | XsRegProbe 內核探測驅動（白名單唯讀 MSR／MMIO；內部檢視不構成第三方認證）。未微軟簽章：主程式以提權會話安裝到 `ProgramData\XinSpect\Driver\` 並建服務；手動載入需測試簽章環境（testsigning） |
+| [XinSpectConsole-legacy.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.36/XinSpectConsole-legacy.exe) | 94,863,867 bytes | 曦覽終端機（CLI）**純文字相容版**：給 Windows 10／Windows Server 2016、2019、2022 的傳統主控台——無色彩、無框線定位，其餘功能（facts／book／help）相同 |
 
-> 本表的位元組數為本版（v3.35）實際發佈的檔案大小；下載後可用 `SHA256SUMS.txt` 核對。
+> 本表的位元組數為本版（v3.36）實際發佈的檔案大小；下載後可用 `SHA256SUMS.txt` 核對。
 
 v3.33 新增英文 `XinSpectDeploy.exe` 與預設繁中的 `XinSpect部署器.exe`；兩者的發佈檔案均為 62,976 bytes，部署器大小上限為 128 KB（131,072 bytes）。完整變更見 [v3.33 更新說明](docs/RELEASE-NOTES-3.33.md)。
 
@@ -169,16 +169,16 @@ xsc --lang zh-S              # 介面語言（簡體中文）
 | 可到達畫面（`PageRegistry`） | **63** | `Nav/PageRegistry.cs` 的 `Key =` 條目數 |
 | XAML 檔（含對話框與控制項） | **87** | `ls Views/*.xaml` |
 | 全站說明條目（圓圈問號） | **287** | `Nav/HelpCatalog.cs` 的 `Entries` 成員數 |
-| 服務檔 | **737** | `find Services -name '*.cs' \| wc -l` |
-| 全域 C# 檔 | **1,802** | 走訪所有 `*.cs`，排除 `obj/`、`bin/`、`work/`、`publish-*/`、`.git/`、`node_modules/`、`TestResults/`、`_trx/` |
-| 版本紀錄筆數 | **140** | `Nav/ChangelogCatalog.cs` 的 `Entries` 成員數 |
-| 最近一次完整測試 | **10,166** | v3.35 本版全套回歸實跑結果 |
-| 專案測試基線 | **10,166** | `Tests/TestSuiteBaseline.cs` 的 `ProjectTests` |
-| CLI 指令（`Execute` case 標籤） | **53** | `grep -c 'case "' XinSpectCli/Program.cs` |
+| 服務檔 | **739** | `find Services -name '*.cs' \| wc -l` |
+| 全域 C# 檔 | **1,808** | 走訪所有 `*.cs`，排除 `obj/`、`bin/`、`work/`、`publish-*/`、`.git/`、`node_modules/`、`TestResults/`、`_trx/` |
+| 版本紀錄筆數 | **141** | `Nav/ChangelogCatalog.cs` 的 `Entries` 成員數 |
+| 最近一次完整測試 | **10,200** | v3.36 本版全套回歸實跑結果 |
+| 專案測試基線 | **10,200** | `Tests/TestSuiteBaseline.cs` 的 `ProjectTests` |
+| CLI 指令（`Execute` case 標籤） | **54** | `grep -c 'case "' XinSpectCli/Program.cs` |
 | 核心後端接線狀態 | **部分完成** | PawnIO Native 尚未綁定；WMI 是獨立 Windows 回報來源；WinRing0／XsRegProbe 尚未全面共用 `IKernelBackend` 選路；BlueSquadron 驅動未封裝 |
 | AI 輔助內部審查編目 | **116** | `docs/審查報告-v3.17.md` 的編目條目；v3.18 另列 111 條。不是確認缺陷數，也不是第三方審計 |
 
-來源快照（2026-11-29，本機開發樹）：737 個服務檔、1,802 個 C# 檔、762 個測試檔；public instance 測試方法為 7,585 個 Fact（含 7 個 FsCheck Property）及 559 個 Theory，共 8,144 個。方法數來自來源 AST，沒有換算成執行期案例或 ULTIMATE-10000 完成率；10,166 為 v3.35 最近一次完整回歸實跑案例數，測試案例與來源方法分開計數。
+來源快照（2026-11-30，本機開發樹）：739 個服務檔、1,808 個 C# 檔、765 個測試檔；public instance 測試方法為 7,593 個 Fact（含 7 個 FsCheck Property）及 566 個 Theory，共 8,159 個。方法數來自來源 AST，沒有換算成執行期案例或 ULTIMATE-10000 完成率；10,200 為 v3.36 最近一次完整回歸實跑案例數，測試案例與來源方法分開計數。
 
 **這張表不能證明什麼。** 1,224 是硬體、作業系統、安全、診斷、來源與治理等項目的整體目錄數，不是 1,224 項硬體讀值。審查編目也不是確認缺陷數；報告記錄了代理發現與作者驗證，不能替代獨立第三方審計。
 
@@ -206,7 +206,7 @@ cd XinSpect
 
 dotnet build XinSpect.csproj -c Release          # 主程式
 dotnet build XinSpectCli/XinSpectCli.csproj -c Release
-dotnet test Tests/XinSpect.Tests.csproj          # 最近一次完整回歸：10,166 項通過（v3.35）
+dotnet test Tests/XinSpect.Tests.csproj          # 最近一次完整回歸：10,200 項通過（v3.36）
 
 python Tools/gen-docs-html.py                    # README.md → 百科.html（改了 README 就要重跑）
 python Tools/gen-readme-domains.py --check       # 守門：README 逐域展開與鍵目錄一致
@@ -244,6 +244,7 @@ python Tools/gen-readme-domains.py --check       # 守門：README 逐域展開�
 
 ## 版本沿革（近期）
 
+- **v3.36 終端權限狀態、完整風扇盤點與新版操作手冊**（2026-11-30）：終端權限狀態、完整風扇盤點與新版操作手冊
 - **v3.35 三語 CLI／TUI 融合、鍵盤導航與徽章可讀性修正**（2026-11-29）：三語 CLI／TUI 融合、鍵盤導航與徽章可讀性修正
 - **v3.34 硬體工具整合與多語介面修正**（2026-11-28）：硬體工具整合與多語介面修正
 - **v3.33 貓貓世界、即時監控與雙語部署器**（2026-11-22）：貓貓世界、即時監控與雙語部署器

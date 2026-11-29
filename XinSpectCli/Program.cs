@@ -41,7 +41,7 @@ internal static class Program
             var name = c.Name.Split(' ')[0];           // 「fact <關鍵字>」→ fact
             if (!names.Contains(name)) names.Add(name);
         }
-        foreach (var alias in new[] { "refresh", "mascot", "吉祥物", "百科", "quit", "q", "?", "language", "shortcuts" })
+        foreach (var alias in new[] { "refresh", "mascot", "吉祥物", "百科", "quit", "q", "?", "language", "shortcuts", "permissions", "whoami", "ring0" })
             if (!names.Contains(alias)) names.Add(alias);
         return names.OrderBy(n => n, StringComparer.Ordinal).ToArray();
     }
@@ -136,8 +136,11 @@ internal static class Program
                 return RunSurfaceScan(args[1..]);
             if (args[0].Equals("sensor-crosscheck", StringComparison.OrdinalIgnoreCase))
                 return CliService.Run([CliService.SensorCrossCheckArg, .. args[1..]], Collect, Console.Out, Console.Error);
-            if (args[0].ToLowerInvariant() is "safety" or "deepbench" or "ec" or "me" or "chipset" or "ecc")
-                return Execute(CliLocalization.JoinCommandLine(args));
+            if (!CliLocalization.IsMachineFormat(args) && Commands.Contains(args[0], StringComparer.OrdinalIgnoreCase))
+            {
+                int result = Execute(CliLocalization.JoinCommandLine(args));
+                return result < 0 ? 0 : result;
+            }
             // xsc compliance --format sarif …：直接轉發既有 CLI 通路後退出
             return CliService.Run(args, Collect, Console.Out, Console.Error);
         }
@@ -209,15 +212,12 @@ internal static class Program
         _frameWidth = Tui.CurrentWidth();   // 提交後分隔線的固定寬度
         try { _lastWidth = Console.WindowWidth; } catch { }
         Tui.Footer(CliLocalization.FooterLabel, CliLocalization.DisplayName + " v" + AppInfo.ShortVersion);
-        var startupStatus = StatusLine();
-        int scol = Math.Max(1, _frameWidth - Tui.VisibleLength(startupStatus) - 1);
-        if (Tui.Legacy) Console.WriteLine(Tui.Dim + startupStatus + Tui.Reset);
-        else Console.Write(Tui.Esc + "[" + scol + "G" + Tui.Dim + startupStatus + Tui.Reset + Environment.NewLine);
         string? line;
         while (true)
         {
             try
             {
+                WriteSessionStatus();
                 Tui.InputFrame();
                 line = ReadLineWithHistory();
                 if (line is null) break;              // Ctrl+Z／EOF
@@ -265,7 +265,7 @@ internal static class Program
             }, () => CliLocalization.CycleLanguage(),
             () => new MenuSession(_cache?.Count, History.Count,
                 _settings?.AdvancedDiagnosticsEnabled ?? false,
-                _settings?.CanUseHighRiskHardwareOperations ?? false, History)); }
+                _settings?.CanUseHighRiskHardwareOperations ?? false, History, SessionStatus.Summary())); }
         finally { _inTui = false; }
     }
 
@@ -282,6 +282,9 @@ internal static class Program
                     if (rest.Length > 0) { Console.Error.WriteLine("Usage: tui"); return 1; }
                     return _inTui ? 0 : RunTui();
                 case "cli": return 0;
+                case "status" or "permissions" or "whoami" or "ring0":
+                    if (rest.Length > 0) { Console.Error.WriteLine("Usage: status / permissions / whoami / ring0 (no arguments)"); return 1; }
+                    SessionStatus.Show(); return 0;
                 case "help" or "?": CommandBook.Run(rest.Length > 0 ? rest : null); return 0;
                 case "book" or "百科": Book.Run(rest.Length > 0 ? rest : null); return 0;
                 case "手冊":
@@ -337,7 +340,8 @@ internal static class Program
                     }
                     if (IsElevated())
                     {
-                        Console.WriteLine($"{Dim}已經是系統管理員——Ring0 通路應已可用（見狀態行）。{Reset}");
+                        Console.WriteLine(CliLocalization.Text("本程序已有 Administrator 權限；驅動狀態請用 status 查詢。",
+                            "This process already has Administrator access. Use status to check the driver state."));
                         return 0;
                     }
                     Console.WriteLine($"{Dim}以系統管理員重新啟動 xsc（會彈 UAC）……{Reset}");
@@ -406,7 +410,7 @@ internal static class Program
                 case "drivers": DriverReport(); return 0;
 
                 case "sys": LiveLine(); return 0;
-                case "fan": Fans(); return 0;
+                case "fan": return Fans();
                 case "dash":
                     if (Console.IsInputRedirected)
                     {
@@ -1098,27 +1102,22 @@ internal static class Program
     }
 
     /// <summary>風扇轉速：LHM SuperIO 感測器唯讀——寫入（調速曲線）只在 GUI 風扇頁，終端機不做。</summary>
-    private static void Fans()
+    private static int Fans()
     {
-        var svc = new LibreHardwareMonitorLibWrapperOrNull();
-        if (svc is null)
-        {
-            Console.WriteLine($"{Red}這台機器拿不到感測器（LHM 初始化失敗或沒有管理員）。{Reset}");
-            return;
-        }
-        using (svc)
-        {
-            var fans = svc.ReadFans();
-            Tui.Section("風扇轉速", "唯讀 ・ 調速曲線是寫入路徑，只在 GUI 風扇頁");
-            if (fans.Count == 0)
-            {
-                Console.WriteLine($"{Dim}讀不到風扇感測器（SuperIO 晶片沒被 LHM 認出，或轉速為 0）。{Reset}");
-                return;
-            }
-            Tui.Table(["風扇", "轉速"],
-                fans.Select(f => new[] { Trim(f.Name, 36), $"{f.Rpm:0} RPM" }));
-            Console.WriteLine($"  {Dim}共 {fans.Count} 顆。{Reset}");
-        }
+        using var svc = new LibreHardwareMonitorLibWrapperOrNull(fanInventory: true);
+        var inventory = svc.ReadFans();
+        string Text(string zh, string en) => CliLocalization.Text(zh, en);
+        Tui.Section(Text("風扇轉速通道", "Fan tachometer channels"), Text("唯讀；包含 0 RPM 與無讀值通道", "Read-only; includes zero RPM and unavailable channels"));
+        Tui.Table([Text("感測器", "Sensor"), Text("轉速", "Speed"), Text("裝置路徑", "Device path")],
+            inventory.Channels.Select(f => new[] { f.Sensor, f.Rpm is double rpm ? $"{rpm:0} RPM" : Text("無讀值", "Unavailable"), f.Device }), preserveValues: true);
+        Console.WriteLine(Text($"偵測到 {inventory.Channels.Count} 個轉速通道；{inventory.Channels.Count(f => f.Rpm > 0)} 個有正轉速，{inventory.Channels.Count(f => f.Rpm == 0)} 個為 0 RPM，{inventory.Channels.Count(f => f.Rpm is null)} 個無讀值。",
+            $"Detected {inventory.Channels.Count} tachometer channels: {inventory.Channels.Count(f => f.Rpm > 0)} positive, {inventory.Channels.Count(f => f.Rpm == 0)} at 0 RPM, {inventory.Channels.Count(f => f.Rpm is null)} unavailable."));
+        foreach (string error in inventory.Errors) Console.WriteLine(Text("部分讀取失敗：", "Partial read failure: ") + error);
+        Console.WriteLine(Text("通道數不等於實體風扇數。分接器／集線器可能只回傳一路轉速；未被 LHM 暴露的通道無法列出。",
+            "Channels are not a physical fan count. Splitters/hubs may expose one tachometer; channels not exposed by LHM cannot be listed."));
+        Console.WriteLine(Text("若仍缺通道：用 status 檢查 Administrator 與 WinRing0 狀態，再與 BIOS／GUI 同時段讀值對照。",
+            "If channels are missing, use status to check Administrator and WinRing0 state, then compare with BIOS/GUI readings from the same period."));
+        return inventory.Errors.Count > 0 ? 1 : 0;
     }
 
     private static void LiveLine()
@@ -1581,23 +1580,25 @@ internal static class Program
     private sealed class LibreHardwareMonitorLibWrapperOrNull : IDisposable
     {
         private readonly LibreHardwareMonitor.Hardware.Computer? _computer;
-        public LibreHardwareMonitorLibWrapperOrNull()
+        private readonly string? _initializationError;
+        public LibreHardwareMonitorLibWrapperOrNull(bool fanInventory = false)
         {
             DiagnoseRing0Once();   // 唯讀診斷：死指針只回報不動手（審計 #1）
+            LibreHardwareMonitor.Hardware.Computer? c = null;
             try
             {
-                var c = new LibreHardwareMonitor.Hardware.Computer
+                c = new LibreHardwareMonitor.Hardware.Computer
                 {
-                    IsCpuEnabled = true,
+                    IsCpuEnabled = !fanInventory,
                     IsGpuEnabled = true,
-                    IsMemoryEnabled = true,
+                    IsMemoryEnabled = !fanInventory,
                     // 主板與 SuperIO 控制器要開：fan 指令讀風扇轉速靠這兩類硬體。
                     // 仍然全部唯讀——Control 感測器只讀現值，不設值；調速是 GUI 風扇頁的寫入路徑。
                     IsMotherboardEnabled = true,
                     IsStorageEnabled = false,
                     IsNetworkEnabled = false,
                     IsControllerEnabled = true,
-                    IsPsuEnabled = false,
+                    IsPsuEnabled = fanInventory,
                 };
                 c.Open();
                 _computer = c;
@@ -1605,13 +1606,20 @@ internal static class Program
                 // 時脈與部分感測器也要第二拍才有值。GUI 持續輪詢沒這問題，單拍式的終端機必須自己暖。
                 try
                 {
-                    foreach (var hw in _computer.Hardware) hw.Update();
+                    if (fanInventory) FanInventoryReader.Read(_computer.Hardware);
+                    else foreach (var hw in _computer.Hardware) hw.Update();
                     System.Threading.Thread.Sleep(600);
-                    foreach (var hw in _computer.Hardware) hw.Update();
+                    if (fanInventory) FanInventoryReader.Read(_computer.Hardware);
+                    else foreach (var hw in _computer.Hardware) hw.Update();
                 }
                 catch { }
             }
-            catch { _computer = null; }
+            catch (Exception ex)
+            {
+                _initializationError = ex.GetType().Name + " / 0x" + ex.HResult.ToString("X8");
+                try { c?.Close(); } catch { }
+                _computer = null;
+            }
         }
         public (double? CpuT, double? GpuT, double? CpuL, double? MemL, double? CpuClock, Tui.LiveCpuPower CpuPower,
             double? MemUsed, double? GpuL, double? GpuMemoryUsed, double? GpuMemoryTotal, double? MemTotal) Read()
@@ -1699,27 +1707,9 @@ internal static class Program
 
         private static double ToGigabytes(double value, LibreHardwareMonitor.Hardware.SensorType type)
             => type == LibreHardwareMonitor.Hardware.SensorType.SmallData ? value / 1024.0 : value;
-        /// <summary>風扇轉速：主板／SuperIO 的 Fan 感測器，附最小濾噪（0 RPM 的不列）。</summary>
-        public List<(string Name, double Rpm)> ReadFans()
-        {
-            var fans = new List<(string, double)>();
-            if (_computer is null) return fans;
-            foreach (var hw in _computer.Hardware)
-            {
-                hw.Update();
-                foreach (var sub in hw.SubHardware)
-                {
-                    sub.Update();
-                    foreach (var s in sub.Sensors)
-                        if (s.SensorType == LibreHardwareMonitor.Hardware.SensorType.Fan && s.Value is { } v && v > 0)
-                            fans.Add(($"{hw.Name} {sub.Name} {s.Name}".Trim(), v));
-                }
-                foreach (var s in hw.Sensors)
-                    if (s.SensorType == LibreHardwareMonitor.Hardware.SensorType.Fan && s.Value is { } v && v > 0)
-                        fans.Add(($"{hw.Name} {s.Name}".Trim(), v));
-            }
-            return fans;
-        }
+        /// <summary>All exposed tachometer channels; zero and unavailable samples remain visible.</summary>
+        public FanInventory ReadFans() => _computer is null
+            ? new([], ["LHM initialization failed: " + _initializationError]) : FanInventoryReader.Read(_computer.Hardware);
 
         public void Dispose() => _computer?.Close();
     }
@@ -1862,7 +1852,13 @@ internal static class Program
     // ── 行編輯：↑↓ 歷史、Tab 補全 ─────────────────────────────────────────
 
     /// <summary>啟動識別行，對齊終端狀態欄標示。</summary>
-    private static string StatusLine() => "Winring0.sys";
+    private static string StatusLine() => SessionStatus.Summary();
+
+    private static void WriteSessionStatus()
+    {
+        foreach (string line in InteractiveMenu.Wrap(StatusLine(), Math.Max(12, Tui.CurrentWidth() - 2)))
+            Console.WriteLine(Tui.Dim + line + Tui.Reset);
+    }
 
     private static int _lastWidth;
 
@@ -1880,6 +1876,7 @@ internal static class Program
             Tui.Welcome(AppInfo.ShortVersion,
                 staticKeys: FactKeyCatalog.Count,
                 dynamicFamilies: FactKeyDynamicCatalog.Families.Count);
+            WriteSessionStatus();
             return true;
         }
         catch (Exception)

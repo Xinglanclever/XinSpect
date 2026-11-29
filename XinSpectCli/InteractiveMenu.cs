@@ -37,7 +37,7 @@ internal sealed record MenuCommand(string Name, string Category, string Summary,
     }
 }
 internal sealed record MenuSession(int? CachedFacts = null, int HistoryCount = 0,
-    bool Diagnostics = false, bool HardwareRisk = false, IReadOnlyList<string>? Recent = null);
+    bool Diagnostics = false, bool HardwareRisk = false, IReadOnlyList<string>? Recent = null, string RuntimeStatus = "");
 internal sealed record MenuResultInfo(string Title, IReadOnlyList<MenuCommand>? Entries = null,
     string? ParentCommand = null, string? PreviousCommand = null, string? NextCommand = null,
     Func<string>? RenderText = null);
@@ -212,7 +212,7 @@ internal static class InteractiveMenu
             .Contains(word, StringComparison.OrdinalIgnoreCase)))
             .OrderByDescending(c => c.Head.Equals(state.Query.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
     }
-    internal static int PageSize(int width, int height) => Math.Max(1, Math.Min(height, 161) - (width >= 110 ? 11 : width >= 70 ? 17 : 14));
+    internal static int PageSize(int width, int height) => Math.Max(1, Math.Min(height, 161) - (width >= 110 ? 12 : width >= 70 ? 18 : 15));
     internal static IReadOnlyList<string> BuildLines(IReadOnlyList<MenuCommand> commands, int selected, int width, int height)
         => BuildLines(commands, new MenuState { Selected = selected }, new MenuSession(), width, height, false);
     internal static IReadOnlyList<string> BuildLines(IReadOnlyList<MenuCommand> commands, MenuState state,
@@ -227,6 +227,7 @@ internal static class InteractiveMenu
         {
             Row("  " + CliLocalization.DisplayName + " [TUI BETA]  /  " + Text("命令工作台", "COMMAND WORKSPACE") + "   v" + AppInfo.ShortVersion, MenuTone.Brand),
             Row("  Advancements — " + CliLocalization.Translate(AppInfo.Motto), MenuTone.Muted),
+            Row("  " + info.RuntimeStatus, MenuTone.Muted),
             Row("  " + Text("診斷", "Diagnostics") + ": " + (info.Diagnostics ? "ON" : "OFF")
                 + "  " + Text("高風險", "High risk") + ": " + (info.HardwareRisk ? "ON" : "OFF")
                 + "  |  " + Text("快取", "Cache") + ": " + (info.CachedFacts is int count ? $"{count:N0}" : "—")
@@ -322,9 +323,9 @@ internal static class InteractiveMenu
         yield return ""; yield return Text("導覽與搜尋不採集硬體，也不改變風險開關。", "Browsing and searching do not collect hardware data or change risk controls.");
     }
     internal static string CommandPrompt => Text("> 直接輸入命令 · Tab 補全 · 例如 help、book", "> Type a command · Tab completes · e.g. help, book");
-    internal static int ResultPageSize(int height) => Math.Max(1, Math.Min(height, 161) - 8);
+    internal static int ResultPageSize(int height) => Math.Max(1, Math.Min(height, 161) - 9);
     internal static IReadOnlyList<string> BuildResultLines(string command, string result, int exitCode, double seconds,
-        MenuResultInfo? navigation, int selected, int offset, int width, int height, bool color)
+        MenuResultInfo? navigation, int selected, int offset, int width, int height, bool color, string runtimeStatus = "")
     {
         int w = Math.Clamp(width - 1, 0, 500), h = Math.Clamp(height - 1, 0, 160);
         if (w == 0 || h == 0) return [];
@@ -342,6 +343,7 @@ internal static class InteractiveMenu
         var lines = new List<string>
         {
             Row("  " + CliLocalization.DisplayName + " [TUI BETA]  /  " + MenuText(title), MenuTone.Brand),
+            Row("  " + runtimeStatus, MenuTone.Muted),
             Row("  " + command + $"  ·  exit {exitCode} / {seconds:0.00}s", exitCode == 0 ? MenuTone.Muted : MenuTone.Warning),
             Row("  " + (selectable ? Text("可選項", "SELECTABLE") : Text("內容", "CONTENT"))
                 + $"  {Math.Min(start + 1, total)}-{Math.Min(start + page, total)} / {total}"
@@ -631,7 +633,7 @@ internal sealed class ConsoleMenuTerminal(Func<string, Action<string, int, strin
         }
         _resultLanguage = CliLocalization.Current;
         Draw(InteractiveMenu.BuildResultLines(_command, _result, _exit, _elapsed.Elapsed.TotalSeconds,
-            _navigation, _selected, _offset, Width, Height, SupportsColor));
+            _navigation, _selected, _offset, Width, Height, SupportsColor, SessionStatus.Summary()));
     }
     public bool HandleResultKey(ConsoleKeyInfo key)
     {

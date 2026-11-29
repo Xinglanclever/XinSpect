@@ -1380,7 +1380,7 @@ internal static class Tui
         => IsOutputCaptured || value.Length <= limit ? value : value[..(limit - 1)] + "…";
 
     /// <summary>自動欄寬表格：表頭反白、 直角細線；ANSI 不破壞對齊。</summary>
-    public static void Table(string[] headers, IEnumerable<string[]> rows)
+    public static void Table(string[] headers, IEnumerable<string[]> rows, bool preserveValues = false)
     {
         headers = headers.Select(CliLocalization.Translate).ToArray();
         var data = rows.ToList();
@@ -1388,7 +1388,7 @@ internal static class Tui
         var widths = new int[cols];
         for (int c = 0; c < cols; c++)
             widths[c] = Math.Max(VisibleLength(headers[c]), data.Count == 0 ? 0 : data.Max(r => c < r.Length ? VisibleLength(r[c]) : 0));
-        if (!IsOutputCaptured)
+        if (!IsOutputCaptured && !preserveValues)
             for (int c = 0; c < cols; c++) widths[c] = Math.Min(widths[c], 60);
 
         // 窄終端防折行：整行超出可用寬時把最後一欄裁短（說明欄被裁好過整表錯位折行）。
@@ -1400,7 +1400,7 @@ internal static class Tui
         int sum = widths.Sum() + overhead;
         // The TUI pager can wrap and scroll. Preserve complete values instead of
         // permanently clipping device names, evidence or verdicts to table columns.
-        if (IsOutputCaptured && sum > avail)
+        if ((IsOutputCaptured || preserveValues) && sum > avail)
         {
             for (int row = 0; row < data.Count; row++)
             {
