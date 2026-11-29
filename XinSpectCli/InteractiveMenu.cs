@@ -225,7 +225,7 @@ internal static class InteractiveMenu
         string Row(string content, MenuTone tone = MenuTone.Normal) => paint.Cell(content, w, tone);
         var lines = new List<string>
         {
-            Row("  XINSPECT  /  " + Text("命令工作台", "COMMAND WORKSPACE") + "   v" + AppInfo.ShortVersion, MenuTone.Brand),
+            Row("  " + CliLocalization.DisplayName + " [TUI BETA]  /  " + Text("命令工作台", "COMMAND WORKSPACE") + "   v" + AppInfo.ShortVersion, MenuTone.Brand),
             Row("  Advancements — " + CliLocalization.Translate(AppInfo.Motto), MenuTone.Muted),
             Row("  " + Text("診斷", "Diagnostics") + ": " + (info.Diagnostics ? "ON" : "OFF")
                 + "  " + Text("高風險", "High risk") + ": " + (info.HardwareRisk ? "ON" : "OFF")
@@ -307,6 +307,7 @@ internal static class InteractiveMenu
     }
     private static IEnumerable<string> HelpLines()
     {
+        yield return CliLocalization.TuiStatus;
         yield return Text("鍵盤操作", "KEYBOARD GUIDE"); yield return "";
         yield return Text("上下 / PgUp / PgDn / Home / End：選擇命令", "Up/Down / PgUp / PgDn / Home / End: select commands");
         yield return Text("左右鍵：切換命令分類", "Left/Right: switch command categories");
@@ -340,7 +341,7 @@ internal static class InteractiveMenu
         string title = navigation?.Title ?? Text("命令結果", "COMMAND RESULT");
         var lines = new List<string>
         {
-            Row("  XINSPECT  /  " + MenuText(title), MenuTone.Brand),
+            Row("  " + CliLocalization.DisplayName + " [TUI BETA]  /  " + MenuText(title), MenuTone.Brand),
             Row("  " + command + $"  ·  exit {exitCode} / {seconds:0.00}s", exitCode == 0 ? MenuTone.Muted : MenuTone.Warning),
             Row("  " + (selectable ? Text("可選項", "SELECTABLE") : Text("內容", "CONTENT"))
                 + $"  {Math.Min(start + 1, total)}-{Math.Min(start + page, total)} / {total}"
@@ -433,7 +434,7 @@ internal sealed class MenuPalette(bool color)
         return Base + style + text + Base;
     }
 }
-internal sealed class MenuOutputBuffer : TextWriter
+internal sealed class MenuOutputBuffer(TextWriter? passthrough = null) : TextWriter
 {
     internal const int Capacity = 1_048_576;
     private readonly StringBuilder _text = new(); private readonly object _gate = new();
@@ -447,6 +448,7 @@ internal sealed class MenuOutputBuffer : TextWriter
         if (string.IsNullOrEmpty(value)) return;
         lock (_gate)
         {
+            passthrough?.Write(value);
             int overflow = Math.Max(0, _text.Length + value.Length - Capacity);
             if (overflow > 0)
             {
@@ -457,9 +459,14 @@ internal sealed class MenuOutputBuffer : TextWriter
         }
     }
     public override string ToString() { lock (_gate) return _text.ToString(); }
+    internal void BeginFrame() { lock (_gate) { _text.Clear(); Dropped = 0; } }
     internal string PlainText()
     {
         string text = Regex.Replace(ToString(), @"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\a]*(?:\a|\x1b\\)", "");
+        // A carriage return rewrites the current terminal row (e.g. spinner frames).
+        // Keep the final version of each row rather than replaying every animation tick.
+        text = string.Join("\n", text.Replace("\r\n", "\n", StringComparison.Ordinal)
+            .Split('\n').Select(line => line[(line.LastIndexOf('\r') + 1)..]));
         return Dropped == 0 ? text : InteractiveMenu.Text("較早的輸出已省略：", "Earlier output omitted: ") + Dropped + " chars\n" + text;
     }
     // Only offline presentation callbacks may be captured here. Never replay the executor.
@@ -489,6 +496,7 @@ internal sealed class ConsoleMenuTerminal(Func<string, Action<string, int, strin
     private string _command = "", _result = "";
     private CliLanguage _resultLanguage;
     private TextWriter? _stdout, _stderr; private MenuOutputBuffer? _buffer;
+    private Action? _previousFrame;
     private IReadOnlyList<string> _frame = [];
     private MenuResultInfo? _navigation;
     private readonly Stopwatch _elapsed = new();
@@ -508,6 +516,7 @@ internal sealed class ConsoleMenuTerminal(Func<string, Action<string, int, strin
     }
     private void RestoreWriters()
     {
+        if (_stdout is not null) Tui.BeginOutputFrame = _previousFrame;
         if (_stdout is not null) Tui.IsOutputCaptured = _previousCapture;
         if (_stdout is not null) Console.SetOut(_stdout);
         if (_stderr is not null) Console.SetError(_stderr);
@@ -583,34 +592,31 @@ internal sealed class ConsoleMenuTerminal(Func<string, Action<string, int, strin
     {
         _command = command; _offset = _selected = 0; _elapsed.Restart();
         _navigation = resultInfo?.Invoke(command);
-        string head = command.Split(' ')[0].ToLowerInvariant();
-        _capture = head is "ver" or "keys" or "pages" or "help" or "?" or "settings" or "changelog" or "book" or "百科" or "lang" or "language" or "clear";
+        _capture = CapturesSnapshot(command);
         if (!_capture) LeaveScreen();
         if (SupportsColor) Console.Write("\x1b[0m");
         if (_capture) Console.Clear();
         Console.CursorVisible = true; Console.TreatControlCAsInput = _controlC;
         Console.WriteLine(InteractiveMenu.Text("執行", "RUNNING") + "  > " + command);
-        if (_capture)
-        {
-            _previousCapture = Tui.IsOutputCaptured; Tui.IsOutputCaptured = true;
-            _stdout = Console.Out; _stderr = Console.Error; _buffer = new MenuOutputBuffer();
-            Console.SetOut(CliLocalization.WrapWriter(_buffer)); Console.SetError(CliLocalization.WrapWriter(_buffer));
-        }
+        _previousCapture = Tui.IsOutputCaptured; Tui.IsOutputCaptured = _capture;
+        _stdout = Console.Out; _stderr = Console.Error;
+        _buffer = new MenuOutputBuffer(_stdout);
+        _previousFrame = Tui.BeginOutputFrame; Tui.BeginOutputFrame = _buffer.BeginFrame;
+        Console.SetOut(CliLocalization.WrapWriter(_buffer)); Console.SetError(CliLocalization.WrapWriter(_buffer));
     }
+    // Snapshot queries belong in the result pager by default; only real terminal
+    // interactions need cursor-controlled output. Both paths retain their output.
+    internal static bool CapturesSnapshot(string command)
+        => command.TrimStart().Split(' ')[0].ToLowerInvariant()
+            is not ("top" or "dash" or "surface" or "mascot" or "吉祥物" or "elevate");
     public void CommandCompleted(int exitCode)
     {
         _elapsed.Stop(); RestoreWriters(); _exit = exitCode;
         Console.TreatControlCAsInput = true; Console.CursorVisible = false; _pager = true;
-        if (_capture)
-        {
-            _result = _buffer!.PlainText();
-            _buffer = null; _capture = false;
-        }
-        else
-        {
-            _result = InteractiveMenu.Text("完整輸出保留在終端捲動記錄；F2 返回 CLI 查看。\n可直接在底部輸入下一個命令。",
-                "Full output is retained in terminal scrollback; F2 returns to CLI to view it.\nType the next command at the bottom.");
-        }
+        _result = _buffer!.PlainText();
+        _buffer.Dispose(); _buffer = null; _capture = false;
+        if (string.IsNullOrWhiteSpace(_result))
+            _result = InteractiveMenu.Text("命令沒有輸出文字。", "The command produced no text output.");
         _resultLanguage = CliLocalization.Current;
         EnterScreen(); RenderResult();
     }

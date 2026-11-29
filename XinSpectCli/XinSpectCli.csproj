@@ -14,8 +14,8 @@
     <!-- 參考的主專案是 WPF WinExe：CLI 這邊也要拉起 WPF 參照，ProjectReference 的型別才解析得到 -->
     <UseWPF>true</UseWPF>
     <StartupObject>XinSpectCli.Program</StartupObject>
-    <AssemblyTitle>XinSpect Console（曦覽終端機）</AssemblyTitle>
-    <Product>曦覽 XinSpect</Product>
+    <AssemblyTitle>XinSpect CLI+TUI</AssemblyTitle>
+    <Product>XinSpect CLI+TUI</Product>
     <Version>3.35</Version>
     <!-- 版號由 Tools/bump-version.py 逐版改；這裡只供顯示，主程式仍以 XinSpect.csproj 為單一來源 -->
     <!-- AssemblyName XinSpectConsole：全名上傳；互動模式與一次性指令同一支執行檔 -->

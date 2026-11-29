@@ -17,6 +17,9 @@ internal enum CliLanguage
 
 internal static class CliLocalization
 {
+    public const string DisplayName = "XinSpect CLI+TUI";
+    public static string TuiStatus => Text("TUI 仍處於測試階段，不保證功能完整或操作完善。",
+        "TUI is in beta; feature completeness and a fully polished experience are not guaranteed.");
     private static SettingsService? _settings;
     private static readonly ConditionalWeakTable<TextWriter, TextWriter> MachineWriters = new();
     private static readonly HashSet<string> JsonCommands = new(StringComparer.OrdinalIgnoreCase)
@@ -175,6 +178,15 @@ internal static class CliLocalization
         if (fact.Key.StartsWith("net.listen.", StringComparison.Ordinal))
             return string.Join("｜", fact.Value.Split('｜').Select(EnglishStrings.TranslateUi));
         return fact.Value;
+    }
+
+    internal static string ReportProductText(string text)
+    {
+        if (Current != CliLanguage.English) return Translate(text);
+        int note = text.IndexOf("（Link Capabilities：", StringComparison.Ordinal);
+        return note > 0
+            ? EnglishStrings.TranslateProductText(text[..note]) + " " + EnglishStrings.TranslateProductText(text[note..])
+            : EnglishStrings.TranslateProductText(text);
     }
 
     public static string Translate(string? text)

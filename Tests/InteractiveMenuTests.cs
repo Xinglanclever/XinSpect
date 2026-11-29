@@ -413,6 +413,35 @@ public sealed class InteractiveMenuTests
         Assert.Equal(MenuOutputBuffer.Capacity, buffer.ToString().Length);
         Assert.EndsWith("tail", buffer.ToString());
         Assert.Equal(12, buffer.Dropped);
+        foreach (string command in new[] { "usb", "pcie", "drivers", "net", "fact cpu", "safety", "help", "USB" })
+            Assert.True(ConsoleMenuTerminal.CapturesSnapshot(command), command);
+        foreach (string command in new[] { "top 2", "dash", "surface", "mascot", "elevate" })
+            Assert.False(ConsoleMenuTerminal.CapturesSnapshot(command), command);
+        foreach (var command in CommandBook.Commands)
+            Assert.Equal(command.Name.Split(' ')[0] is not ("top" or "dash" or "surface" or "elevate" or "mascot"),
+                ConsoleMenuTerminal.CapturesSnapshot(command.Name));
+        using var visible = new StringWriter();
+        using (var captured = new MenuOutputBuffer(visible))
+        {
+            string rewritten = "\x1b[31mloading\r\x1b[2Kdone\r\nUSB row\n";
+            captured.Write(rewritten);
+            Assert.Equal(rewritten, visible.ToString());
+            Assert.Equal("done\nUSB row\n", captured.PlainText());
+            var result = InteractiveMenu.BuildResultLines("usb", captured.PlainText(), 0, 0.03,
+                null, 0, 0, 100, 24, false);
+            Assert.Contains(result, line => line.Contains("USB row", StringComparison.Ordinal));
+            Assert.Contains(result, line => line.StartsWith("> ", StringComparison.Ordinal));
+            captured.Write(new string('x', MenuOutputBuffer.Capacity + 8));
+            Assert.EndsWith(new string('x', MenuOutputBuffer.Capacity + 8), visible.ToString());
+            Assert.Equal(MenuOutputBuffer.Capacity, captured.ToString().Length);
+            captured.BeginFrame();
+            captured.Write("last dashboard frame");
+            Assert.Equal("last dashboard frame", captured.PlainText());
+            Assert.Equal(0, captured.Dropped);
+            Assert.Contains(new string('x', MenuOutputBuffer.Capacity + 8), visible.ToString());
+        }
+        visible.Write("still open");
+        Assert.EndsWith("still open", visible.ToString());
         bool previous = Tui.IsOutputCaptured;
         try
         {
@@ -420,8 +449,38 @@ public sealed class InteractiveMenuTests
             Assert.Equal("Version", Tui.BoxTop(78, "Version"));
             Assert.Equal("Value", Tui.BoxRow(78, "Value"));
             Assert.Equal("", Tui.BoxBot(78));
+            string device = "USB controller / " + new string('長', 90) + " / full device name";
+            string verdict = "Negotiated link is slower than the maximum supported link; inspect the upstream port.";
+            Assert.Equal(device, Tui.ReportValue(device, 8));
+            string table = MenuOutputBuffer.CapturePresentation(() =>
+                Tui.Table(["Device", "Verdict"], [[Tui.ReportValue(device, 8), verdict]]));
+            Assert.Contains(device, table);
+            Assert.Contains(verdict, table);
+            Assert.DoesNotContain("…", table);
+            var wrapped = InteractiveMenu.Wrap(table, 35);
+            Assert.All(wrapped, line => Assert.InRange(Tui.VisibleLength(line), 0, 35));
+            Assert.Contains("full device name", string.Join("", wrapped));
+            CliLocalization.TrySet("en");
+            var product = new List<string> { "控制器 2／埠 1／埠 4" };
+            foreach (byte speed in new byte[] { 0, 1, 2, 3, 255 })
+            {
+                product.Add(XinSpect.UsbLinkDecoder.OperatingText(speed, 0, false));
+                product.Add(XinSpect.UsbLinkDecoder.Judge(speed, 0, 0, false).Text);
+            }
+            foreach (uint flags in new uint[] { 0, 2, 8, 15 })
+                product.Add(XinSpect.UsbLinkDecoder.Judge(3, flags, 4, true).Text);
+            foreach (var pair in new[] { (0, 0, 0, 0), (0, 0, 3, 4), (3, 2, 3, 4), (2, 4, 3, 4), (3, 4, 3, 4) })
+                product.Add(XinSpect.PcieLinkDecoder.Judge(pair.Item1, pair.Item2, pair.Item3, pair.Item4).Text);
+            product.Add(XinSpect.PcieLinkDecoder.Judge(2, 4, 3, 4).Text + "（"
+                + XinSpect.PcieNegotiationGap.PowerSavingCapabilityEvidence(0) + "）");
+            foreach (string source in product)
+                Assert.DoesNotMatch("[\u3400-\u9fff]", CliLocalization.ReportProductText(source));
+            string englishTable = MenuOutputBuffer.CapturePresentation(() =>
+                Tui.Table(["裝置", "位置", "判定"], [[device, "06:00.0", CliLocalization.ReportProductText(product[^1])]]));
+            Assert.Contains(device, englishTable); // Raw provider identity is not translated.
+            Assert.DoesNotMatch("[\u3400-\u9fff]", englishTable.Replace(device, "RAW_DEVICE", StringComparison.Ordinal));
         }
-        finally { Tui.IsOutputCaptured = previous; }
+        finally { Tui.IsOutputCaptured = previous; CliLocalization.TrySet("zh-T"); }
     }
 
     [Fact]

@@ -148,9 +148,9 @@ internal static class Install
         t.Add(" · 部署核心驅動", " · Stage kernel driver"); t.Add("XsRegProbe.sys（深層核心存取）", "XsRegProbe.sys (advanced kernel access)");
         t.Add("（BlueSquadron 為獨立橋接，尚未完工）", "(BlueSquadron bridge is separate and unfinished)");
         t.Add("已放進 Desktop\\XinSpect\\", "Placed in Desktop\\XinSpect\\"); t.Add(" · 就位", " · Stage"); t.Add(" · 啟動", " · Launch");
-        t.Add("（曦覽終端機・唯讀硬體事實查詢）", "(XinSpect CLI · read-only hardware facts)");
+        t.Add("（曦覽終端機・唯讀硬體事實查詢）", "(XinSpect CLI+TUI · read-only hardware facts)");
         t.Add("（共用離線百科快取）", "(shared offline encyclopedia cache)"); t.Add("位置：", "Location: ");
-        t.Add(" 部署完成", " Deployment complete"); t.Add("現在就開啟曦覽終端機嗎？按 Y 開啟，其他鍵跳過：", "Launch XinSpect CLI now? Press Y to launch; any other key skips:");
+        t.Add(" 部署完成", " Deployment complete"); t.Add("現在就開啟曦覽終端機嗎？按 Y 開啟，其他鍵跳過：", "Launch XinSpect CLI+TUI now? Press Y to launch; any other key skips:");
         t.Add("已啟動 XinSpectConsole.exe", "Started XinSpectConsole.exe");
         t.Add("啟動失敗（", "Launch failed ("); t.Add("）。如果是 nort（不帶環境）版本，請先安裝 .NET 10 Desktop Runtime：", "). If you chose the no-runtime build, install the .NET 10 Desktop Runtime first:");
         t.Add("已啟動 XinSpect.exe", "Started XinSpect.exe");
@@ -198,12 +198,13 @@ internal static class Install
         t.Add("百科是獨立 HTML：下載前驗 SHA256SUMS、HTML 結構，Desktop 與部署器共用離線快取", "The standalone encyclopedia is checked against SHA256SUMS and its HTML structure before sharing the offline cache.");
         t.Add("Drive 的 uc?id= 是單一檔案端點；資料夾分享頁走 page 模式，只開瀏覽器不假裝直連", "Drive uc?id= links target files; folder-sharing pages open in a browser instead of pretending to be direct downloads.");
         t.Add(" 曦覽部署器 XinSpect Deploy v", " XinSpect Deployer v");
-        t.Add("  [A] Desktop 主程式   [B] CLI 終端機", "  [A] Desktop app   [B] CLI terminal");
-        t.Add("  [AC] Desktop + 百科  [BC] CLI + 百科  [C] 只下載百科", "  [AC] Desktop + book  [BC] CLI + book  [C] book only");
+        t.Add("  [A] Desktop 主程式   [B] CLI+TUI 終端機", "  [A] Desktop app   [B] CLI+TUI terminal");
+        t.Add("TUI 仍處於測試階段，不保證功能完整或操作完善。", "TUI is in beta; feature completeness and a fully polished experience are not guaranteed.");
+        t.Add("  [AC] Desktop + 百科  [BC] CLI+TUI + 百科  [C] 只下載百科", "  [AC] Desktop + book  [BC] CLI+TUI + book  [C] book only");
         t.Add("  小知識：", "  Tip: "); t.Add("  腳本模式：AC／BC／C 或 -xsc [-encyclopedia]；版本參數 -full -legacy -nort", "  Script mode: AC / BC / C or -xsc [-encyclopedia]; variants: -full -legacy -nort");
         t.Add("曦覽部署器", "XinSpect Deployer"); t.Add("部署內容", "Deployment options"); t.Add(" ・ 輸入代碼後按 Enter", " · Enter a code and press Enter");
-        t.Add(" Desktop 主程式", " Desktop app"); t.Add(" CLI 終端機（自包含百科）", " CLI terminal (embedded encyclopedia)");
-        t.Add(" Desktop + 獨立百科", " Desktop + standalone encyclopedia"); t.Add(" CLI + 獨立百科", " CLI + standalone encyclopedia"); t.Add(" 只下載百科", " Download encyclopedia only");
+        t.Add(" Desktop 主程式", " Desktop app"); t.Add(" CLI+TUI 終端機（自包含百科）", " CLI+TUI terminal (embedded encyclopedia)");
+        t.Add(" Desktop + 獨立百科", " Desktop + standalone encyclopedia"); t.Add(" CLI+TUI + 獨立百科", " CLI+TUI + standalone encyclopedia"); t.Add(" 只下載百科", " Download encyclopedia only");
         t.Add("下載鏈：GitHub 官方直連 ＞ 加速節點 ＞ 遠端鏡像清單", "Download routes: official GitHub > accelerators > remote mirrors");
         t.Add("放行條件：SHA256SUMS.txt 全量核對，不符即刪不裝", "Verification: full SHA256SUMS.txt match; mismatches are deleted and rejected");
         t.Add("小知識：", "Tip: "); t.Add("輸入 A／B／AC／BC／C；腳本模式可用 -xsc [-encyclopedia]", "Choose A / B / AC / BC / C; scripts can use -xsc [-encyclopedia]");
@@ -641,6 +642,7 @@ internal static class Install
     {
         try
         {
+            Ui.Note("TUI 仍處於測試階段，不保證功能完整或操作完善。");
             string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
             string dir = Path.Combine(desktop, "XinSpect");
             string dest = Path.Combine(dir, "XinSpectConsole.exe");
@@ -2156,8 +2158,8 @@ internal static class Install
                 Console.WriteLine("  X  I  N  S  P  E  C  T");
                 Console.WriteLine("  " + new string('-', Math.Min(72, Math.Max(8, width - 6))));
                 Console.WriteLine("  " + Mark("*", "*") + " " + Localize("曦覽部署器 XinSpect Deploy v") + Version);
-                Console.WriteLine("  " + Localize("  [A] Desktop 主程式   [B] CLI 終端機"));
-                Console.WriteLine("  " + Localize("  [AC] Desktop + 百科  [BC] CLI + 百科  [C] 只下載百科"));
+                Console.WriteLine("  " + Localize("  [A] Desktop 主程式   [B] CLI+TUI 終端機"));
+                Console.WriteLine("  " + Localize("  [AC] Desktop + 百科  [BC] CLI+TUI + 百科  [C] 只下載百科"));
                 Console.WriteLine("  " + Localize("  小知識：") + Localize(tip));
                 Console.WriteLine("  " + Localize(languageHint));
                 Console.WriteLine("  " + Localize("  腳本模式：AC／BC／C 或 -xsc [-encyclopedia]；版本參數 -full -legacy -nort"));
@@ -2189,9 +2191,9 @@ internal static class Install
                     "",
                     Bold + Localize("部署內容") + Reset + Dim + Localize(" ・ 輸入代碼後按 Enter") + Reset,
                     Bold + "[A]" + Reset + Localize(" Desktop 主程式"),
-                    Bold + "[B]" + Reset + Localize(" CLI 終端機（自包含百科）"),
+                    Bold + "[B]" + Reset + Localize(" CLI+TUI 終端機（自包含百科）"),
                     Bold + "[AC]" + Reset + Localize(" Desktop + 獨立百科"),
-                    Bold + "[BC]" + Reset + Localize(" CLI + 獨立百科"),
+                    Bold + "[BC]" + Reset + Localize(" CLI+TUI + 獨立百科"),
                     Bold + "[C]" + Reset + Localize(" 只下載百科"),
                     "",
                     Dim + Localize("下載鏈：GitHub 官方直連 ＞ 加速節點 ＞ 遠端鏡像清單") + Reset,

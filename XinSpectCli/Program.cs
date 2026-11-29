@@ -69,6 +69,11 @@ internal static class Program
         catch { /* 管線斷開（stdout 關閉）時設定編碼會丟例外——啟動不能死在這（審計 #22） */ }
         CliLocalization.InstallConsoleWriters(CliLocalization.IsMachineFormat(args));
         Tui.EnableAnsi();   // Win10 傳統 conhost 預設不開 VT，不開的話整個界面印成原始 ESC 序列
+        if (!Console.IsOutputRedirected)
+        {
+            try { Console.Title = CliLocalization.DisplayName + " v" + AppInfo.ShortVersion; }
+            catch { /* Some terminal hosts do not support changing the window title. */ }
+        }
         try { Console.CursorVisible = true; } catch { /* 重導輸出時沒有游標可管 */ }
 
         // 明示的系統修復動作（審計 #1 的配套）：刪除死指針的 WinRing0 服務。需要管理員。
@@ -203,7 +208,7 @@ internal static class Program
         }
         _frameWidth = Tui.CurrentWidth();   // 提交後分隔線的固定寬度
         try { _lastWidth = Console.WindowWidth; } catch { }
-        Tui.Footer(CliLocalization.FooterLabel, CliLocalization.Translate("曦覽 XinSpect Console") + " v" + AppInfo.ShortVersion);
+        Tui.Footer(CliLocalization.FooterLabel, CliLocalization.DisplayName + " v" + AppInfo.ShortVersion);
         var startupStatus = StatusLine();
         int scol = Math.Max(1, _frameWidth - Tui.VisibleLength(startupStatus) - 1);
         if (Tui.Legacy) Console.WriteLine(Tui.Dim + startupStatus + Tui.Reset);
@@ -302,7 +307,7 @@ internal static class Program
                     });
                     return 0;
                 case "ver":
-                    Tui.Frame(CliLocalization.Translate("曦覽 XinSpect Console") + $" v{AppInfo.Version}",
+                    Tui.Frame(CliLocalization.DisplayName + $" v{AppInfo.Version}",
                     [
                         string.Format(CliLocalization.Translate("代號：{0}"), AppInfo.Codename),
                         CliLocalization.Translate("形式：便攜單一執行檔（GUI）＋ xsc 終端機（本程式）"),
@@ -627,7 +632,7 @@ internal static class Program
         Console.WriteLine($"{Dim}… {list.Count} / {total} 筆（✓ 讀到 ・ ⚠ 讀取失敗/權限 ・ ? 未確認 ・ 值欄截 56 字，單鍵全文：fact <完整鍵名>）{Reset}");
     }
 
-    private static string Trim(string s, int n) => s.Length <= n ? s : s[..(n - 1)] + "…";
+    private static string Trim(string s, int n) => Tui.ReportValue(s, n);
 
     // ── GUI 全功能對照：頁面清單、逐頁資料、域過濾、鍵目錄、設定、沿革 ────
 
@@ -984,11 +989,11 @@ internal static class Program
     private static void UsbReport()
     {
         var svc = new UsbLinkService();
-        Tui.SpinnerStart("列舉 USB 控制器與埠");
+        Tui.SpinnerStart(CliLocalization.Translate("列舉 USB 控制器與埠"));
         try
         {
             svc.RefreshAsync().GetAwaiter().GetResult();   // fire-and-forget 的話 Rows 還是空的
-            Tui.SpinnerStop($"{svc.Rows.Count} 個埠。");
+            Tui.SpinnerStop(CliLocalization.Text($"{svc.Rows.Count} 個埠。", $"{svc.Rows.Count} ports."));
         }
         finally
         {
@@ -1002,8 +1007,9 @@ internal static class Program
         Tui.Table(["位置", "裝置", "版本", "現況", "判定"],
             svc.Rows.Select(r => new[]
             {
-                Trim(r.Location, 8), Trim(r.Name, 30), r.UsbVersion,
-                Trim(r.OperatingText, 10), Trim(r.Verdict, 10),
+                Trim(CliLocalization.ReportProductText(r.Location), 8),
+                Trim(r.Name == "（裝置沒有回報名稱）" ? CliLocalization.Text(r.Name, "(Device did not report a name)") : r.Name, 30), r.UsbVersion,
+                Trim(CliLocalization.ReportProductText(r.OperatingText), 10), Trim(CliLocalization.ReportProductText(r.Verdict), 10),
             }));
     }
 
@@ -1011,12 +1017,12 @@ internal static class Program
     private static void PcieReport()
     {
         var svc = new PcieLinkService();
-        Tui.SpinnerStart("讀 PCIe 鏈路");
+        Tui.SpinnerStart(CliLocalization.Translate("讀 PCIe 鏈路"));
         try
         {
             if (!svc.CanRefresh) { /* 上一次載入還在跑 */ }
             svc.RefreshAsync().GetAwaiter().GetResult();
-            Tui.SpinnerStop($"{svc.Rows.Count} 條鏈路。");
+            Tui.SpinnerStop(CliLocalization.Text($"{svc.Rows.Count} 條鏈路。", $"{svc.Rows.Count} links."));
         }
         finally
         {
@@ -1031,7 +1037,7 @@ internal static class Program
             svc.Rows.Select(r => new[]
             {
                 Trim(r.Name, 26), Trim(r.Location, 10), r.CurrentText,
-                PcieLinkDecoder.LinkText(r.MaxSpeed, r.MaxWidth), Trim(r.Verdict, 10),
+                PcieLinkDecoder.LinkText(r.MaxSpeed, r.MaxWidth), Trim(CliLocalization.ReportProductText(r.Verdict), 10),
             }));
     }
 
@@ -1039,11 +1045,11 @@ internal static class Program
     private static void DriverReport()
     {
         var svc = new DriverAuditService();
-        Tui.SpinnerStart("盤點驅動");
+        Tui.SpinnerStart(CliLocalization.Translate("盤點驅動"));
         try
         {
             svc.RefreshAsync().GetAwaiter().GetResult();
-            Tui.SpinnerStop($"{svc.Rows.Count} 支驅動。");
+            Tui.SpinnerStop(CliLocalization.Text($"{svc.Rows.Count} 支驅動。", $"{svc.Rows.Count} drivers."));
         }
         finally
         {
@@ -1159,16 +1165,19 @@ internal static class Program
         }
         using (svc)
         {
-            Tui.AltScreenEnter();
+            bool previousControlC = Console.TreatControlCAsInput;
+            Console.TreatControlCAsInput = true;
             try
             {
+                Tui.AltScreenEnter();
                 while (true)
                 {
                     var r = svc.Read();
                     PushHistory((r.CpuT, r.GpuT, r.CpuL, r.MemL, r.CpuClock, r.CpuPower.VerifiedWatts, r.MemUsed));
+                    Tui.BeginOutputFrame?.Invoke();
                     if (Tui.Legacy) { try { Console.SetCursorPosition(0, 0); } catch { } }
                     else Console.Write("\x1b[H");
-                    Console.WriteLine($"{Tui.Dim}┌─ {Tui.Bold}XSC 即時儀表板{Tui.Reset} {Tui.Dim}{new string('─', 44)}{DateTime.Now:HH:mm:ss} ─┐{Tui.Reset}");
+                    Console.WriteLine($"{Tui.Dim}┌─ {Tui.Bold}{CliLocalization.Text("XSC 即時儀表板", "XSC LIVE DASHBOARD")}{Tui.Reset} {Tui.Dim}{new string('─', 40)}{DateTime.Now:HH:mm:ss} ─┐{Tui.Reset}");
                     Console.WriteLine();
                     DashRow("CPU 溫度", r.CpuT, "°C", 100, 75, 85, _cpuHist, ref _prevCpuT);
                     DashRow("CPU 負載", r.CpuL, "%", 100, null, null, null, ref _prevCpuL);
@@ -1180,10 +1189,12 @@ internal static class Program
                     Console.WriteLine();
                     // P4-21：Bridge 狀態如實——_ipcEngine 是會話級快取（ipc 指令建立過就在），
                     // 不再寫死「未連線」。
-                    Console.WriteLine($"  {Tui.Dim}記憶體 {FormatMemoryPair(r.MemUsed, r.MemTotal)} ・ 顯存 {FormatMemoryPair(r.GpuMemoryUsed, r.GpuMemoryTotal)} ・ PCI：{(_pci?.Count.ToString() ?? "未掃（pci scan）")} 台 ・ Bridge：{(_ipcEngine is { Connected: true } ? "已連線（ipc 會話存續中）" : "本程序未連線（ipc 可建立）")}{Tui.Reset}");
+                    Console.WriteLine(Tui.Dim + "  " + CliLocalization.Text(
+                        $"記憶體 {FormatMemoryPair(r.MemUsed, r.MemTotal)} ・ 顯存 {FormatMemoryPair(r.GpuMemoryUsed, r.GpuMemoryTotal)} ・ PCI：{(_pci?.Count.ToString() ?? "未掃（pci scan）")} 台 ・ Bridge：{(_ipcEngine is { Connected: true } ? "已連線（ipc 會話存續中）" : "本程序未連線（ipc 可建立）")}",
+                        $"Memory {FormatMemoryPair(r.MemUsed, r.MemTotal)} / VRAM {FormatMemoryPair(r.GpuMemoryUsed, r.GpuMemoryTotal)} / PCI: {(_pci?.Count.ToString() ?? "not scanned (pci scan)")} / Bridge: {(_ipcEngine is { Connected: true } ? "connected (ipc session active)" : "not connected in this process (use ipc)")}") + Tui.Reset);
                     Console.WriteLine($"  {Tui.Dim}{r.CpuPower.SourceText}{Tui.Reset}{(Tui.Legacy ? "" : "\x1b[K")}");
                     Console.WriteLine();
-                    Console.WriteLine($"{Tui.Dim}  q 離開 ・ 1 秒刷新{Tui.Reset}");
+                    Console.WriteLine(Tui.Dim + "  " + CliLocalization.Text("q / Ctrl+C 離開 ・ 1 秒刷新", "q / Ctrl+C exit · refresh every second") + Tui.Reset);
                     Console.Write($"{Tui.SwissRed}{Tui.Bold}xs{Tui.Reset}{Tui.SwissBlue}▸{Tui.Reset} dash");
                     var sw = System.Diagnostics.Stopwatch.StartNew();
                     while (sw.ElapsedMilliseconds < 1000)
@@ -1193,7 +1204,6 @@ internal static class Program
                             var k = Console.ReadKey(true);
                             if (k.Key == ConsoleKey.Q || (k.Key == ConsoleKey.C && k.Modifiers.HasFlag(ConsoleModifiers.Control)))
                             {
-                                Tui.AltScreenExit();
                                 Console.WriteLine();
                                 return;
                             }
@@ -1202,7 +1212,11 @@ internal static class Program
                     }
                 }
             }
-            finally { Tui.AltScreenExit(); }
+            finally
+            {
+                try { Tui.AltScreenExit(); }
+                finally { Console.TreatControlCAsInput = previousControlC; }
+            }
         }
     }
 
@@ -1212,6 +1226,12 @@ internal static class Program
     private static void DashRow(string label, double? v, string unit, double max,
         double? warn, double? crit, List<double?>? hist, ref double? prev)
     {
+        label = CliLocalization.Text(label, label switch
+        {
+            "CPU 溫度" => "CPU temp", "CPU 負載" => "CPU load", "GPU 溫度" => "GPU temp",
+            "GPU 占用" => "GPU load", "記憶體" => "Memory", "CPU 時脈" => "CPU clock",
+            "CPU 功率" => "CPU power", _ => CliLocalization.Translate(label),
+        });
         string vt = v is null ? "——" : $"{v:0.#}{unit}";
         string vc = v is null ? Tui.Dim
             : v >= (crit ?? double.MaxValue) ? Tui.SwissRed

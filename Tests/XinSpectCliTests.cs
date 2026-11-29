@@ -27,7 +27,8 @@ public class XinSpectCliTests
             Console.SetOut(output);
             Tui.Welcome("3.35", 1216, 72);
             string rendered = output.ToString();
-            Assert.Contains("XinSpect CLI", rendered, StringComparison.Ordinal);
+            Assert.Contains("XinSpect CLI+TUI", rendered, StringComparison.Ordinal);
+            Assert.Contains("TUI is in beta", rendered, StringComparison.Ordinal);
             Assert.Contains("Advancements — We Need to Go Deeper", rendered, StringComparison.Ordinal);
             Assert.Contains("F2", rendered, StringComparison.Ordinal);
             // Working-directory data may legitimately contain Han characters.

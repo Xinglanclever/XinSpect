@@ -91,17 +91,17 @@ Running unelevated is not a fault: those pages show "—" plus the reason. That 
 
 | File | Size | Notes |
 |---|---|---|
-| [XinSpect.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpect.exe) | 28,158,105 bytes | Main program; BlueSquadron is not embedded. Its page is marked unfinished and retains a bridge interface; the About page links to the CLI |
-| [XinSpectConsole.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpectConsole.exe) | 94,862,333 bytes | The xsc terminal (CLI). Runs standalone; carries the .NET 10 runtime, hence the size |
+| [XinSpect.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpect.exe) | 28,162,201 bytes | Main program; BlueSquadron is not embedded. Its page is marked unfinished and retains a bridge interface; the About page links to the CLI |
+| [XinSpectConsole.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpectConsole.exe) | 94,867,875 bytes | XinSpect CLI+TUI (TUI beta). Runs standalone; carries the .NET 10 runtime, hence the size |
 | [BlueSquadronBridge.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/BlueSquadronBridge.exe) | 6,531,620 bytes | Separate bridge asset; BlueSquadron is unfinished and is not embedded in Desktop |
-| [XinSpect-full.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpect-full.exe) | 200,924,352 bytes | Main program, runtime included: bundles the .NET 10 Desktop Runtime (same features as XinSpect.exe) |
-| [XinSpectConsole-nort.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpectConsole-nort.exe) | 56,380,422 bytes | xsc terminal for Windows 11 / Server 2025, no runtime: requires .NET 10 Desktop Runtime |
-| [XinSpectConsole-legacy-nort.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpectConsole-legacy-nort.exe) | 56,376,414 bytes | xsc terminal for Windows 10 / 2016 / 2019 / 2022, plain text, no runtime: requires .NET 10 Desktop Runtime |
-| [XinSpectDeploy.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpectDeploy.exe) | 65,024 bytes | Deployer: A = Desktop, B = CLI, AC/BC = product plus encyclopedia, C = encyclopedia only; choose a product source (GitHub / Drive / acceleration node); encyclopedia downloads are pinned to GitHub Releases |
+| [XinSpect-full.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpect-full.exe) | 200,928,448 bytes | Main program, runtime included: bundles the .NET 10 Desktop Runtime (same features as XinSpect.exe) |
+| [XinSpectConsole-nort.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpectConsole-nort.exe) | 56,388,614 bytes | xsc terminal for Windows 11 / Server 2025, no runtime: requires .NET 10 Desktop Runtime |
+| [XinSpectConsole-legacy-nort.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpectConsole-legacy-nort.exe) | 56,384,606 bytes | xsc terminal for Windows 10 / 2016 / 2019 / 2022, plain text, no runtime: requires .NET 10 Desktop Runtime |
+| [XinSpectDeploy.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpectDeploy.exe) | 65,024 bytes | Deployer: A = Desktop, B = CLI+TUI, AC/BC = product plus encyclopedia, C = encyclopedia only; choose a product source (GitHub / Drive / acceleration node); encyclopedia downloads are pinned to GitHub Releases |
 | [Chinese deployer · XinSpectDeploy-zh-TW.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpectDeploy-zh-TW.exe) | 65,024 bytes | Standalone executable. Starts in Traditional Chinese; press K for Simplified Chinese |
 | [XinSpect-Encyclopedia.html](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpect-Encyclopedia.html) | 2,077,869 bytes | Desktop downloads, verifies SHA-256 and caches it after the user clicks Encyclopedia in About; CLI remains self-contained |
 | [XsRegProbe.sys](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XsRegProbe.sys) | 24,064 bytes | XsRegProbe kernel probe driver (whitelisted read-only MSR/MMIO; internal review is not third-party certification). Not Microsoft-signed: the main program installs it into `ProgramData\XinSpect\Driver\` and registers a service; manual loading needs testsigning |
-| [XinSpectConsole-legacy.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpectConsole-legacy.exe) | 94,862,421 bytes | xsc terminal, **plain-text compatible build** for classic consoles on Windows 10 / Server 2016, 2019, 2022: no colour, no box drawing; facts/book/help behave the same |
+| [XinSpectConsole-legacy.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpectConsole-legacy.exe) | 94,863,867 bytes | xsc terminal, **plain-text compatible build** for classic consoles on Windows 10 / Server 2016, 2019, 2022: no colour, no box drawing; facts/book/help behave the same |
 
 > The table lists the published file sizes for v3.35. Check downloads against `SHA256SUMS.txt`.
 
@@ -121,6 +121,8 @@ v3.33 provides the English `XinSpectDeploy.exe` and `XinSpect部署器.exe`, whi
 Uninstall: the main program is a single executable — delete it. If the XsRegProbe service was installed, clean it up from the Safety page or with `xsc --repair-ring0`.
 
 ## The xsc terminal
+
+**XinSpect CLI+TUI**: TUI is in beta; feature completeness and a fully polished experience are not guaranteed. Press F2 or enter `cli` to return to the command line.
 
 `XinSpectConsole.exe` (`xsc`) is the terminal and scripting entry point: **50 commands**, sharing the same read-only services as the GUI — no new writes, no daemon, no network.
 

@@ -27,8 +27,8 @@
     <RootNamespace>XinSpectCli</RootNamespace>
     <UseWPF>true</UseWPF>
     <StartupObject>XinSpectCli.Program</StartupObject>
-    <AssemblyTitle>XinSpect Console（曦覽終端機・純文字相容版）</AssemblyTitle>
-    <Product>曦覽 XinSpect</Product>
+    <AssemblyTitle>XinSpect CLI+TUI (Legacy)</AssemblyTitle>
+    <Product>XinSpect CLI+TUI</Product>
     <Version>3.35</Version>
     <DefineConstants>XINSPECT_LEGACY</DefineConstants>
     <InvariantGlobalization>true</InvariantGlobalization>

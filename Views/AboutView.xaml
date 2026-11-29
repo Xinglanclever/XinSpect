@@ -255,12 +255,13 @@
                         </TextBlock>
                     </Grid>
                     <TextBlock Style="{StaticResource FieldLabel}" Margin="0,10,0,0" TextWrapping="Wrap">
-                        <Run Text="不喜歡 XinSpect-Desktop 嗎？那歡迎試試 XinSpect-CLI。"/><LineBreak/>
+                        <Run Text="不喜歡 XinSpect-Desktop 嗎？那歡迎試試 XinSpect CLI+TUI。"/><LineBreak/>
+                        <Run Text="TUI 仍處於測試階段，不保證功能完整或操作完善。"/><LineBreak/>
                         <Hyperlink NavigateUri="https://github.com/Xinglanclever/XinSpect/releases/latest"
                                    RequestNavigate="Link_RequestNavigate"
                                    Foreground="{DynamicResource AccentBrush}"
-                                   ToolTip="以瀏覽器開啟 XinSpect 最新 Release，選擇 CLI 資產下載">
-                            <Run Text="前往最新 Release 下載 CLI"/>
+                                   ToolTip="以瀏覽器開啟 XinSpect 最新 Release，選擇 CLI+TUI 資產下載">
+                            <Run Text="前往最新 Release 下載 CLI+TUI"/>
                         </Hyperlink>
                     </TextBlock>
                     <TextBlock Style="{StaticResource FieldLabel}" Margin="0,10,0,0" TextWrapping="Wrap"

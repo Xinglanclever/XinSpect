@@ -23,6 +23,7 @@ internal static class Tui
     // Captured result pages render text themselves; cursor-positioned frames cannot
     // be replayed as plain text without corrupting borders and overwriting titles.
     internal static bool IsOutputCaptured { get; set; }
+    internal static Action? BeginOutputFrame { get; set; }
     internal readonly record struct LiveCpuPower(double? VerifiedWatts, double? ReportedWatts)
     {
         internal double? Watts => VerifiedWatts ?? ReportedWatts;
@@ -1153,8 +1154,8 @@ internal static class Tui
     /// 中欄分隔線與右框線都用 CHA 絕對定位——CJK 寬度計算在框線上不可信。</summary>
     public static void Welcome(string version, int staticKeys, int dynamicFamilies)
     {
-        string title = CliLocalization.Translate("曦覽終端機");
-        string brand = CliLocalization.Translate("曦覽 XinSpect Console");
+        string title = CliLocalization.DisplayName;
+        string brand = "TUI BETA";
         string collection = string.Format(CliLocalization.Translate("採集 {0:N0} 靜態鍵＋{1} 動態家族"), staticKeys, dynamicFamilies);
         string dashboard = CliLocalization.Translate("全螢幕即時儀表板 (q 離開 · sys 與 top [秒])");
         string pages = CliLocalization.Translate("GUI 全頁對照 (page · domain · keys)");
@@ -1179,6 +1180,7 @@ internal static class Tui
             }
             Console.WriteLine();
             Console.WriteLine($"  {title} v{version} ({CliLocalization.Translate("純文字相容版：Windows 10／Server 2016、2019、2022")})");
+            Console.WriteLine("  " + CliLocalization.TuiStatus);
             Console.WriteLine();
             Console.WriteLine("  facts    " + collection);
             Console.WriteLine("  dash     " + dashboard);
@@ -1272,6 +1274,7 @@ internal static class Tui
 
         Console.WriteLine(BoxBot(width));
         Console.WriteLine();
+        Console.WriteLine("  " + Dim + CliLocalization.TuiStatus + Reset);
         Console.WriteLine($"  {Dim}{prompt}{Reset}");
         Console.WriteLine($"  {Dim}{shortcuts}{Reset}");
         Console.WriteLine();
@@ -1373,16 +1376,20 @@ internal static class Tui
     }
 
     // ── 3) 表格 ───────────────────────────────────────────────────────────
+    internal static string ReportValue(string value, int limit)
+        => IsOutputCaptured || value.Length <= limit ? value : value[..(limit - 1)] + "…";
 
     /// <summary>自動欄寬表格：表頭反白、 直角細線；ANSI 不破壞對齊。</summary>
     public static void Table(string[] headers, IEnumerable<string[]> rows)
     {
+        headers = headers.Select(CliLocalization.Translate).ToArray();
         var data = rows.ToList();
         int cols = headers.Length;
         var widths = new int[cols];
         for (int c = 0; c < cols; c++)
             widths[c] = Math.Max(VisibleLength(headers[c]), data.Count == 0 ? 0 : data.Max(r => c < r.Length ? VisibleLength(r[c]) : 0));
-        for (int c = 0; c < cols; c++) widths[c] = Math.Min(widths[c], 60);
+        if (!IsOutputCaptured)
+            for (int c = 0; c < cols; c++) widths[c] = Math.Min(widths[c], 60);
 
         // 窄終端防折行：整行超出可用寬時把最後一欄裁短（說明欄被裁好過整表錯位折行）。
         // CHA 釘的是框線不是表格——表格靠等寬字元的 Padding 對齊，折行就是全表錯位。
@@ -1391,6 +1398,20 @@ internal static class Tui
         catch { avail = 117; }
         int overhead = 3 * (cols - 1) + 2;   // 欄間 " ┆ " 與行首縮排
         int sum = widths.Sum() + overhead;
+        // The TUI pager can wrap and scroll. Preserve complete values instead of
+        // permanently clipping device names, evidence or verdicts to table columns.
+        if (IsOutputCaptured && sum > avail)
+        {
+            for (int row = 0; row < data.Count; row++)
+            {
+                Console.WriteLine($"  {Bold}#{row + 1}{Reset}");
+                for (int c = 0; c < cols; c++)
+                    Console.WriteLine($"  {Bold}{headers[c]}{Reset}: {(c < data[row].Length ? data[row][c] : "")}");
+                Console.WriteLine();
+            }
+            if (data.Count == 0) Console.WriteLine("  " + string.Join(" / ", headers));
+            return;
+        }
         if (sum > avail)
         {
             int excess = sum - avail;

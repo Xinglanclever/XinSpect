@@ -89,17 +89,17 @@
 
 | 檔案 | 大小 | 說明 |
 |---|---|---|
-| [XinSpect.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpect.exe) | 28,158,105 bytes | 主程式；不內嵌藍色中隊。防護頁標示未完工並保留橋接介面；關於頁提供 CLI 下載入口 |
-| [XinSpectConsole.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpectConsole.exe) | 94,862,333 bytes | 曦覽終端機（CLI）。可獨立執行；自含 .NET 10 執行階段故體積較大（見下方說明） |
+| [XinSpect.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpect.exe) | 28,162,201 bytes | 主程式；不內嵌藍色中隊。防護頁標示未完工並保留橋接介面；關於頁提供 CLI 下載入口 |
+| [XinSpectConsole.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpectConsole.exe) | 94,867,875 bytes | XinSpect CLI+TUI（TUI 測試版）。可獨立執行；自含 .NET 10 執行階段故體積較大（見下方說明） |
 | [BlueSquadronBridge.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/BlueSquadronBridge.exe) | 6,531,620 bytes | 獨立橋接資產；藍色中隊功能尚未完工，不會內嵌於 Desktop |
-| [XinSpect-full.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpect-full.exe) | 200,924,352 bytes | 主程式・帶環境版：.NET 10 Desktop Runtime 一併打包，免裝執行階段（功能與 XinSpect.exe 相同） |
-| [XinSpectConsole-nort.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpectConsole-nort.exe) | 56,380,422 bytes | 曦覽終端機・Windows 11／Server 2025・不帶環境：需已裝 .NET 10 Desktop Runtime |
-| [XinSpectConsole-legacy-nort.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpectConsole-legacy-nort.exe) | 56,376,414 bytes | 曦覽終端機・Windows 10／2016/2019/2022・不帶環境：純文字界面，需已裝 .NET 10 Desktop Runtime |
-| [XinSpectDeploy.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpectDeploy.exe) | 65,024 bytes | 部署器：A＝Desktop、B＝CLI、AC／BC＝產品加百科、C＝只下載百科；產品可選 GitHub／Drive／加速節點，百科固定由 GitHub Release 下載並校驗 |
+| [XinSpect-full.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpect-full.exe) | 200,928,448 bytes | 主程式・帶環境版：.NET 10 Desktop Runtime 一併打包，免裝執行階段（功能與 XinSpect.exe 相同） |
+| [XinSpectConsole-nort.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpectConsole-nort.exe) | 56,388,614 bytes | 曦覽終端機・Windows 11／Server 2025・不帶環境：需已裝 .NET 10 Desktop Runtime |
+| [XinSpectConsole-legacy-nort.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpectConsole-legacy-nort.exe) | 56,384,606 bytes | 曦覽終端機・Windows 10／2016/2019/2022・不帶環境：純文字界面，需已裝 .NET 10 Desktop Runtime |
+| [XinSpectDeploy.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpectDeploy.exe) | 65,024 bytes | 部署器：A＝Desktop、B＝CLI+TUI、AC／BC＝產品加百科、C＝只下載百科；產品可選 GitHub／Drive／加速節點，百科固定由 GitHub Release 下載並校驗 |
 | [中文部署器 · XinSpectDeploy-zh-TW.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpectDeploy-zh-TW.exe) | 65,024 bytes | 獨立執行檔：預設繁體中文，按 K 切換簡體中文 |
 | [XinSpect-Encyclopedia.html](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpect-Encyclopedia.html) | 2,077,869 bytes | Desktop 使用者點擊「百科」後自動下載、校驗並快取；CLI 百科仍自包含 |
 | [XsRegProbe.sys](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XsRegProbe.sys) | 24,064 bytes | XsRegProbe 內核探測驅動（白名單唯讀 MSR／MMIO；內部檢視不構成第三方認證）。未微軟簽章：主程式以提權會話安裝到 `ProgramData\XinSpect\Driver\` 並建服務；手動載入需測試簽章環境（testsigning） |
-| [XinSpectConsole-legacy.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpectConsole-legacy.exe) | 94,862,421 bytes | 曦覽終端機（CLI）**純文字相容版**：給 Windows 10／Windows Server 2016、2019、2022 的傳統主控台——無色彩、無框線定位，其餘功能（facts／book／help）相同 |
+| [XinSpectConsole-legacy.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.35/XinSpectConsole-legacy.exe) | 94,863,867 bytes | 曦覽終端機（CLI）**純文字相容版**：給 Windows 10／Windows Server 2016、2019、2022 的傳統主控台——無色彩、無框線定位，其餘功能（facts／book／help）相同 |
 
 > 本表的位元組數為本版（v3.35）實際發佈的檔案大小；下載後可用 `SHA256SUMS.txt` 核對。
 
@@ -119,6 +119,8 @@ v3.33 新增英文 `XinSpectDeploy.exe` 與預設繁中的 `XinSpect部署器.ex
 解除安裝：主程式是單一執行檔，刪掉即可；若曾安裝 XsRegProbe 服務，於安全頁或 `xsc --repair-ring0` 清理。
 
 ## xsc 終端機
+
+**XinSpect CLI+TUI**：TUI 仍處於測試階段，不保證功能完整或操作完善；可用 F2 或 `cli` 返回命令列。
 
 `XinSpectConsole.exe`（`xsc`）是同一個產品對終端與腳本的入口：**50 個指令**，與 GUI 共用同一套唯讀服務——不新增寫入、不常駐、不連網。
 
