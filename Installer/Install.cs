@@ -275,14 +275,22 @@ internal static class Install
 
     private static string _latestTag;
 
+    // GitHub 下載名使用 ASCII；本機原有中文別名仍可直接啟動繁中介面。
+    private static bool UsesChineseInterface(string executable)
+    {
+        if (string.IsNullOrEmpty(executable)) return false;
+        string name = Path.GetFileNameWithoutExtension(executable);
+        return string.Equals(name, "XinSpect部署器", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(name, "XinSpectDeploy-zh-TW", StringComparison.OrdinalIgnoreCase);
+    }
+
     static int Main(string[] args)
     {
         try { Console.OutputEncoding = Encoding.UTF8; } catch { }
         Console.SetOut(new LocalizedTextWriter(Console.Out));
 
         string executable = Environment.GetCommandLineArgs()[0];
-        ChineseExecutable = string.Equals(Path.GetFileNameWithoutExtension(executable),
-            "XinSpect部署器", StringComparison.OrdinalIgnoreCase);
+        ChineseExecutable = UsesChineseInterface(executable);
 
         // 畫面件最先就位：VT 開不起來的環境整體退回純文字（見 Ui.EnableAnsi）。
         Ui.EnableAnsi();

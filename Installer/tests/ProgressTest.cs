@@ -143,6 +143,21 @@ internal static class ProgressTest
         }
     }
 
+    private static void CheckExecutableLanguage(Type installType)
+    {
+        MethodInfo choose = installType.GetMethod("UsesChineseInterface", BindingFlags.Static | BindingFlags.NonPublic);
+        Check(choose != null, "下載檔名共用中文介面判斷");
+        if (choose == null) return;
+        string[] chinese = { "XinSpect部署器.exe", "XinSpectDeploy-zh-TW.exe",
+            @"C:\Downloads\XINSPECTDEPLOY-ZH-TW.EXE" };
+        for (int i = 0; i < chinese.Length; i++)
+            Check((bool)choose.Invoke(null, new object[] { chinese[i] }), "中文下載名：" + chinese[i]);
+        string[] english = { "XinSpectDeploy.exe", "XinSpect.exe",
+            "XinSpectDeploy-zh-TW-extra.exe", null, "" };
+        for (int i = 0; i < english.Length; i++)
+            Check(!(bool)choose.Invoke(null, new object[] { english[i] }), "不誤判英文或未知名稱：" + (english[i] ?? "null"));
+    }
+
     private static int Main(string[] args)
     {
         string exe = args.Length > 0 ? args[0] : @"Installer\XinSpectDeploy.exe";
@@ -156,6 +171,7 @@ internal static class ProgressTest
         Check(installType != null, "找得到 Install");
         Check(uiType != null, "找得到 Install+Ui（畫面件，Fancy 開關在這裡）");
         if (uiType != null) CheckPanelWrapping(uiType);
+        CheckExecutableLanguage(installType);
 
         Console.WriteLine();
         Console.WriteLine("== 產品代碼與百科內容檢查 ==");

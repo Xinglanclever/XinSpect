@@ -253,7 +253,7 @@ try {
         @('XinSpectConsole-legacy-nort.exe', "$P\XinSpectConsole-legacy-nort.exe"),
         @('BlueSquadronBridge.exe', "$P-bridge\BlueSquadronBridge.exe"),
         @('XinSpectDeploy.exe', 'Installer\XinSpectDeploy.exe'),
-        @('XinSpect部署器.exe', $zhExe),
+        @('XinSpectDeploy-zh-TW.exe', $zhExe),
         @('XsRegProbe.sys', 'XsRegProbe\Driver\x64build\XsRegProbe.sys'),
         @('XinSpect-Encyclopedia.html', '百科.html')
     )
