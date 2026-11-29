@@ -34,3 +34,15 @@
 未解事項：A17／A19 常數／stub 探針族沒有因本次文件更新而修復；全庫機械化掃描與部分過時文件另列後續。A22 優先序先前已判定為誤報，不重新宣稱修復。分接器與未被 LHM 暴露的風扇通道仍可能無法取得。沒有執行硬體寫入、調速、服務帳戶提權或驅動安裝。
 
 新手冊：docs/XINSPECT-USER-GUIDE.zh-TW.md、docs/XINSPECT-USER-GUIDE.en.md。不再進行說明書字數核對。
+
+## 實際發布收據（2026-11-30，Asia/Singapore）
+
+- v3.36 已公開，Release ID 462540360：https://github.com/Xinglanclever/XinSpect/releases/tag/v3.36 。發布時間為 2026-11-30 01:59:46 +08:00；匿名 API 確認 draft=false、prerelease=false 且為 latest。
+- 成品來源 commit 為 13293c1a2acbce30f352bb309f8f0d880cba1771；既有 v3.36 annotated tag 未移動。14 件公開資產合計 540,842,269 bytes，檔名、大小、uploaded 狀態與每件 SHA-256 均和本機發布矩陣相同。匿名下載 SHA256SUMS.txt、獨立中文部署器及兩份新主冊，再核對四件實際下載 bytes 的 SHA-256，全數一致。
+- 大檔以 zstd 差分傳到本次專用暫存分支，由 GitHub Actions 還原原始成品後上傳；每件差分均先在本機 roundtrip 校驗，再由 runner 驗證基底與還原結果。Action 46292338332 成功；14 件 Release 資產均為原始檔案。來源／成品未因傳輸方式重建。完成公開驗證後已刪除本次暫存分支，未改 v3.35。
+- 公開前資產全部驗證成功，但 GitHub 在 draft=false 更新後把發布頁關聯到自動產生的 untagged 標籤；獨立公開查詢攔下此問題。已將同一 Release 重新關聯既有 v3.36，並重做匿名驗證。Tools/publish_release.py 此後在更新與發布時均明確帶 tag_name，發布後另行 GET，若仍是草稿或標籤錯誤則失敗；本機三項無網路回歸包含歷史缺標籤突變與讀回漂移，全部通過。此腳本修補不改已發布執行檔。
+- Drive latest/ 掛載副本共 13 件（不含 SHA256SUMS.txt）已覆寫，逐件本地 SHA-256 與發布來源相同；標準十件大小穩定 30 秒，另三件為中文部署器與兩份新主冊。這是 File Stream 掛載副本與穩定性證據，並非獨立查證 Google 雲端服務已同步完成。
+- 官網 https://xinspect.de5.net 已部署 v3.36，Cloudflare 部署識別 fb94cd5f；雙語頁新增獨立中文部署器按鈕、兩份主冊連結、三語循環與 TUI beta 提醒。13 件產品／文件的檔名與大小全數對帳；更正部署器舊檔名及 29 KB 舊說明。Tools/verify-site.sh 線上全部通過，雙語頁內聯 JS 語法檢查均為 0 失敗。
+- 發布後初次 verify-release 攔下三語 README 共 21 個舊大小欄位，已依成品矩陣修正並保留原失敗紀錄；第二次 verify-release.ps1 成功。額外文件回歸初次誤用了舊預設輸出目錄的測試 DLL，6 通過／12 失敗；改以本輪 permission-fan-guide 測試組件執行後，v336-postpublish-docs-2.trx 實際 20／20 通過、0 失敗／略過。未改斷言，也未把這次定向或三項 Python 回歸稱為另一次完整測試。
+
+詳細本機收據：obj/v336-assets.json、obj/v336-remote-verified.json、obj/v336-release-tag-repair.json、obj/v336-relay-cleanup.json、obj/v336-gdrive.log、obj/v336-site-deploy.log、obj/v336-verify-site.log、obj/v336-verify-release-2.log。原失敗輸出保留；不隨 Release 上傳本機私密診斷資料。

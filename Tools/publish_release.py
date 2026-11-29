@@ -69,11 +69,15 @@ def main():
             "draft": args.publish_when_complete, "prerelease": bool(args.prerelease), "target_commitish": "main"})
         print(f"created release id={rel['id']}")
     else:
-        patch = {"name": args.title, "body": body}
+        # Keep the intended tag explicit: publishing a reused draft has returned
+        # an auto-generated untagged-* release on this repository.
+        patch = {"tag_name": args.tag, "name": args.title, "body": body}
         if args.prerelease:
             patch["prerelease"] = True
         rel = api(f"{base}/releases/{rel['id']}", token, "PATCH", patch)
         print(f"reused release id={rel['id']}")
+    if rel["tag_name"] != args.tag:
+        sys.exit("Release tag differs from the requested tag")
 
     expected = {}
     for spec in args.asset:
@@ -112,7 +116,10 @@ def main():
                   for a in api(f"{base}/releases/{rel['id']}/assets", token) if a["state"] == "uploaded"}
         if not expected or actual != expected:
             sys.exit("The draft asset names, sizes or SHA-256 digests differ from the local package")
-        rel = api(f"{base}/releases/{rel['id']}", token, "PATCH", {"draft": False})
+        rel = api(f"{base}/releases/{rel['id']}", token, "PATCH", {"tag_name": args.tag, "draft": False})
+        rel = api(f"{base}/releases/{rel['id']}", token)
+        if rel["draft"] or rel["tag_name"] != args.tag:
+            sys.exit("Release publication or tag verification failed")
         print(f"Published {rel['html_url']} with {len(actual)} verified assets")
 
     print("DONE")
