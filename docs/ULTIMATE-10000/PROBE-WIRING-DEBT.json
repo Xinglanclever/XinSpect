@@ -993,6 +993,14 @@
   },
   {
     "File": "Services/PlatformGovernanceFactsService.cs",
+    "Member": "PlatformGovernanceFactsService.ReadDriverSignatureStates",
+    "Rule": "constant-reader",
+    "Fingerprint": "01cd1b661d8242c8f96bc266574ef2dbcf4ad2f21137161d1e0ef6206da24211",
+    "Status": "by-design",
+    "Reason": "R390 此方法僅建立延遲 WMI 列舉器，不產生量測常數；DriverSignatureEnumerator.MoveNext 讀取 Win32_PnPSignedDriver.IsSigned，CollectDriverListSnapshot 驗證完整性、預算與清理後才發布。這是工廠語法命中，不是固定零值探針；注入測試不等於真 WMI 生命週期驗收。"
+  },
+  {
+    "File": "Services/PlatformGovernanceFactsService.cs",
     "Member": "PlatformGovernanceFactsService.ReadRas",
     "Rule": "constant-reader",
     "Fingerprint": "fc4a636fcd3f9aab53b265d8bb5d5f79ce6b772156678512d7071d81a8bd4cde",

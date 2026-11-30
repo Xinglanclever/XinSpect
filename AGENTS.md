@@ -1,6 +1,10 @@
 # XinSpect Agent Instructions
 
-## 目前入口：R389（2026-12-01）
+## 目前入口：R390（2026-12-01）
+
+先讀 docs/ULTIMATE-10000/HANDOFF-2026-12-01.md 及 ROUND-390-DRIVER-INVENTORY-2026-12-01.md。R390 fresh full02 實跑10,811/10,811、0失敗／略過，2,551輸入及8DLL零漂移；前置227/227與342/342另記。full01兩項文件計數失敗保留，已同步貢獻／PR／CI現在式數字；full02後依真實結果更新baseline；fresh postdocs01實跑349/349、0失敗／略過，2,551輸入及8DLL零漂移，含CommunityDocs。收口文字已由r390-postdocs02 fresh 349/349確認。原生單次smoke為12筆確認後ReadError、numeric null、快照八欄保留，不是完整盤點成功或生命週期矩陣。驅動完整性、權限、主錯誤與清理失敗分開保留；五秒WMI預算為協作式。scanner ledger170筆，只新增已覆核的延遲列舉器工廠by-design語法命中，原169列未改。版本3.36、不發版；可精確提交推送通過驗證的任務變更，不得stage無關檔案。R364仍blocked。以下各段依其當時輪次解讀。
+
+## R389 歷史入口（2026-12-01）
 
 先讀 docs/ULTIMATE-10000/HANDOFF-2026-12-01.md 及 ROUND-389-PROBE-TRUTH-2026-12-01.md。本輪在 R388 上修正多組探針假成功與六態投影、Event 100／電源事件、MCFG 驗證、SPD 逐量來源及 DWPD 單位衝突，並把掃描器新增規則及 ledger 對帳納入驗收。完整回歸 10,768/10,768、0 失敗／略過；2,547 份輸入及 8 DLL 前後 SHA-256 零漂移，證據見 work/u10000-20261201-night/evidence/full03；後補文件守門另以 fresh 輸出實跑並記錄，不回寫 full03 freeze。掃描帳有 169 個唯一語法命中，是待核線索，不是確認缺陷數或 U10000 完成率。版號維持 3.36，沒有建立 Release；R364 AuditLog 持久化仍 blocked。
 

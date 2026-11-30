@@ -487,7 +487,7 @@ public static class FactCoverageReport
         ["sa.sddl.summary"] = "服務 SDDL（SA-020）：權限計數；權限事實非漏洞判決。",
         ["mem.mixmatch.summary"] = "正式路徑讀 Win32_PhysicalMemory 完整性與 Speed 標稱速率跨度；不是 SPD／SMBIOS 雙來源差分。部分列僅保留未確認文字，不發布完整混插判定。",
         ["mem.ras.summary"] = "SMBIOS RAS（CM-009）：Type16／17 欄位；不一致並列不裁決。",
-        ["ws.driver.summary"] = "驅動清單（WS-003）：簽章與問題計數；不列驅動名稱。",
+        ["ws.driver.summary"] = "驅動清單（WS-003）：目前權限可見的 Win32_PnPSignedDriver 記錄及簽章分類；問題裝置未採集。部分失敗不發布全機數值，不列驅動名稱。",
         ["hist.rules.summary"] = "規則命中史（EV-019）：快照與規則計數；規則結果≠事實。",
         ["pv.uwp.summary"] = "UWP 權限（PV-004）：權限分類計數；不列套件名稱。",
         ["dv.sdk.summary"] = "SDK 盤點（DV-005）：PATH／登錄計數；不代表專案使用。",

@@ -38,6 +38,10 @@ public static class PlatformGovernanceFactsService
     public sealed record DriverListState(int Drivers, int Signed, int Unsigned, int ProblemDevices)
     {
         public bool ProblemDevicesCollected { get; init; } = true;
+        // Internal collection metadata does not change the positional public probe contract.
+        internal bool EnumerationComplete { get; init; } = true;
+        internal FactAvailability CollectionAvailability { get; init; } = FactAvailability.Present;
+        internal string? CollectionReason { get; init; }
     }
     public sealed record RuleHistoryState(int Snapshots, int RuleHits, int RulesWithHistory);
     public sealed record UwpState(int Packages, int WithBroadCapabilities, int SystemCapabilities, int UserCapabilities);
@@ -288,39 +292,299 @@ public static class PlatformGovernanceFactsService
 
     public static HardwareFact DriverListFact(DateTimeOffset at, DriverListProbe? probe = null)
     {
-        DriverListState? s; try { s = (probe ?? new DriverListProbe(ReadDriverList))(); } catch { s = null; }
-        if (s is null) return Unavailable(at, DriverListKey, CatSystem, "設備驅動清單", FactAvailability.ReadError, "驅動清單讀取失敗——不猜簽章或問題");
+        DriverListState? s;
+        try { s = (probe ?? new DriverListProbe(ReadDriverList))(); }
+        catch (Exception error) { return DriverListFailure(at, DriverReadAvailability(error)); }
+        if (s is null) return DriverListFailure(at, FactAvailability.ReadError);
+        if (s.Drivers < 0 || s.Signed < 0 || s.Unsigned < 0 || s.ProblemDevices < 0
+            || (long)s.Signed + s.Unsigned != s.Drivers)
+            return DriverListFailure(at, FactAvailability.ReadError, "驅動記錄總數、簽章分類或問題裝置計數無效；未發布摘要。");
+
         string problemDevices = s.ProblemDevicesCollected ? $"問題裝置 {s.ProblemDevices}" : "問題裝置未採集";
-        return new HardwareFact(DriverListKey, CatSystem, "設備驅動清單", $"驅動 {s.Drivers}、已簽章 {s.Signed}、未簽章 {s.Unsigned}、{problemDevices}。簽章核心復用；不列驅動名稱。", "個", "Win32_PnPSignedDriver（唯讀）", FactTrustLevel.Reported, false, at, s.Drivers);
+        string value = $"驅動 {s.Drivers}、已簽章 {s.Signed}、未簽章 {s.Unsigned}、{problemDevices}。簽章核心復用；不列驅動名稱。"
+            + "驅動數是 Win32_PnPSignedDriver 記錄數，不是唯一驅動套件數；簽章不構成安全判決。";
+        if (!s.EnumerationComplete || s.CollectionAvailability != FactAvailability.Present)
+        {
+            var availability = s.CollectionAvailability == FactAvailability.Present
+                ? FactAvailability.ReadError : s.CollectionAvailability;
+            return new(DriverListKey, CatSystem, "設備驅動清單", s.Drivers > 0
+                ? value + " 本批未完整列舉；以上僅為已保留記錄，不代表全機統計。"
+                : availability == FactAvailability.Unknown ? HardwareSnapshotService.UnknownStatusValue : "",
+                "個", "Win32_PnPSignedDriver.IsSigned（唯讀；部分列舉）", FactTrustLevel.Reported, false, at, null,
+                availability, s.CollectionReason ?? "本批驅動清單未完整確認；不沿用完整摘要或以零代填。");
+        }
+        return new(DriverListKey, CatSystem, "設備驅動清單", value, "個",
+            "Win32_PnPSignedDriver.IsSigned（唯讀；目前權限可見記錄；來源更新時間未知）",
+            FactTrustLevel.Reported, false, at, s.Drivers);
     }
 
     private static DriverListState ReadDriverList()
+        => CollectDriverListSnapshot(ReadDriverSignatureStates);
+
+    private static IEnumerable<bool?> ReadDriverSignatureStates()
+        => new DriverSignatureEnumerable();
+
+    private sealed class DriverSignatureEnumerable : IEnumerable<bool?>
     {
-        using var searcher = new ManagementObjectSearcher("SELECT IsSigned FROM Win32_PnPSignedDriver");
-        using var rows = searcher.Get();
-        return SummarizeDriverList(ReadDriverSignatureStates(rows));
+        public IEnumerator<bool?> GetEnumerator() => new DriverSignatureEnumerator();
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
-    private static IEnumerable<bool?> ReadDriverSignatureStates(ManagementObjectCollection rows)
+    private sealed class DriverSignatureEnumerator : IEnumerator<bool?>
     {
-        foreach (ManagementObject item in rows)
+        private ManagementObjectSearcher? _searcher;
+        private ManagementObjectCollection? _rows;
+        private System.Collections.IEnumerator? _rowEnumerator;
+        private bool _opened;
+        private bool _disposed;
+
+        public bool? Current { get; private set; }
+
+        object? System.Collections.IEnumerator.Current => Current;
+
+        public bool MoveNext()
         {
-            using (item)
-                yield return item["IsSigned"] is bool signed ? signed : null;
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            OpenIfNeeded();
+            if (!_rowEnumerator!.MoveNext())
+            {
+                Current = null;
+                return false;
+            }
+
+            if (_rowEnumerator.Current is not ManagementObject item)
+                throw new InvalidDataException("Driver inventory row was not a ManagementObject.");
+
+            Current = ReadDriverSignatureAndDispose(
+                () => item["IsSigned"] is bool signed ? signed : null,
+                item.Dispose);
+            return true;
+        }
+
+        public void Reset() => throw new NotSupportedException();
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+
+            var rowEnumerator = _rowEnumerator as IDisposable;
+            var rows = _rows;
+            var searcher = _searcher;
+            _rowEnumerator = null;
+            _rows = null;
+            _searcher = null;
+
+            DisposeDriverResources(rowEnumerator, rows, searcher);
+        }
+
+        private void OpenIfNeeded()
+        {
+            if (_opened) return;
+            _opened = true;
+            _searcher = new ManagementObjectSearcher("SELECT IsSigned FROM Win32_PnPSignedDriver");
+            _rows = _searcher.Get();
+            _rowEnumerator = _rows.GetEnumerator();
         }
     }
 
-    internal static DriverListState SummarizeDriverList(IEnumerable<bool?> signatureStates)
+    // Used by the native enumerator and its synthetic regression to prove an item read
+    // error remains primary when disposing that same item also fails.
+    internal static bool? ReadDriverSignatureAndDispose(Func<bool?> read, Action dispose)
+    {
+        bool? signature = null;
+        Exception? readError = null;
+        Exception? cleanupError = null;
+        try { signature = read(); }
+        catch (Exception error) { readError = error; }
+        try { dispose(); }
+        catch (Exception error) { cleanupError = error; }
+
+        if (readError is not null)
+        {
+            if (cleanupError is not null)
+                throw new DriverCollectionCleanupException(readError, cleanupError);
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(readError).Throw();
+        }
+        if (cleanupError is not null)
+            throw new DriverCollectionCleanupException(null, cleanupError);
+        return signature;
+    }
+
+    internal static void DisposeDriverResources(params IDisposable?[] resources)
+    {
+        List<Exception>? errors = null;
+        foreach (var resource in resources)
+        {
+            if (resource is null) continue;
+            try { resource.Dispose(); }
+            catch (Exception error) { (errors ??= []).Add(error); }
+        }
+        if (errors is null) return;
+        throw new DriverCollectionCleanupException(null,
+            errors.Count == 1 ? errors[0] : new AggregateException(errors));
+    }
+
+    private sealed class DriverCollectionCleanupException(Exception? operationError, Exception cleanupError)
+        : Exception(operationError is null
+            ? "Driver inventory resource cleanup failed."
+            : "Driver inventory operation and resource cleanup both failed.", operationError ?? cleanupError)
+    {
+        public Exception? OperationError { get; } = operationError;
+        public Exception CleanupError { get; } = cleanupError;
+    }
+
+    internal const int DriverInventoryRowLimit = 65536;
+    internal static readonly TimeSpan DriverInventoryReadBudget = TimeSpan.FromSeconds(5);
+    private const string DriverRowLimitExceededMessage = "Driver inventory row budget exceeded.";
+    private const string DriverSignatureStateInvalidMessage = "Driver signature state is missing or malformed.";
+    private sealed class DriverInventoryBudgetExceededException()
+        : TimeoutException("Driver inventory read budget exceeded.");
+
+    // The time/row bounds are cooperative checks between synchronous calls. Get/MoveNext,
+    // property access and disposal may block beyond this budget; no worker/retry is abandoned.
+    internal static DriverListState CollectDriverListSnapshot(Func<IEnumerable<bool?>> readRows,
+        Func<TimeSpan>? elapsed = null)
     {
         int drivers = 0, signed = 0, unsigned = 0;
-        foreach (bool? signatureState in signatureStates)
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        elapsed ??= () => System.Diagnostics.Stopwatch.GetElapsedTime(started);
+        IEnumerator<bool?>? enumerator = null;
+        Exception? enumerationError = null;
+        Exception? cleanupError = null;
+        try
         {
-            if (signatureState is null) throw new InvalidDataException("Driver signature state is missing.");
-            drivers++;
-            if (signatureState.Value) signed++; else unsigned++;
+            var rows = readRows();
+            enumerator = rows.GetEnumerator();
+            if (enumerator is null)
+                throw new InvalidDataException("Driver inventory enumerator was not created.");
+
+            while (true)
+            {
+                CheckBudget();
+                if (!enumerator.MoveNext())
+                    break;
+                bool? signatureState = enumerator.Current;
+                if (drivers == DriverInventoryRowLimit)
+                {
+                    enumerationError = new InvalidDataException(DriverRowLimitExceededMessage);
+                    break;
+                }
+                if (signatureState is null)
+                {
+                    enumerationError = new InvalidDataException(DriverSignatureStateInvalidMessage);
+                    break;
+                }
+                drivers++;
+                if (signatureState.Value) signed++; else unsigned++;
+            }
+            if (enumerationError is null)
+                CheckBudget();
         }
+        catch (Exception error)
+        {
+            enumerationError = error;
+        }
+        finally
+        {
+            if (enumerator is not null)
+            {
+                try { enumerator.Dispose(); }
+                catch (Exception error) { cleanupError = error; }
+            }
+        }
+
+        // Disposal is part of the bounded collection operation. A successful iterator
+        // cleanup that crosses the cooperative deadline must not publish a complete count.
+        if (enumerationError is null && cleanupError is null)
+        {
+            try { CheckBudget(); }
+            catch (Exception error) { enumerationError = error; }
+        }
+
+        if (enumerationError is not null || cleanupError is not null)
+        {
+            Exception classificationError = enumerationError ?? cleanupError!;
+            var availability = DriverReadAvailability(classificationError);
+            var reason = enumerationError is null
+                ? "驅動清單列舉完成後資源清理失敗；本批未完整確認，不發布全機計數。"
+                : DriverCollectionFailureReason(enumerationError);
+            if (enumerationError is not null && cleanupError is not null)
+                reason += " 列舉器剩餘資源清理亦失敗；本批仍維持原採集失敗分類。";
+            return new(drivers, signed, unsigned, 0)
+            {
+                ProblemDevicesCollected = false,
+                EnumerationComplete = false,
+                CollectionAvailability = availability,
+                CollectionReason = reason,
+            };
+        }
+
         return new(drivers, signed, unsigned, 0) { ProblemDevicesCollected = false };
+
+        void CheckBudget()
+        {
+            if (elapsed() >= DriverInventoryReadBudget)
+                throw new DriverInventoryBudgetExceededException();
+        }
     }
+
+    // Existing strict reducer remains strict for callers/tests that require a complete batch.
+    internal static DriverListState SummarizeDriverList(IEnumerable<bool?> signatureStates)
+    {
+        var snapshot = CollectDriverListSnapshot(() => signatureStates);
+        if (!snapshot.EnumerationComplete)
+            throw new InvalidDataException("Driver inventory batch is incomplete.");
+        return snapshot;
+    }
+
+    private static FactAvailability DriverReadAvailability(Exception error)
+    {
+        if (error is DriverCollectionCleanupException cleanupFailure)
+            return cleanupFailure.OperationError is null
+                ? FactAvailability.ReadError : DriverReadAvailability(cleanupFailure.OperationError);
+
+        return error is UnauthorizedAccessException or System.Security.SecurityException
+            || error is ManagementException { ErrorCode: ManagementStatus.AccessDenied }
+            || error is System.ComponentModel.Win32Exception { NativeErrorCode: 5 }
+            || error.HResult == unchecked((int)0x80070005)
+            ? FactAvailability.InsufficientPrivilege : FactAvailability.ReadError;
+    }
+
+    private static string DriverCollectionFailureReason(Exception error)
+    {
+        var cleanupFailure = error as DriverCollectionCleanupException;
+        if (cleanupFailure is { OperationError: null })
+            return "驅動清單資源清理失敗；本批未完整確認，不發布全機計數。";
+        Exception operationError = cleanupFailure?.OperationError ?? error;
+        string reason;
+        if (DriverReadAvailability(operationError) == FactAvailability.InsufficientPrivilege)
+            reason = "驅動清單來源明確拒絕存取；本批未完整列舉，不發布全機計數。";
+        else if (operationError is DriverInventoryBudgetExceededException)
+            reason = "驅動清單超出協作式讀取預算；未發布全機計數。";
+        else if (operationError is TimeoutException)
+            reason = "驅動清單來源讀取逾時；本批未完整確認，不發布全機計數。";
+        else if (operationError is OperationCanceledException)
+            reason = "驅動清單列舉取消；未發布全機計數。";
+        else if (operationError is InvalidDataException dataError
+            && string.Equals(dataError.Message, DriverRowLimitExceededMessage, StringComparison.Ordinal))
+            reason = $"驅動清單超出 {DriverInventoryRowLimit} 列協作式上限；未發布全機計數。";
+        else if (operationError is InvalidDataException)
+            reason = "驅動簽章欄缺失或格式無效；未發布全機計數。";
+        else
+            reason = "驅動清單列舉失敗；本批未完整確認，不發布全機計數。";
+
+        if (cleanupFailure is not null)
+            reason += " 資源清理亦失敗；本批仍維持原採集失敗分類。";
+        return reason;
+    }
+
+    private static HardwareFact DriverListFailure(DateTimeOffset at, FactAvailability availability, string? reason = null)
+        => Unavailable(at, DriverListKey, CatSystem, "設備驅動清單", availability, reason
+            ?? (availability == FactAvailability.InsufficientPrivilege
+                ? "驅動清單來源明確拒絕存取；未發布零值或部分摘要。"
+                : "驅動清單讀取失敗；未發布零值或部分摘要。"));
 
     public static HardwareFact RuleHistoryFact(DateTimeOffset at, RuleHistoryProbe? probe = null)
     {
