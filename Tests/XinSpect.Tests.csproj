@@ -25,6 +25,12 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
   </ItemGroup>
 
+  <!-- Source guards use the compiler shipped with this SDK; no production dependency. -->
+  <ItemGroup>
+    <Reference Include="Microsoft.CodeAnalysis" HintPath="$(MSBuildBinPath)/Roslyn/bincore/Microsoft.CodeAnalysis.dll" Private="true" />
+    <Reference Include="Microsoft.CodeAnalysis.CSharp" HintPath="$(MSBuildBinPath)/Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll" Private="true" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\XinSpect.csproj" />
     <ProjectReference Include="..\XinSpect.Decoders\XinSpect.Decoders.csproj" />

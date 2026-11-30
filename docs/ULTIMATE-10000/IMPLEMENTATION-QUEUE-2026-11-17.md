@@ -1,5 +1,7 @@
 # ULTIMATE-10000 實作佇列（2026-11-17）
 
+> 目前排序見 [2026-12-01 交接](HANDOFF-2026-12-01.md)。R388 已修三個探針族並加入服務庫語法掃描；下一批優先核實 ReadCi／ReadErrors／ReadAdvisory／ReadMrc／ReadDwpd／ReadBenchDrift。以下候選與數字保留歷史，不代表目前仍未套用。
+
 ## R372–382 聯合全套與後驗收口（2026-11-17，最新狀態）
 
 **本次完整回歸已實跑 9,420/9,420 通過，0失敗／略過，runner 8分1秒；2,151 來源／文件＋3份同輪 DLL 共2,154份 SHA-256 零漂移。** 範圍為已套 R372–382，排除 R364 blocked 來源及仍在 obj 的 R383–387。原證據 `obj/audit/r382/joint-final02/r382-full.trx`、`full-command-exit.json`、`freeze-verification.json`、`actual-full-result.json` 綁定真 counters、時間、source／DLL freeze；此 freeze 不在後驗文件更新後重新驗覆寫。baseline 由最近合格 R371 的9,257依本次真 full更新為9,420，8份公開文件／常數的精確差異與套用收據保留於 baseline-plan、baseline-applied.json；百科 Part11 原 bytes SHA78876283… 未改。

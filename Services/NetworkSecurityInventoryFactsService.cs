@@ -115,20 +115,31 @@ public static class NetworkSecurityInventoryFactsService
     private static FirewallState ReadFirewall()
     {
         int enabled = 0, disabled = 0, rules = 0;
-        try
+        // Enabled is CIM UInt16 (1=True, 2=False), not System.Boolean.
+        using (var s = new ManagementObjectSearcher(@"root\StandardCimv2", "SELECT Enabled FROM MSFT_NetFirewallProfile"))
+        using (var profiles = s.Get())
         {
-            using (var s = new ManagementObjectSearcher(@"root\StandardCimv2", "SELECT Enabled FROM MSFT_NetFirewallProfile"))
-                foreach (ManagementObject o in s.Get()) using (o)
-                {
-                    bool e = o["Enabled"] is bool b && b;
-                    if (e) enabled++; else disabled++;
-                }
-            using var r = new ManagementObjectSearcher(@"root\StandardCimv2", "SELECT Name FROM MSFT_NetFirewallRule");
-            foreach (ManagementObject o in r.Get()) using (o) rules++;
+            foreach (ManagementObject o in profiles) using (o)
+            {
+                bool e = DecodeFirewallEnabled(o["Enabled"]);
+                if (e) enabled++; else disabled++;
+            }
         }
-        catch { return new(0, 0, 0); }
+        if (enabled + disabled == 0) throw new InvalidDataException("No firewall profiles returned.");
+        using var r = new ManagementObjectSearcher(@"root\StandardCimv2", "SELECT InstanceID FROM MSFT_NetFirewallRule");
+        using var entries = r.Get();
+        foreach (ManagementObject o in entries) using (o) rules++;
         return new(enabled, disabled, rules);
-    }    public static HardwareFact CertFact(DateTimeOffset at, CertProbe? probe = null)
+    }
+
+    internal static bool DecodeFirewallEnabled(object? value) => value switch
+    {
+        ushort v when v == 1 => true,
+        ushort v when v == 2 => false,
+        _ => throw new InvalidDataException("Invalid MSFT_NetFirewallProfile.Enabled value/type."),
+    };
+
+    public static HardwareFact CertFact(DateTimeOffset at, CertProbe? probe = null)
     {
         CertState? s; try { s = (probe ?? new CertProbe(ReadCerts))(); } catch { s = null; }
         if (s is null) return Unavailable(at, CertKey, CatSecurity, "憑證信任店時間線", FactAvailability.ReadError, "根憑證存放區讀取失敗——不猜信任狀態");
@@ -177,41 +188,42 @@ public static class NetworkSecurityInventoryFactsService
 
     public static HardwareFact NetOffloadFact(DateTimeOffset at, NetOffloadProbe? probe = null)
     {
-        NetOffloadState? s; try { s = (probe ?? new NetOffloadProbe(ReadNetOffload))(); } catch { s = null; }
+        if (probe is null) return Unavailable(at, NetOffloadKey, CatNetwork, "卸載全表", FactAvailability.NotSupported, "本版未接入逐介面卸載狀態來源；未讀取不等於啟用或停用");
+        NetOffloadState? s; try { s = probe(); } catch { s = null; }
         if (s is null) return Unavailable(at, NetOffloadKey, CatNetwork, "卸載全表", FactAvailability.ReadError, "卸載設定讀取失敗——未提供不等於停用");
+        if (s.Rsc is not (0 or 1) && s.Uso is not (0 or 1) && s.Vmq is not (0 or 1) && s.Qos is not (0 or 1))
+            return Unavailable(at, NetOffloadKey, CatNetwork, "卸載全表", FactAvailability.Unknown, "未取得任何已確認的卸載狀態；未提供不等於停用");
         return new HardwareFact(NetOffloadKey, CatNetwork, "卸載全表", $"RSC {Flag(s.Rsc)}、USO {Flag(s.Uso)}、VMQ {Flag(s.Vmq)}、QoS {Flag(s.Qos)}。未提供不等於停用；只讀現況。", "", "網路卸載登錄（唯讀）", FactTrustLevel.Reported, false, at);
     }
 
     private static string Flag(int v) => v switch { 1 => "啟用", 0 => "停用", 2 => "未提供", _ => "未回報" };
 
-    private static NetOffloadState ReadNetOffload() => new(-1, -1, -1, -1);
-
     public static HardwareFact BluetoothFirmwareFact(DateTimeOffset at, BluetoothFirmwareProbe? probe = null)
     {
-        BluetoothFirmwareState? s; try { s = (probe ?? new BluetoothFirmwareProbe(ReadBluetoothFirmware))(); } catch { s = null; }
+        if (probe is null) return Unavailable(at, BluetoothFwKey, CatNetwork, "藍牙韌體版本", FactAvailability.NotSupported, "本版未接入藍牙韌體版本來源；未讀取不等於無線電 0 個");
+        BluetoothFirmwareState? s; try { s = probe(); } catch { s = null; }
         if (s is null) return Unavailable(at, BluetoothFwKey, CatNetwork, "藍牙韌體版本", FactAvailability.ReadError, "藍牙無線電列舉失敗——不猜韌體版本");
         return new HardwareFact(BluetoothFwKey, CatNetwork, "藍牙韌體版本", $"藍牙無線電 {s.Radios} 個，有韌體版本 {s.WithFirmwareVersion} 個。查無＝未收錄，不代表沒有韌體；不列裝置名稱。", "個", "Win32_PnPEntity（Bluetooth，唯讀）", FactTrustLevel.Reported, false, at, s.Radios);
     }
 
-    private static BluetoothFirmwareState ReadBluetoothFirmware() => new(0, 0);
-
     public static HardwareFact PrinterFirmwareFact(DateTimeOffset at, PrinterFirmwareProbe? probe = null)
     {
-        PrinterFirmwareState? s; try { s = (probe ?? new PrinterFirmwareProbe(ReadPrinterFirmware))(); } catch { s = null; }
+        if (probe is null) return Unavailable(at, PrinterFwKey, CatNetwork, "印表機韌體聚合", FactAvailability.NotSupported, "本版未接入印表機韌體版本來源；未讀取不等於印表機 0 台");
+        PrinterFirmwareState? s; try { s = probe(); } catch { s = null; }
         if (s is null) return Unavailable(at, PrinterFwKey, CatNetwork, "印表機韌體聚合", FactAvailability.ReadError, "印表機列舉失敗——不猜韌體版本");
         return new HardwareFact(PrinterFwKey, CatNetwork, "印表機韌體聚合", $"印表機 {s.Printers} 台，有韌體版本 {s.WithFirmwareVersion} 台；缺源如實列缺源。", "台", "Win32_Printer（唯讀）", FactTrustLevel.Reported, false, at, s.Printers);
     }
 
-    private static PrinterFirmwareState ReadPrinterFirmware() => new(0, 0);
-
     public static HardwareFact AudioDriftFact(DateTimeOffset at, AudioDriftProbe? probe = null)
     {
-        AudioDriftState? s; try { s = (probe ?? new AudioDriftProbe(ReadAudioDrift))(); } catch { s = null; }
-        if (s is null) return Unavailable(at, AudioDriftKey, CatAudio, "時鐘漂移量測", FactAvailability.NotApplicable, "沒有可比較的音訊與主機時鐘樣本");
+        if (probe is null) return Unavailable(at, AudioDriftKey, CatAudio, "時鐘漂移量測", FactAvailability.NotSupported, "本版未接入音訊裝置與主機時鐘成對樣本；未量測不等於漂移 0 ppm");
+        AudioDriftState? s; try { s = probe(); } catch { s = null; }
+        if (s is null) return Unavailable(at, AudioDriftKey, CatAudio, "時鐘漂移量測", FactAvailability.Unknown, "沒有可比較的音訊與主機時鐘樣本");
+        if (!double.IsFinite(s.SampleSeconds) || s.SampleSeconds <= 0 || !double.IsFinite(s.HostMs) || s.HostMs <= 0
+            || !double.IsFinite(s.DeviceMs) || s.DeviceMs <= 0 || !double.IsFinite(s.DriftPpm))
+            return Unavailable(at, AudioDriftKey, CatAudio, "時鐘漂移量測", FactAvailability.ReadError, "音訊漂移樣本的期間與兩時鐘增量須為有限正值，漂移須為有限值");
         return new HardwareFact(AudioDriftKey, CatAudio, "時鐘漂移量測", $"樣本 {s.SampleSeconds:0.#} 秒；主機 {s.HostMs:0.###} ms、裝置 {s.DeviceMs:0.###} ms、漂移 {s.DriftPpm:0.##} ppm。量測是取樣結果，不是長期保證。", "ppm", "Stopwatch＋音訊裝置時間戳（唯讀）", FactTrustLevel.Measured, false, at, s.DriftPpm);
     }
-
-    private static AudioDriftState ReadAudioDrift() => new(0, 0, 0, 0);
 
     public static HardwareFact PowerEventFact(DateTimeOffset at, PowerEventProbe? probe = null)
     {
@@ -223,18 +235,14 @@ public static class NetworkSecurityInventoryFactsService
     private static PowerEventState ReadPowerEvents()
     {
         int k41 = 0, u1074 = 0, d6008 = 0;
-        try
+        var log = new System.Diagnostics.Eventing.Reader.EventLogQuery("System", System.Diagnostics.Eventing.Reader.PathType.LogName,
+            "*[System[(EventID=41 or EventID=1074 or EventID=6008)]]") { ReverseDirection = true };
+        using var reader = new System.Diagnostics.Eventing.Reader.EventLogReader(log);
+        for (int i = 0; i < 500; i++)
         {
-            var log = new System.Diagnostics.Eventing.Reader.EventLogQuery("System", System.Diagnostics.Eventing.Reader.PathType.LogName,
-                "*[System[(EventID=41 or EventID=1074 or EventID=6008)]]") { ReverseDirection = true };
-            using var reader = new System.Diagnostics.Eventing.Reader.EventLogReader(log);
-            for (int i = 0; i < 500; i++)
-            {
-                using var e = reader.ReadEvent(); if (e is null) break;
-                if (e.Id == 41) k41++; else if (e.Id == 1074) u1074++; else if (e.Id == 6008) d6008++;
-            }
+            using var e = reader.ReadEvent(); if (e is null) break;
+            if (e.Id == 41) k41++; else if (e.Id == 1074) u1074++; else if (e.Id == 6008) d6008++;
         }
-        catch { return new(0, 0, 0); }
         return new(k41, u1074, d6008);
     }
 

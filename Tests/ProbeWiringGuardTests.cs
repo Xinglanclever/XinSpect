@@ -1,5 +1,13 @@
 using System;
 using System.Linq;
+using System.Collections.Generic;
+using System.IO;
+using System.Text.Json;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Xunit;
 using XinSpect;
 
@@ -15,14 +23,156 @@ namespace XinSpect.Tests;
 /// 覆蓋掃描也會算它已覆蓋。
 /// </para>
 /// <para>
-/// <b>這條守門測的是「該服務是否有真實讀取器」</b>，不是「有沒有被呼叫」——
-/// 有明確共識的「閘門型」事實（如 <c>dl.stack</c> 只宣告同意狀態）不算死路，
-/// 它們的預設常數<b>就是</b>語意（未取得同意）。所以要嘛讀取器是真的，
-/// 要嘛這把鍵被列在下面的白名單裡並寫明為什麼。
+/// 掃描全 Services 樹的常數讀取器、預設探針、常數短路、零值錯誤回退及零量測＋動態樣本數。
+/// 這是語法分流，不是資料流、可達性或硬體支援證明。既存命中逐方法指紋記在
+/// PROBE-WIRING-DEBT.json；pending-review 不是核准的豁免，不能算已實作。
+/// 安全拒絕後端與成功狀態布林也可能命中，需逐案核實。舊閘門測試保留於下。
 /// </para>
 /// </summary>
 public class ProbeWiringGuardTests
 {
+    internal sealed record Finding(string File, string Member, string Rule, string Fingerprint);
+
+    // Syntax-only triage, not reachability or measurement proof. Scan every service,
+    // including subdirectories, rather than pinning only one historical example.
+    internal static IEnumerable<Finding> Scan(string file, string source)
+    {
+        var tree = CSharpSyntaxTree.ParseText(source);
+        Assert.DoesNotContain(tree.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
+        foreach (var method in tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>())
+        {
+            string owner = string.Join(".", method.Ancestors().OfType<TypeDeclarationSyntax>()
+                .Reverse().Select(t => t.Identifier.ValueText));
+            string member = owner + "." + method.Identifier.ValueText;
+            string fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+                method.WithoutTrivia().NormalizeWhitespace().ToFullString()))).ToLowerInvariant();
+            // Exclude lambdas/local functions: their return values are not the reader's.
+            var nodes = method.DescendantNodes(n => n is not AnonymousFunctionExpressionSyntax
+                && n is not LocalFunctionStatementSyntax).ToArray();
+            if (method.Identifier.ValueText.StartsWith("Read", StringComparison.Ordinal))
+            {
+                var returns = method.ExpressionBody is { } arrow
+                    ? new[] { arrow.Expression }
+                    : nodes.OfType<ReturnStatementSyntax>().Select(r => r.Expression).ToArray();
+                if (returns.Length > 0 && returns.All(e => e is not null && Constant(e)))
+                    yield return new(file, member, "constant-reader", fingerprint);
+                if (returns.Any(e => e is not null && Unwrap(e) is TupleExpressionSyntax tuple
+                        && tuple.Arguments.Count > 1 && IsZero(tuple.Arguments[0].Expression)
+                        && !Constant(tuple)))
+                    yield return new(file, member, "zero-measurement-with-metadata", fingerprint);
+            }
+            foreach (var binary in nodes.OfType<BinaryExpressionSyntax>())
+                if ((binary.IsKind(SyntaxKind.LogicalAndExpression)
+                        && (IsBool(binary.Left, false) || IsBool(binary.Right, false)))
+                    || (binary.IsKind(SyntaxKind.LogicalOrExpression)
+                        && (IsBool(binary.Left, true) || IsBool(binary.Right, true))))
+                    yield return new(file, member, "constant-short-circuit", fingerprint);
+            foreach (var coalesce in nodes.OfType<BinaryExpressionSyntax>()
+                         .Where(b => b.IsKind(SyntaxKind.CoalesceExpression)))
+                if (Unwrap(coalesce.Right) is ParenthesizedLambdaExpressionSyntax lambda
+                    && lambda.ExpressionBody is { } body && Constant(body))
+                    yield return new(file, member, "constant-default-probe", fingerprint);
+            foreach (var clause in nodes.OfType<CatchClauseSyntax>())
+                if (clause.Block.DescendantNodes().OfType<ReturnStatementSyntax>()
+                    .Any(r => r.Expression is { } e && ZeroAggregate(e)))
+                    yield return new(file, member, "zero-on-error", fingerprint);
+        }
+    }
+
+    private static ExpressionSyntax Unwrap(ExpressionSyntax e)
+        => e is ParenthesizedExpressionSyntax p ? Unwrap(p.Expression) : e;
+
+    private static bool IsBool(ExpressionSyntax e, bool value)
+        => Unwrap(e).IsKind(value ? SyntaxKind.TrueLiteralExpression : SyntaxKind.FalseLiteralExpression);
+
+    private static bool IsZero(ExpressionSyntax e)
+        => Unwrap(e) is LiteralExpressionSyntax l && l.IsKind(SyntaxKind.NumericLiteralExpression)
+            && Convert.ToDouble(l.Token.Value, System.Globalization.CultureInfo.InvariantCulture) == 0;
+
+    private static bool ZeroAggregate(ExpressionSyntax e)
+    {
+        var args = Unwrap(e) switch {
+            TupleExpressionSyntax t => t.Arguments,
+            ImplicitObjectCreationExpressionSyntax n => n.ArgumentList.Arguments,
+            ObjectCreationExpressionSyntax n when n.ArgumentList is not null => n.ArgumentList.Arguments,
+            _ => default,
+        };
+        return args.Count > 0 && args.All(a => IsZero(a.Expression));
+    }
+
+    private static bool Constant(ExpressionSyntax expression)
+    {
+        var e = Unwrap(expression);
+        return e switch
+        {
+            LiteralExpressionSyntax => true,
+            DefaultExpressionSyntax => true,
+            PrefixUnaryExpressionSyntax p => Constant(p.Operand),
+            TupleExpressionSyntax t => t.Arguments.All(a => Constant(a.Expression)),
+            ImplicitObjectCreationExpressionSyntax n => n.Initializer is null
+                && n.ArgumentList.Arguments.All(a => Constant(a.Expression)),
+            ObjectCreationExpressionSyntax n => n.Initializer is null && n.ArgumentList is { } args
+                && args.Arguments.All(a => Constant(a.Expression)),
+            CastExpressionSyntax c => Constant(c.Expression),
+            _ => false,
+        };
+    }
+
+    private static string Root()
+    {
+        var d = new DirectoryInfo(AppContext.BaseDirectory);
+        while (d is not null && !File.Exists(Path.Combine(d.FullName, "XinSpect.csproj"))) d = d.Parent;
+        return d?.FullName ?? throw new InvalidOperationException("Repository root not found.");
+    }
+
+    [Fact]
+    public void Scanner_catches_constant_readers_and_defaults_but_ignores_comments_and_real_readers()
+    {
+        const string source = """
+            class P {
+              object ReadZero() => new S(0, 0);
+              object ReadNull() { return null; }
+              bool ReadDisabled() { return Enabled && false; }
+              object Fact(System.Func<object> probe = null) => (probe ?? (() => (0, 0)))();
+              object ReadReal() => ReadHardware();
+              object ReadPartial() { try { return ReadHardware(); } catch { return null; } }
+              object ReadFakeSamples() => (0, System.Environment.ProcessorCount);
+              object ReadFailed() { try { return ReadHardware(); } catch { return new S(0, 0); } }
+              // object ReadComment() => new S(0, 0);
+              string Text() => "object ReadText() => new S(0, 0);";
+            }
+            """;
+        var findings = Scan("synthetic.cs", source).ToArray();
+        Assert.Equal(6, findings.Length);
+        Assert.Contains(findings, f => f.Member == "P.ReadZero" && f.Rule == "constant-reader");
+        Assert.Contains(findings, f => f.Member == "P.ReadNull" && f.Rule == "constant-reader");
+        Assert.Contains(findings, f => f.Member == "P.ReadDisabled" && f.Rule == "constant-short-circuit");
+        Assert.Contains(findings, f => f.Member == "P.Fact" && f.Rule == "constant-default-probe");
+        Assert.Contains(findings, f => f.Member == "P.ReadFakeSamples" && f.Rule == "zero-measurement-with-metadata");
+        Assert.Contains(findings, f => f.Member == "P.ReadFailed" && f.Rule == "zero-on-error");
+    }
+
+    [Fact]
+    public void Service_library_probe_findings_match_recorded_debt_without_silent_growth()
+    {
+        string root = Root();
+        var findings = Directory.EnumerateFiles(Path.Combine(root, "Services"), "*.cs", SearchOption.AllDirectories)
+            .SelectMany(p => Scan(Path.GetRelativePath(root, p).Replace('\\', '/'), File.ReadAllText(p)))
+            .Distinct().OrderBy(f => f.File).ThenBy(f => f.Member).ThenBy(f => f.Rule).ToArray();
+        Console.WriteLine(JsonSerializer.Serialize(findings));
+        Assert.DoesNotContain(findings, f => f.File is "Services/FinalInventoryFactsService.cs"
+            or "Services/MeasurementMethodologyFactsService.cs" or "Services/NetworkSecurityInventoryFactsService.cs");
+        var path = Path.Combine(root, "docs", "ULTIMATE-10000", "PROBE-WIRING-DEBT.json");
+        var reviewed = JsonSerializer.Deserialize<ReviewedFinding[]>(File.ReadAllText(path))!;
+        Assert.All(reviewed, r => Assert.False(string.IsNullOrWhiteSpace(r.Reason)));
+        Assert.All(reviewed, r => Assert.Contains(r.Status, new[] { "pending-review", "by-design" }));
+        Assert.Equal(reviewed.Length, reviewed.Select(r => new Finding(r.File, r.Member, r.Rule, r.Fingerprint)).Distinct().Count());
+        Assert.Equal(reviewed.Select(r => new Finding(r.File, r.Member, r.Rule, r.Fingerprint))
+            .OrderBy(f => f.File).ThenBy(f => f.Member).ThenBy(f => f.Rule), findings);
+    }
+
+    internal sealed record ReviewedFinding(string File, string Member, string Rule, string Fingerprint, string Status, string Reason);
+
     /// <summary>
     /// 明文豁免：這些鍵的「讀取器」刻意是常數，因為它們陳述的是<b>意圖或閘門狀態</b>，
     /// 而不是可量測的機器事實。每一條都要寫得出理由。

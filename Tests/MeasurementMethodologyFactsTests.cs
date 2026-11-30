@@ -15,7 +15,7 @@ public class MeasurementMethodologyFactsTests
     public void DPC_未啟動ETW不宣稱()
     {
         var f = MeasurementMethodologyFactsService.DpcFact(At, () => null);
-        Assert.Equal(FactAvailability.NotApplicable, f.Availability);
+        Assert.Equal(FactAvailability.Unknown, f.Availability);
         Assert.Contains("session 有開銷", f.UnavailableReason);
     }
 
@@ -47,7 +47,7 @@ public class MeasurementMethodologyFactsTests
     public void 風扇曲線_樣本不足不宣稱()
     {
         var f = MeasurementMethodologyFactsService.FanCurveFact(At, () => (2, 0));
-        Assert.Equal(FactAvailability.NotApplicable, f.Availability);
+        Assert.Equal(FactAvailability.Unknown, f.Availability);
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public class MeasurementMethodologyFactsTests
     public void 核心間延遲_樣本不足不宣稱()
     {
         var f = MeasurementMethodologyFactsService.CoreLatFact(At, () => (0, 1));
-        Assert.Equal(FactAvailability.NotApplicable, f.Availability);
+        Assert.Equal(FactAvailability.Unknown, f.Availability);
     }
 
     [Fact]
@@ -77,7 +77,7 @@ public class MeasurementMethodologyFactsTests
     public void 內容切換_未量不宣稱()
     {
         var f = MeasurementMethodologyFactsService.CtxSwFact(At, () => null);
-        Assert.Equal(FactAvailability.NotApplicable, f.Availability);
+        Assert.Equal(FactAvailability.Unknown, f.Availability);
     }
 
     [Fact]
@@ -92,7 +92,7 @@ public class MeasurementMethodologyFactsTests
     public void 中斷親和_無樣本不推論()
     {
         var f = MeasurementMethodologyFactsService.IrqAffFact(At, () => (0, 0));
-        Assert.Equal(FactAvailability.NotApplicable, f.Availability);
+        Assert.Equal(FactAvailability.Unknown, f.Availability);
     }
 
     [Fact]
@@ -123,7 +123,7 @@ public class MeasurementMethodologyFactsTests
     public void PSU效率_缺資料不估()
     {
         var f = MeasurementMethodologyFactsService.PsuEffFact(At, () => null);
-        Assert.Equal(FactAvailability.NotApplicable, f.Availability);
+        Assert.Equal(FactAvailability.Unknown, f.Availability);
         Assert.Contains("缺一不估", f.UnavailableReason);
     }
 
@@ -150,5 +150,25 @@ public class MeasurementMethodologyFactsTests
         foreach (string k in keys) Assert.Contains(facts, f => f.Key == k);
         Assert.Equal(10, facts.Count);
         Assert.Equal(10, facts.Select(f => f.Key).Distinct(StringComparer.Ordinal).Count());
+    }
+
+    [Fact]
+    public void Missing_collectors_do_not_invent_topology_or_measurements()
+    {
+        var facts = MeasurementMethodologyFactsService.Collect(At);
+        Assert.All(facts, f => { Assert.Equal(FactAvailability.NotSupported, f.Availability);
+            Assert.Null(f.NumericValue); Assert.Empty(f.Value); });
+        Assert.Equal(FactAvailability.Unknown, MeasurementMethodologyFactsService.XNumaFact(At, () => null).Availability);
+    }
+
+    [Theory]
+    [InlineData(0)] [InlineData(-1)] [InlineData(double.NaN)] [InlineData(double.PositiveInfinity)]
+    public void Invalid_measured_values_are_not_present(double value)
+    {
+        var latency = MeasurementMethodologyFactsService.CoreLatFact(At, () => (value, 2));
+        var bandwidth = MeasurementMethodologyFactsService.XNumaFact(At, () => (value, 2));
+        Assert.Equal(FactAvailability.ReadError, latency.Availability);
+        Assert.Equal(FactAvailability.ReadError, bandwidth.Availability);
+        Assert.Null(latency.NumericValue); Assert.Null(bandwidth.NumericValue);
     }
 }

@@ -1,5 +1,9 @@
 # XinSpect Agent Instructions
 
+## 目前入口：R388（2026-12-01）
+
+先讀 docs/ULTIMATE-10000/HANDOFF-2026-12-01.md 及 ROUND-388-PROBE-TRUTH-2026-12-01.md。本輪修正 A17/A19 三族預設假讀數與防火牆真實讀取，完整回歸 10,218/10,218、0 失敗／略過；2,240 份來源／設定／文件及 8 DLL 零漂移。舊 11-17 段落是歷史，不能把 R383–387 的候選照抄成現況。語法債務帳仍有 184 待核實／12 設計行為，不是全部修好或 U10000 完成率。版號維持 3.36，尚未建立新發行版；後補文件／基線另以 fresh 輸出實跑 292/292、0 失敗／略過，2,241 份輸入與 8 DLL 零漂移；證據見 postdocs06，不覆寫 full01。
+
 ## R372–382 聯合全套與後驗收口（2026-11-17，最新狀態）
 
 **本次完整回歸已實跑 9,420/9,420 通過，0失敗／略過，runner 8分1秒；2,151 來源／文件＋3份同輪 DLL 共2,154份 SHA-256 零漂移。** 範圍為已套 R372–382，排除 R364 blocked 來源及仍在 obj 的 R383–387。原證據 `obj/audit/r382/joint-final02/r382-full.trx`、`full-command-exit.json`、`freeze-verification.json`、`actual-full-result.json` 綁定真 counters、時間、source／DLL freeze；此 freeze 不在後驗文件更新後重新驗覆寫。baseline 由最近合格 R371 的9,257依本次真 full更新為9,420，8份公開文件／常數的精確差異與套用收據保留於 baseline-plan、baseline-applied.json；百科 Part11 原 bytes SHA78876283… 未改。

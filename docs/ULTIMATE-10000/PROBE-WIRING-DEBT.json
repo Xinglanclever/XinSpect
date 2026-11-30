@@ -1,0 +1,1570 @@
+[
+  {
+    "File": "Services/AcpiDeepFactsService.cs",
+    "Member": "AcpiDeepFactsService.BgrtFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "68a995ee58b65d1209520da359f666f4ca82c61ec2246a8cfc37981d18b5b26b",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/AcpiDeepFactsService.cs",
+    "Member": "AcpiDeepFactsService.Dbg2Fact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "8d5ebe591b5638ed6265d94b32ed5e28c02c5d099be255167e04eeed293ec4b7",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/AcpiDeepFactsService.cs",
+    "Member": "AcpiDeepFactsService.DsmFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "e74a8e16fd3a85ae135fa66bf591678032745e56b277de075abd896f81ad0ae3",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/AcpiDeepFactsService.cs",
+    "Member": "AcpiDeepFactsService.PowerResourceFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "1558b116185bf6ef571309d086f578ad80f89ef1df1946bc9de3b203e634e2b0",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/AcpiDeepFactsService.cs",
+    "Member": "AcpiDeepFactsService.SpcrFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "3ad6b8f5b350005798bc4e4fbf26bab7782eb02dff780356dc4b4d16301488e0",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/AcpiDeepFactsService.cs",
+    "Member": "AcpiDeepFactsService.TablesSummaryFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "9294af31fcd8805cc916824e7394e10c09754afc6fabcb13124e9610fae9be13",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/BaselineForecastFactsService.cs",
+    "Member": "BaselineForecastFactsService.BootFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "cfbfd3cb0655b58712f9f62316833156c47c51ba96c32065fc4f84504567506e",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/BaselineForecastFactsService.cs",
+    "Member": "BaselineForecastFactsService.QualityFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "334b821a35b2fd3308205c0b6d781653dadd662741c8016d08826d7b484effc4",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/BaselineForecastFactsService.cs",
+    "Member": "BaselineForecastFactsService.SeasonFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "70fdbfa5d8902ee6390c5e29dfde391f85e01031506379a8d02c20b1607748df",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/BaselineForecastFactsService.cs",
+    "Member": "BaselineForecastFactsService.TempForecastFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "a850ddde908e2610b6e4f5b172ca1c687cc65d2056d69120898e793bb1ce77de",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/BlueSquadron/SecurityPostureService.cs",
+    "Member": "SecurityPostureService.ReadStaleDriverCertsClean",
+    "Rule": "constant-reader",
+    "Fingerprint": "27f5fb67fb68921be7359f08a3774ed9d25f7fa5a7ce70b29bb0f9fd32ea9f7b",
+    "Status": "by-design",
+    "Reason": "沒有可靠的過期憑證判決來源，刻意回 null 使安全判決維持無法評估。"
+  },
+  {
+    "File": "Services/BusDeepDiveFactsService.cs",
+    "Member": "BusDeepDiveFactsService.ReadCxl",
+    "Rule": "constant-reader",
+    "Fingerprint": "39f012ab0ad551847c1f09e35549ea40722d8c43179210274a36ab1a42686c39",
+    "Status": "pending-review",
+    "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/BusDeepDiveFactsService.cs",
+    "Member": "BusDeepDiveFactsService.TbRouteFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "b90e353672c435977345a4a8cfb7ae158cbdeeffe63f841dce42b1596394a508",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/BusDeepDiveFactsService.cs",
+    "Member": "BusDeepDiveFactsService.UsbDescFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "38120294310cd809cfe33dead85a0cf1e43ec30f5ad8da91d70f08f99a8dd92d",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/BusDeepDiveFactsService.cs",
+    "Member": "BusDeepDiveFactsService.UsbSpeedHistFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "7140dd804d0e50673e4bb0e061b0976af09add843bf9806b629008b791a8c696",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/DataSecurityDeepFactsService.cs",
+    "Member": "DataSecurityDeepFactsService.CertUpdateFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "2f1daee6ea833f07b0f116c63837fe0f6984106551c09690325d98354a4a2d3e",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/DataSecurityDeepFactsService.cs",
+    "Member": "DataSecurityDeepFactsService.DevPolFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "2f59bd4bb9d948d1412ef33838be10408bb806bff4b82e7e4a2582c5e8c558ba",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/DataSecurityDeepFactsService.cs",
+    "Member": "DataSecurityDeepFactsService.SacFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "5175eee1f7ad1ecf11f60df901fdbe3887184090ccab48863609bfe3253374fd",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/DataSecurityDeepFactsService.cs",
+    "Member": "DataSecurityDeepFactsService.SelfSignedFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "f08e22294d5ea93bdf646bab35fa774a4ca4ad6714b4acfc99a3b43ea1e2f391",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/DeepBenchMethodology2FactsService.cs",
+    "Member": "DeepBenchMethodology2FactsService.BaselineFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "a7343c3fa3ff125c2de0d9f04efb30c3bca0e50cd230a719dee6d3ab828d80e1",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/DeepBenchMethodology2FactsService.cs",
+    "Member": "DeepBenchMethodology2FactsService.FanZonesFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "9a4215bbd795f3152424940d76e1103a3ec5cf84ea360afce1b873f5252627ff",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/DeepBenchMethodology2FactsService.cs",
+    "Member": "DeepBenchMethodology2FactsService.GpuFp16Fact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "8cf08e04d7708fe527f00673005f0e04e6fde6f9875a0d23157158af34ae2133",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/DeepBenchMethodology2FactsService.cs",
+    "Member": "DeepBenchMethodology2FactsService.GradeFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "310566d78f2ac7c2a4b6dd7a703a0321a301d2437a16fb21f613db48d2b8389a",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/DeepBenchMethodology2FactsService.cs",
+    "Member": "DeepBenchMethodology2FactsService.PingFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "09dbfed890531aa3e4911edd2ac362cb587cdba3ec68a9456cb9254dc20334ba",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/DeepBenchMethodology2FactsService.cs",
+    "Member": "DeepBenchMethodology2FactsService.ReadBenchDrift",
+    "Rule": "constant-reader",
+    "Fingerprint": "80ef56119cd3c21acb98c40737a5d64f4ce8e8407bab7aef30745ff2b090ba76",
+    "Status": "pending-review",
+    "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/DeepBenchMethodology2FactsService.cs",
+    "Member": "DeepBenchMethodology2FactsService.ReadShare",
+    "Rule": "zero-on-error",
+    "Fingerprint": "46a0d1f205705bdb3e4810ba67362c20f2c5d0b25b628bbdea860320fac831fe",
+    "Status": "pending-review",
+    "Reason": "catch 回零值 aggregate；尚須核實是否有可見錯誤狀態及部分結果處理。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/DeepBenchMethodology2FactsService.cs",
+    "Member": "DeepBenchMethodology2FactsService.SurfaceFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "4d81e77be0bc862a97b1c1f41b1062ed2f530d6c38350665a4d38bf58f15e406",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/DeepBenchMethodology2FactsService.cs",
+    "Member": "DeepBenchMethodology2FactsService.UsbThroughputFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "96b408b5f3748807be387a1734c3df9d53dfe31fa42f1bbe8c43c9d53a2208a6",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/DeepBenchSecondWaveFactsService.cs",
+    "Member": "DeepBenchSecondWaveFactsService.JitterFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "dffaf74c0f9c581d14771551b412684af0f40a30b82abc245b8fbb3fdfd7ffb5",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/DeepBenchSecondWaveFactsService.cs",
+    "Member": "DeepBenchSecondWaveFactsService.MatrixFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "5876b817a2fdbc794f4eabc46803b20722e3f560f0e23854aa1ce6e4079758b0",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/DeepBenchSecondWaveFactsService.cs",
+    "Member": "DeepBenchSecondWaveFactsService.MemHoldFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "39e40719bbecd8301fc50408c4e4ffbcdce521fccef7482ff4cb7d9b487457df",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/DeepBenchSecondWaveFactsService.cs",
+    "Member": "DeepBenchSecondWaveFactsService.NightlyFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "3775987026228e8e9f432108bf0981b7223e8d15b71bf11aa50f7d1a027df65e",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/DeepBenchSecondWaveFactsService.cs",
+    "Member": "DeepBenchSecondWaveFactsService.PFreqFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "ee7548f72c4b8a24e719bf953b60be4935e4d3c285eb8fd921adfaf298f9711c",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/DeepBenchSecondWaveFactsService.cs",
+    "Member": "DeepBenchSecondWaveFactsService.RawPackFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "7365760d5aaefedb5e5914ba0475e3b55c14590ee8065285ef7f290d78e235eb",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/DeepBenchSecondWaveFactsService.cs",
+    "Member": "DeepBenchSecondWaveFactsService.ReadBattery",
+    "Rule": "zero-measurement-with-metadata",
+    "Fingerprint": "69511dd36cf13572aa8ea334baf4827db0470ab8dc401f50bccfdf2a30381037",
+    "Status": "pending-review",
+    "Reason": "回傳 tuple 首欄為 0，其餘欄含動態資訊；尚須核實數值定義及來源。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/DeepBenchSecondWaveFactsService.cs",
+    "Member": "DeepBenchSecondWaveFactsService.ThermRespFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "69f1670e6b189c1abef7a84311a5a282e91409d0c42b2781cfcfef2885fa7d68",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/DeepBenchSecondWaveFactsService.cs",
+    "Member": "DeepBenchSecondWaveFactsService.UpsFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "dde94c8727459b1ae942ded1377f4ea94811b6efcb9d176d6afbd86247f613fc",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/DeepBenchSecondWaveFactsService.cs",
+    "Member": "DeepBenchSecondWaveFactsService.VdroopFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "ff41f3f0004d95cc58bc2f61f184de2fc0cb6ee670b98e4904e8e9fc6a6ab4f0",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/DevDiagAndCorrelationFactsService.cs",
+    "Member": "DevDiagAndCorrelationFactsService.CorrelationFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "7a47ee60971bc20e31eae8b7dd01af26c6071826489e780107240e0c44bfacea",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/DevDiagAndCorrelationFactsService.cs",
+    "Member": "DevDiagAndCorrelationFactsService.HandleLeakFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "48ab8d9d62292a47d97a3535b4308dffc9f27dd0ceb23a7cb249a140f252ceae",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/DevDiagAndCorrelationFactsService.cs",
+    "Member": "DevDiagAndCorrelationFactsService.PatternFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "219ef59b0d019e1d4d57b92cebf53d6299092c4d1be71c3b61291a11c1540eec",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/DevDiagAndCorrelationFactsService.cs",
+    "Member": "DevDiagAndCorrelationFactsService.PerProcessDllFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "e59a4c244025f63b518bb6c181163ec23ffb13988c63a7f59d96caf6f242e1ce",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/EngineeringGovernance2FactsService.cs",
+    "Member": "EngineeringGovernance2FactsService.CoverageFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "9c2a927738fca6c1fa155acded539b981aa17d72efb11f1aad8e22a604fe1a6c",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/EngineeringGovernance2FactsService.cs",
+    "Member": "EngineeringGovernance2FactsService.DocsLinksFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "f7a31be64d898357e8392c93d6df7cb6b601bb61fbaf3d9eaa0e869ed67fa848",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/EngineeringGovernance2FactsService.cs",
+    "Member": "EngineeringGovernance2FactsService.FuzzFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "0dfc95093709fcdaaa4920a79d9306d4148ebbbd38b256bf1cb12ec140b37f92",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/EngineeringGovernance2FactsService.cs",
+    "Member": "EngineeringGovernance2FactsService.PageNavFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "a2bea2f1629876d070f171a318fdc3cee7dcdb6aef31aba7c5bee0bfa6c0ea76",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/EngineeringGovernance2FactsService.cs",
+    "Member": "EngineeringGovernance2FactsService.PerfRegressFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "7e3fd7ea2b45b386492c98d33cf131502cdc991a09ae890c3bb4ec556935aada",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/EngineeringGovernance2FactsService.cs",
+    "Member": "EngineeringGovernance2FactsService.PrTemplateFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "c491cf3afa0bd6d4a15f3e6d4a2fb2b268ecaf588c8548c931392b2a8589789e",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/EngineeringGovernance2FactsService.cs",
+    "Member": "EngineeringGovernance2FactsService.ReadCi",
+    "Rule": "constant-reader",
+    "Fingerprint": "70ca4f3c6cb9de60e58b4c3cd67fab6f8bf19b856fef7d5024fca9bef52236c2",
+    "Status": "pending-review",
+    "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/EngineeringGovernance2FactsService.cs",
+    "Member": "EngineeringGovernance2FactsService.RealCorpusFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "0fbbad55e45b45b4c2f35f651b767a67c7313ba72aee9f1b0edb1e363c6d8849",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/EngineeringGovernance2FactsService.cs",
+    "Member": "EngineeringGovernance2FactsService.SecurityFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "bf51cb54719fa9d126776d2500181e5276a8c4a645042a8a91cbc9e6bab4341c",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/EngineeringGovernance2FactsService.cs",
+    "Member": "EngineeringGovernance2FactsService.SnapshotMatrixFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "79ebd577c4bba24b7fae731360513cb4830b50709f45d210337ce41b1bdf40dc",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/EngineeringGovernance2FactsService.cs",
+    "Member": "EngineeringGovernance2FactsService.WinBranchFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "66f5f220bc58a3cc14728c706a54deb4ea32ebd50fd98299d04f2ea547d8a84d",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/EngineeringGovernanceFactsService.cs",
+    "Member": "EngineeringGovernanceFactsService.CorpusFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "b548dc3207cdc3be8407f02a451770b534c5d5563654d8caf6e52c6f6ca4b1fc",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/EngineeringGovernanceFactsService.cs",
+    "Member": "EngineeringGovernanceFactsService.DocSingleFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "d1ce282b25d4479375a2e29f2851843e3afa3f5bcc95dcce82bb5bbf52c87cf7",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/EngineeringGovernanceFactsService.cs",
+    "Member": "EngineeringGovernanceFactsService.HygieneFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "a8d6a4a1fdfbc814a7d32d1500eb695442652edf0bdf3836873261a7922bab60",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/EngineeringGovernanceFactsService.cs",
+    "Member": "EngineeringGovernanceFactsService.KnowledgeFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "3be955ac6fd4f915765e53fb70039cb152bb295accaedfc815e0aaa78f841b98",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/EngineeringGovernanceFactsService.cs",
+    "Member": "EngineeringGovernanceFactsService.SemverFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "ba8f29dcb25a0ffbef9b0cc2c634cef6573e31f488f81087a046aae14785f999",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/EvidenceExportFactsService.cs",
+    "Member": "EvidenceExportFactsService.CsvFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "60c2fd5b9b6c6b74377303f568e70bfd84bd85dac9d7a51ab40bde9fa9aef5de",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/EvidenceExportFactsService.cs",
+    "Member": "EvidenceExportFactsService.DashFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "da5c66fcf016e787a108d288e3a86e51b8212dac97bceca2a2ec0ab0f1b8eef2",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/EvidenceExportFactsService.cs",
+    "Member": "EvidenceExportFactsService.DiffFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "991f82f6a1ac1c222720b2fbfe4a2eb930c9e5de0380d9d2df972326b2dd661f",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/EvidenceExportFactsService.cs",
+    "Member": "EvidenceExportFactsService.FleetFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "f15ca7dab037cfa9f1bb460a1fa73ca076d73202a7a350f706e13fd5e50b19db",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/EvidenceExportFactsService.cs",
+    "Member": "EvidenceExportFactsService.PackFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "31be1eff9069175f56387d6a655d33d8b30d80c2d3bb5dc420b995c281adbf1e",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/EvidenceExportFactsService.cs",
+    "Member": "EvidenceExportFactsService.PdfFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "e51da97c3cb2ae63c79153198a44e93d5c5858bad106d7bd8d23b58a30b00f25",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/EvidenceExportFactsService.cs",
+    "Member": "EvidenceExportFactsService.RuleVerFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "9dbfe6b3beb1ab235f24cb601db08ab1f164ddfef95ce25983c683725d0bc323",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/EvidenceExportFactsService.cs",
+    "Member": "EvidenceExportFactsService.ScheduleFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "fa85c9d4868c0286a2ff8e2cb99703cacb3e76e98143080d5a58fe68af1ae98c",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/EvidenceExportFactsService.cs",
+    "Member": "EvidenceExportFactsService.WatchFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "d3bd4bf50d5fae6ee01d69508cf02b3103c577f3db3e4a86ad76353b99dd3f2f",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/ExportUxFactsService.cs",
+    "Member": "ExportUxFactsService.AgeFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "d2802aee4dc01056fcafd7859ffb592462c186e6e699611ade93e142ce97acb8",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/ExportUxFactsService.cs",
+    "Member": "ExportUxFactsService.AuditTimelineFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "5e8802f8c8cad78a2ab2fedad6168d079f53c0eec8e773cffa7ea609383bb7bd",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/ExportUxFactsService.cs",
+    "Member": "ExportUxFactsService.CrashReportFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "24a51b5b77136b5b8d7b7f94f9250b936f598e7230b18b3e54c52a4580a275bd",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/ExportUxFactsService.cs",
+    "Member": "ExportUxFactsService.I18nReportFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "61fbd5b336e1b8e4e57c781e6c2ef378ca26afc91bcc6c65e8de50747dc7d95b",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/ExportUxFactsService.cs",
+    "Member": "ExportUxFactsService.ImportFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "1b667e2f0e4acdaac5e2c6990af154d727968d8c2d16eff850b31c3800dc290f",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/ExportUxFactsService.cs",
+    "Member": "ExportUxFactsService.MigrateFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "929ad5978497a677cfe023bef379acd28bffd3c6ed9131ecf72efa5e1a6d147a",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/ExportUxFactsService.cs",
+    "Member": "ExportUxFactsService.NamedQueryFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "a8a770356a89cf5d0ae0461f69e3f25594cd5c769938cfa18d2378559276be31",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/ExportUxFactsService.cs",
+    "Member": "ExportUxFactsService.VerifyFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "71fe4f3c302c3400867f4632ca919471a55b6d03af259fcd48c27e64e86ea765",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/ExportUxFactsService.cs",
+    "Member": "ExportUxFactsService.WatermarkFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "09d6cccdf885e723c521b2e63617b234c04a60070b83e4ea20349cebdec32eb1",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/ExportUxFactsService.cs",
+    "Member": "ExportUxFactsService.XinSigFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "d9cb5ee6e8e916f52b59547b268276fa96b5aa48306bd35fa0dbb1ed9a035926",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/FileSystemVolumeFactsService.cs",
+    "Member": "FileSystemVolumeFactsService.RefsFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "cb46d99a4da0588b83605489a8e066c0dca99de72e0dd00d30f1a747f76a619d",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/FileSystemVolumeFactsService.cs",
+    "Member": "FileSystemVolumeFactsService.VolumesFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "d6d8f0dfa2472a97d845decc4de8bb85f540b93d7c5dea3e5502b443979972d3",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/FileSystemVolumeFactsService.cs",
+    "Member": "FileSystemVolumeFactsService.VssFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "7983a3a34b2977f9f111012b6230e0afd2b1bdaaeb106506cfefb59b8dde5ac8",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/FirmwareAuditFactsService.cs",
+    "Member": "FirmwareAuditFactsService.ReadSmm",
+    "Rule": "constant-reader",
+    "Fingerprint": "e9342e5e0f74cf2b904457a47e17bca74f22848aafaf455467c060663eb17d9c",
+    "Status": "pending-review",
+    "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/FirmwareAuditFactsService.cs",
+    "Member": "FirmwareAuditFactsService.ReadSpiPerm",
+    "Rule": "constant-reader",
+    "Fingerprint": "5476efb04c41718ec626ec231f34c2c275cd757a17f792473cf846fd36e52ac0",
+    "Status": "pending-review",
+    "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/FirmwareDeepFactsService.cs",
+    "Member": "FirmwareDeepFactsService.AcpiMissingFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "e4eb85c02ebea8aa64392f09f9edfd9446681f845629c0a57989383a60b86d7e",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/FirmwareDeepFactsService.cs",
+    "Member": "FirmwareDeepFactsService.BgAcmFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "ffbcad8b7019fc126add45b6cbd57baee37cec61386060b666aa3246c88ca8a2",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/FirmwareDeepFactsService.cs",
+    "Member": "FirmwareDeepFactsService.DbxSbatFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "1fd24633f31e98a22f833fa57ba9b3921f4f8e2bd05aca077cc4f32aba6952be",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/FirmwareDeepFactsService.cs",
+    "Member": "FirmwareDeepFactsService.FpdtFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "e7523fc29dc009b703a21e8de1ebe55950ee2f351e651e56543a2ddeea06050e",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/FirmwareDeepFactsService.cs",
+    "Member": "FirmwareDeepFactsService.FvFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "9ae6ce2362b58ffb05750e2266f64d650a73548b82387d98f703ed4b74def62e",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/FirmwareDeepFactsService.cs",
+    "Member": "FirmwareDeepFactsService.MeFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "de1a1bcba27416b2a21cc6c9aeca5a395f01df319a48a7ec851a1cb3e9a47b77",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/FirmwareDeepFactsService.cs",
+    "Member": "FirmwareDeepFactsService.MeManifestFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "f06f0ca53cd37617fa7a217a0981a0bd36bfc3755c1cfb50da89d58672b0e233",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/FirmwareDeepFactsService.cs",
+    "Member": "FirmwareDeepFactsService.PspDirFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "6816c429098bed3a519f0cea972836667fa7f933e3f6414ed0e5e311fb74ee20",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/FirmwareDeepFactsService.cs",
+    "Member": "FirmwareDeepFactsService.PspFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "937910b245200a41604dac67f4165d7c143a121aa24c73407de187d6bf9dc362",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/FirmwareDeepFactsService.cs",
+    "Member": "FirmwareDeepFactsService.RtFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "45b08d5469df3b21cfa43e50149f95a28076b6972f936d8bd14243636e7d85ae",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/FirmwareDeepFactsService.cs",
+    "Member": "FirmwareDeepFactsService.TcgPhaseFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "5f23dee7ce6866537eeb7ce96c77890dc7507ce6b2c99548783771664f649934",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/FirmwareDeepFactsService.cs",
+    "Member": "FirmwareDeepFactsService.UcodeCveFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "1c569140cda66453fa22d212f434a0d8fe1e1882d5bb7f853d2586f1f74ec53f",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/FirmwareDeepFactsService.cs",
+    "Member": "FirmwareDeepFactsService.UcodeWinnerFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "6913a9824f9a6d910ac7ede1a214e47a01421a0f51330437160e061e89482510",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/FirmwareDeepFactsService.cs",
+    "Member": "FirmwareDeepFactsService.VarAttrFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "44fad6bb2c54b380711ebff8eb845fe018912e46ffd4ea9e8fca34044ab99fb2",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/FirmwareDeepFactsService.cs",
+    "Member": "FirmwareDeepFactsService.VarStoreFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "571f115db36eb744048de160279bce96fd968f6638aa8d858bcc79901bb0cf32",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/FirmwareDeepFactsService.cs",
+    "Member": "FirmwareDeepFactsService.WdacLayerFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "29551a3bd37bbd5e473ccba549d513f298a756f812d33351ac701dffb7db5d35",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/GovernanceKnowledgeFactsService.cs",
+    "Member": "GovernanceKnowledgeFactsService.CandidateFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "cd3774c6b1cccfadb2a7822bccdf5d2d5dab1bf365ca0ba0060177e753c2be0b",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/GovernanceKnowledgeFactsService.cs",
+    "Member": "GovernanceKnowledgeFactsService.DocMapFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "bc80ff413c0856c2d74a1f925239272a522895545f7b194320790c29930864b0",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/GpuDeepFactsService.cs",
+    "Member": "GpuDeepFactsService.AmdFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "30057dcaa4389ccdeef1c5f0b20e7c0065b36e3287cb5884c449f565e558aa0f",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/GpuDeepFactsService.cs",
+    "Member": "GpuDeepFactsService.IntelFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "106934f768e25e46db1b1a1c3d7fcecf5b04be57a4499ce0eda0fbb9ec185dcf",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/GpuDeepFactsService.cs",
+    "Member": "GpuDeepFactsService.NvEccFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "21704e080589664abd7a1326783fe60bb11334b2b5c2fc849530287f1abb5e1f",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/GpuDeepFactsService.cs",
+    "Member": "GpuDeepFactsService.NvFanFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "81bc750786747637a14a463335c8291686ce9d0959c8aa36ce1a08442e243ce4",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/GpuDeepFactsService.cs",
+    "Member": "GpuDeepFactsService.NvPlFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "ca594c9da3fe36fa27b8b51f20ecd67b2041d5c58f425a0d7c9628e9e6bf8c17",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/GpuDeepFactsService.cs",
+    "Member": "GpuDeepFactsService.NvStateFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "e1a9ac0400130b93e67b5361d6e5a5a8ec4d9c9c6e59048f4671b14dd651b95a",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/GpuDeepFactsService.cs",
+    "Member": "GpuDeepFactsService.ReadVdisp",
+    "Rule": "zero-on-error",
+    "Fingerprint": "0c979f36029bd14141631d8c4fc8cd1cf6d52101a18aae513e4602ad9d9e2bec",
+    "Status": "pending-review",
+    "Reason": "catch 回零值 aggregate；尚須核實是否有可見錯誤狀態及部分結果處理。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/GpuDeepFactsService.cs",
+    "Member": "GpuDeepFactsService.RtFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "eddc64dde303f2a37597e025d999931b54a662dff92843bd86da96481b046c58",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/GpuDeepFactsService.cs",
+    "Member": "GpuDeepFactsService.VramHistFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "319e00e5ceaba4fe6cc53a6023ad52bea16dd2f1f825910a9501e3e382337bc6",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/KernelBackends/PawnIoBackend.cs",
+    "Member": "PawnIoBackend.ReadIoPortByte",
+    "Rule": "constant-reader",
+    "Fingerprint": "36aeb12abfefc4234532ef0eb42868aa1cdcdd8c5a83890334f08ba295bdd302",
+    "Status": "by-design",
+    "Reason": "共用 PawnIO 只授權白名單 MSR；不提供未支援的 I/O port 讀取。"
+  },
+  {
+    "File": "Services/KernelBackends/PawnIoBackend.cs",
+    "Member": "PawnIoBackend.ReadMemoryBlock",
+    "Rule": "constant-reader",
+    "Fingerprint": "e4bf518abbc1029e3001bcedac39346f5dddc7ac03a820e8785f4471081a942b",
+    "Status": "by-design",
+    "Reason": "共用 PawnIO 只授權白名單 MSR；不提供未支援的實體記憶體讀取。"
+  },
+  {
+    "File": "Services/KernelBackends/PawnIoBackend.cs",
+    "Member": "PawnIoBackend.ReadOnly",
+    "Rule": "constant-reader",
+    "Fingerprint": "5897b02002961b14822f3f6f73a0ae251ef656edc03de64d3058d97c83871998",
+    "Status": "by-design",
+    "Reason": "這是回傳寫入拒絕結果的 helper，不是資料探針。"
+  },
+  {
+    "File": "Services/KernelBackends/PawnIoBackend.cs",
+    "Member": "PawnIoBackend.ReadPciConfig",
+    "Rule": "constant-reader",
+    "Fingerprint": "14b74d1e46629bad101512347ddcc7581db4c69cd1e9b8d98faf0364805ae5df",
+    "Status": "by-design",
+    "Reason": "共用 PawnIO 只授權白名單 MSR；不提供未支援的 PCI 組態讀取。"
+  },
+  {
+    "File": "Services/LifecycleMaintenanceFactsService.cs",
+    "Member": "LifecycleMaintenanceFactsService.ReadAdvisory",
+    "Rule": "constant-reader",
+    "Fingerprint": "dd459111aebc8429a7891766aefd1405ce89c207fb0322da40c6f19ec4d833cb",
+    "Status": "pending-review",
+    "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/LifecycleSecurityFactsService.cs",
+    "Member": "LifecycleSecurityFactsService.CfgMigrateFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "10b370d358060fd2156cf016cc6eb00965643ef2db2e47968dac21868106e384",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/LifecycleSecurityFactsService.cs",
+    "Member": "LifecycleSecurityFactsService.I18nFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "20f253bef6db10e7d69f30102ec5f2ad9f782697494bba870ddd637835e85db0",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/LifecycleSecurityFactsService.cs",
+    "Member": "LifecycleSecurityFactsService.ReadEspBaseline",
+    "Rule": "constant-reader",
+    "Fingerprint": "5f4434c3a7a52e200675084d5df30ee95f015e374470e3decedac35e5afde933",
+    "Status": "pending-review",
+    "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/LifecycleSecurityFactsService.cs",
+    "Member": "LifecycleSecurityFactsService.ReadEspBaseline",
+    "Rule": "zero-on-error",
+    "Fingerprint": "5f4434c3a7a52e200675084d5df30ee95f015e374470e3decedac35e5afde933",
+    "Status": "pending-review",
+    "Reason": "catch 回零值 aggregate；尚須核實是否有可見錯誤狀態及部分結果處理。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/LifecycleSecurityFactsService.cs",
+    "Member": "LifecycleSecurityFactsService.UpgradeFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "30b19d96dcd0c37e174b0f16ed619102a2261cac4e20118be021d8b984c42b50",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/MemBandwidthService.cs",
+    "Member": "MemBandwidthService.ReadModuleFacts",
+    "Rule": "zero-on-error",
+    "Fingerprint": "f2eb99f56f0676d3ada907c8239fcfc9161222a2b0c836153f2f2375a2ef6638",
+    "Status": "pending-review",
+    "Reason": "catch 回零值 aggregate；尚須核實是否有可見錯誤狀態及部分結果處理。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/MicrocodeVersionFactsService.cs",
+    "Member": "MicrocodeVersionFactsService.ReadMsr",
+    "Rule": "constant-reader",
+    "Fingerprint": "7f77c930252a5c6b664b59b3b2830c65b83b511f64a9de443ef571678e86c99d",
+    "Status": "pending-review",
+    "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/MmioAccess.cs",
+    "Member": "NotLoadedMmioReader.ReadBlock",
+    "Rule": "constant-reader",
+    "Fingerprint": "a0fd6269c5a257c51fff6aa0d1628440d47f6c27f40618d4d51e7019fd6df18a",
+    "Status": "by-design",
+    "Reason": "未載入後端的 null-object，明確不可用，不發布讀數。"
+  },
+  {
+    "File": "Services/MmioAccess.cs",
+    "Member": "UnavailableMmioReader.ReadBlock",
+    "Rule": "constant-reader",
+    "Fingerprint": "a0fd6269c5a257c51fff6aa0d1628440d47f6c27f40618d4d51e7019fd6df18a",
+    "Status": "by-design",
+    "Reason": "不可用後端的 null-object，原因隨物件保留，不發布讀數。"
+  },
+  {
+    "File": "Services/MmioBackendSelector.cs",
+    "Member": "MmioBackendSelector.Select",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "a980d75ca86e0ae5b8120cc68c617e30b0f58aa268662e0e19f22e2fa3ec6704",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/MmioReadRegion.cs",
+    "Member": "MmioFallbackReader.ReadBlock",
+    "Rule": "constant-reader",
+    "Fingerprint": "0c821cd4532508304a3693523ea7929148303242f060b762100a29b8eb5b2685",
+    "Status": "pending-review",
+    "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/OfflineAnalysisFactsService.cs",
+    "Member": "OfflineAnalysisFactsService.BcdFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "38f8cd37a811ce8b5d170342f83868a67752b16ab08ff20d5355467039f33fd7",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/OfflineAnalysisFactsService.cs",
+    "Member": "OfflineAnalysisFactsService.DiffFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "ab67c0442540c07d9f5cab498adc74d1b2aaa68aea1f9b30006f7a0584c8ef4a",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/OfflineAnalysisFactsService.cs",
+    "Member": "OfflineAnalysisFactsService.DumpFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "8050c1421e7fde2a182f25c1e926c3a1abbf6b5d9cf8ede07851e977abeb0e99",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/OfflineAnalysisFactsService.cs",
+    "Member": "OfflineAnalysisFactsService.EvtxFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "7bdcd0998a55afd3c282bf3d8680e3c225584686232f19cf0f996636840ea1cc",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/OfflineAnalysisFactsService.cs",
+    "Member": "OfflineAnalysisFactsService.HiveFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "a5aa91eaa92292ceca35a731b74f8d98e425438bf2c5d249241ea653f44f0dfb",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/OfflineAnalysisFactsService.cs",
+    "Member": "OfflineAnalysisFactsService.RawFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "fbc1e22a9527d70f193724726b65422c6ee7808729800a600b1052d9284ba00c",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/Overclock/NullOcEngine.cs",
+    "Member": "NullOcEngine.ReadCoreVoltage",
+    "Rule": "constant-reader",
+    "Fingerprint": "8ddd8d263648ba0c9e8a5c861ac6cbc58eff71dd7ca905b0bfac70667a5909d4",
+    "Status": "by-design",
+    "Reason": "不可用超頻引擎的 null-object，不提供電壓讀數。"
+  },
+  {
+    "File": "Services/Overclock/NullOcEngine.cs",
+    "Member": "NullOcEngine.ReadMonitor",
+    "Rule": "constant-reader",
+    "Fingerprint": "19b44065edba0dceff102a764c0aa4ed9baf5e3595593b55a28cc830723e9991",
+    "Status": "by-design",
+    "Reason": "不可用超頻引擎的 null-object，不提供監控讀數。"
+  },
+  {
+    "File": "Services/Overclock/SiliconProbeService.cs",
+    "Member": "SiliconProbeService.ReadStockTurbo",
+    "Rule": "zero-measurement-with-metadata",
+    "Fingerprint": "4a5fcd2103c9279aab973b1d261d3172d0e988585bf0861d44cc37b5efbdf5ac",
+    "Status": "pending-review",
+    "Reason": "回傳 tuple 首欄為 0，其餘欄含動態資訊；尚須核實數值定義及來源。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/PerformanceObservationFactsService.cs",
+    "Member": "PerformanceObservationFactsService.FreqVarFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "306c0b745abc536be861f1cc7233ed66e29869342457d73bc65569e607a73c92",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/PerformanceObservationFactsService.cs",
+    "Member": "PerformanceObservationFactsService.ReadReadyBoost",
+    "Rule": "constant-reader",
+    "Fingerprint": "4141f9111ea08a5523775892115629bdb90482af5beddd388f0e8faf1376e995",
+    "Status": "pending-review",
+    "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/PlatformDeepDiveFactsService.cs",
+    "Member": "PlatformDeepDiveFactsService.ReadDwpd",
+    "Rule": "constant-reader",
+    "Fingerprint": "66b1e99b6df9bb6bc24997c81392fcf94036bebbd574f27a93fc6c89d65e6771",
+    "Status": "pending-review",
+    "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/PlatformExpansionFactsService.cs",
+    "Member": "PlatformExpansionFactsService.ReadMemoryTraining",
+    "Rule": "constant-reader",
+    "Fingerprint": "5def8e9269452e075b97bea38a528a3e235f03ec88249df6b3750e41a08a851f",
+    "Status": "pending-review",
+    "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/PlatformGovernanceFactsService.cs",
+    "Member": "PlatformGovernanceFactsService.ReadRas",
+    "Rule": "constant-reader",
+    "Fingerprint": "fc4a636fcd3f9aab53b265d8bb5d5f79ce6b772156678512d7071d81a8bd4cde",
+    "Status": "pending-review",
+    "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/PlatformGovernanceFactsService.cs",
+    "Member": "PlatformGovernanceFactsService.ReadUwp",
+    "Rule": "constant-reader",
+    "Fingerprint": "a667b35bfcf96c0f18119f668fced9db1cbb1681e1a3855fbd1d51116dc9da71",
+    "Status": "pending-review",
+    "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/PlatformGovernanceFactsService.cs",
+    "Member": "PlatformGovernanceFactsService.ReadVrr",
+    "Rule": "constant-reader",
+    "Fingerprint": "c44e75d706af918300aa3817dd1452e96b503e2a8d3ee2f770c2a7fe90c3da00",
+    "Status": "pending-review",
+    "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/PlatformReconciliationFactsService.cs",
+    "Member": "PlatformReconciliationFactsService.ReadCoreSym",
+    "Rule": "constant-reader",
+    "Fingerprint": "0cfd9f08adbb1c0b260c54c3c525e3f80a5dc48c1aab9141db7b0b7c884a35a2",
+    "Status": "pending-review",
+    "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/PlatformReconciliationFactsService.cs",
+    "Member": "PlatformReconciliationFactsService.ReadEffCurve",
+    "Rule": "constant-reader",
+    "Fingerprint": "d0610045d1dcec066f9230485fa7a4d01831d4e4bff1079f8df264802792251f",
+    "Status": "pending-review",
+    "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/PlatformReconciliationFactsService.cs",
+    "Member": "PlatformReconciliationFactsService.ReadMemLat",
+    "Rule": "constant-reader",
+    "Fingerprint": "ac7ae95f981c46b03b90f6f755eca865c8bda8b9516eb8c04f3baf8e6e4ad065",
+    "Status": "pending-review",
+    "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/PlatformReconciliationFactsService.cs",
+    "Member": "PlatformReconciliationFactsService.ReadMrc",
+    "Rule": "constant-reader",
+    "Fingerprint": "0b29460a1d25ed4d7392e81c69ce4829d6dceae232aa08352fb216564a324f47",
+    "Status": "pending-review",
+    "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/PlatformReconciliationFactsService.cs",
+    "Member": "PlatformReconciliationFactsService.ReadTlb",
+    "Rule": "constant-reader",
+    "Fingerprint": "21a78f028e5763c30467995b4af836f52f786bfd99237a08cc2c8ee6aac24739",
+    "Status": "pending-review",
+    "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/PlatformReconciliationFactsService.cs",
+    "Member": "PlatformReconciliationFactsService.ReadVolt",
+    "Rule": "constant-reader",
+    "Fingerprint": "fd9e7cad775a22cf7a30a0b7c050eedefc75b53ac4ab5fcde7f5c175f881ee30",
+    "Status": "pending-review",
+    "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/PmuProgrammingService.cs",
+    "Member": "WinRing0PmuMsrAccess.ReadMsr",
+    "Rule": "constant-reader",
+    "Fingerprint": "706ffe47ae6a1a23c550ac913f53489b5592ae91781b84bc3620c0184cb5797f",
+    "Status": "pending-review",
+    "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/ProductAndPlatformFactsService.cs",
+    "Member": "ProductAndPlatformFactsService.PackageFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "cf28dcabea5ff9e6b478f6c399b5fc74fdf0f7a3868f7b5e4204a4ae275dac1f",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/ProductAndPlatformFactsService.cs",
+    "Member": "ProductAndPlatformFactsService.ProcTreeFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "93b0f762f1cec0a3ff08874c91fe318a17ec3ddc62d0da5f47090c73a646c8ac",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/ProductAndPlatformFactsService.cs",
+    "Member": "ProductAndPlatformFactsService.ReadPageBudget",
+    "Rule": "zero-on-error",
+    "Fingerprint": "c8ceaf2242ce370b7bea0071aa72c88a1ece61f7d20701339cbd7fe4babbe781",
+    "Status": "pending-review",
+    "Reason": "catch 回零值 aggregate；尚須核實是否有可見錯誤狀態及部分結果處理。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/ProductAndPlatformFactsService.cs",
+    "Member": "ProductAndPlatformFactsService.ShotBaselineFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "2d9a66c0de422c0a838b2d88bef2e6ec0447493adcfc9403d03881803ccc2737",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/ProductAndPlatformFactsService.cs",
+    "Member": "ProductAndPlatformFactsService.SyscallFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "9f462fbd12e0270d62204be150638904bae0c4191aa87cc7562883a431983f2a",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/ProductAndPlatformFactsService.cs",
+    "Member": "ProductAndPlatformFactsService.UiQualityFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "ef211c61ec7f1423a9c3891e2de1d282ee9759b2fde01d0bc8a7fd8e76fe4557",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/ProductAndPlatformFactsService.cs",
+    "Member": "ProductAndPlatformFactsService.WsFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "f159e7f68f14ef923dcd8af8bfab58aa811108b9886150377d5df727d82093a2",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/RecoveryDisplayFactsService.cs",
+    "Member": "RecoveryDisplayFactsService.ReadDirectX",
+    "Rule": "zero-on-error",
+    "Fingerprint": "3d2377efa69a9c8655847106a17b3773aa0998e21fa6f895a8c5e42ccc8beb09",
+    "Status": "pending-review",
+    "Reason": "catch 回零值 aggregate；尚須核實是否有可見錯誤狀態及部分結果處理。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/RecoveryDisplayFactsService.cs",
+    "Member": "RecoveryDisplayFactsService.ReadModernStandby",
+    "Rule": "constant-reader",
+    "Fingerprint": "8f4cf6e269985e6b26e8953d8d34533c45e7c679794f969ad06b324cbbfe50d9",
+    "Status": "pending-review",
+    "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/RecoveryDisplayFactsService.cs",
+    "Member": "RecoveryDisplayFactsService.ReadSleepStudy",
+    "Rule": "constant-reader",
+    "Fingerprint": "9204f9f4b9a52ec9fc4cc75e20198540fb724e1cbe52bd63ba9de91a84c403fa",
+    "Status": "pending-review",
+    "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/RecoveryDisplayFactsService.cs",
+    "Member": "RecoveryDisplayFactsService.ReadWakeSource",
+    "Rule": "constant-reader",
+    "Fingerprint": "60a87560e460599ae015c586fa3e273d326cc7648ade01f3e2c92acdebf0a2c9",
+    "Status": "pending-review",
+    "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/RecoveryInventoryFactsService.cs",
+    "Member": "RecoveryInventoryFactsService.ReadExhaust",
+    "Rule": "zero-on-error",
+    "Fingerprint": "048e565c0cbceca634c0c92941f47cdb4ed62cf14102b6e2d9bee1a41e51b1c4",
+    "Status": "pending-review",
+    "Reason": "catch 回零值 aggregate；尚須核實是否有可見錯誤狀態及部分結果處理。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/RecoveryInventoryFactsService.cs",
+    "Member": "RecoveryInventoryFactsService.ReadProcessIo",
+    "Rule": "zero-on-error",
+    "Fingerprint": "dd9b13fb7f5ce35ca89658fe73b445fdc17473f13d0862c33d167ad381f7fcda",
+    "Status": "pending-review",
+    "Reason": "catch 回零值 aggregate；尚須核實是否有可見錯誤狀態及部分結果處理。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/ScenarioSecondWaveFactsService.cs",
+    "Member": "ScenarioSecondWaveFactsService.ReadUsbSlow",
+    "Rule": "constant-reader",
+    "Fingerprint": "487453f32d736c9c48d5d85062d834886734864b7c2913fe3786a4f0d2f11d12",
+    "Status": "pending-review",
+    "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/ScenarioThirdWaveFactsService.cs",
+    "Member": "ScenarioThirdWaveFactsService.PowerCurveFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "7a711f4d93d46366df33b247b38ade401f724587e98810810a828bf6c3e8acf6",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/ScenarioThirdWaveFactsService.cs",
+    "Member": "ScenarioThirdWaveFactsService.SlowFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "591254b39332e53b40fda48a65db675298fb16e7523d6bca9b495db25ae0172d",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/ScenarioThirdWaveFactsService.cs",
+    "Member": "ScenarioThirdWaveFactsService.VerdictFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "6d28a6b7ad266d5712b680c1784995b308a86a37ba662430847662d6f381508a",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/ScenarioThirdWaveFactsService.cs",
+    "Member": "ScenarioThirdWaveFactsService.VerifyCheckFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "74bdffa12099fba891f600cacaff05a350f9c99fb837b25f353a80879a28f16e",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/ServiceBootFactsService.cs",
+    "Member": "ServiceBootFactsService.ReadTimeline",
+    "Rule": "constant-reader",
+    "Fingerprint": "1bb08a6c43582e0b4ae2f1eafaad02f78cbaef6f120ca55d5be2257573875f54",
+    "Status": "pending-review",
+    "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/ServiceModeFactsService.cs",
+    "Member": "ServiceModeFactsService.ReadInputs",
+    "Rule": "constant-reader",
+    "Fingerprint": "e345a165932299090d7d4e993fa5f81eddc840e5d49a5b39a6646e24ad2d88a5",
+    "Status": "pending-review",
+    "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/StorageAndScenarioReconciliationFactsService.cs",
+    "Member": "StorageAndScenarioReconciliationFactsService.FanBearingFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "48b652bcf5148605e741254a3d6a6c6266d87e67a735e9e53bcfc69782654f8e",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/StorageAndScenarioReconciliationFactsService.cs",
+    "Member": "StorageAndScenarioReconciliationFactsService.ReadSanitize",
+    "Rule": "constant-reader",
+    "Fingerprint": "a6c0bb5af7c2c96f5b0eb43614dc96356a9b3cd710390ac71f8df9a7fd7e8f55",
+    "Status": "pending-review",
+    "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/StorageAndScenarioReconciliationFactsService.cs",
+    "Member": "StorageAndScenarioReconciliationFactsService.SwapFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "601421d32cee9d4633a05b85cd290a273f4c3a8d4f03069ac94b71ca8beb9405",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/StorageAndScenarioReconciliationFactsService.cs",
+    "Member": "StorageAndScenarioReconciliationFactsService.ThermalBaselineFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "4c4c3c2b775506e6fea79fa512f6bbe684a4694917e390e3dd235269a6293081",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/StorageDeepFactsService.cs",
+    "Member": "StorageDeepFactsService.BridgeFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "d4b9d2d5fa4af86916f46cb757744a5f5baab293305922af85e06e5b6148e6ed",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/StorageDeepFactsService.cs",
+    "Member": "StorageDeepFactsService.CrossCheckFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "c051c66a591811dc662dd686565d02f942e79c8fef8068e4097f9d424fc11149",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/StorageDeepFactsService.cs",
+    "Member": "StorageDeepFactsService.DwpdFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "55c7f811577d2c0f329072bb7725f5f52f92315ab110e56ac1f7890101f5f8bb",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/StorageDeepFactsService.cs",
+    "Member": "StorageDeepFactsService.FirmwareKnownFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "764e045cc77352a4e23a9ac3c24e30b17edb01ada3a4ddc3076a51ad318b2aa6",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/StorageDeepFactsService.cs",
+    "Member": "StorageDeepFactsService.SpacesFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "8ce60bd0be3a9dedd8754ef78ed24942034ccb2f534aeb5e36f9774206a82000",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/TimerFoundationService.cs",
+    "Member": "TimerFoundationService.QueryTimerResolution",
+    "Rule": "zero-on-error",
+    "Fingerprint": "d7e69d80cfcc5b96f17af56ddb0b00421172c3f2ea4571dbdd091d55c1b72d85",
+    "Status": "pending-review",
+    "Reason": "catch 回零值 aggregate；尚須核實是否有可見錯誤狀態及部分結果處理。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/UserExperience2FactsService.cs",
+    "Member": "UserExperience2FactsService.CopyFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "ebaa4f313413bcabce36fec9d8f5380774aef48d20ace789c2f71a4dd9f58272",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/UserExperience2FactsService.cs",
+    "Member": "UserExperience2FactsService.DpiFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "bb0262592670e639f01a73847bc45b8cc3996f4a66ee086673e0ab576c636c42",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/UserExperience2FactsService.cs",
+    "Member": "UserExperience2FactsService.EcoFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "40253abb87ea6766e825a24cd5e168e44620615c9c9f989921622af6250713b8",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/UserExperience2FactsService.cs",
+    "Member": "UserExperience2FactsService.HelpSearchFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "7ac786d6ed0dae5559c05c2b82342409b257a944677a772ff5c9595c3ac807ec",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/UserExperience2FactsService.cs",
+    "Member": "UserExperience2FactsService.PaletteFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "326f75a657eafc7da091335c9d419b99d8c69363da48360897d409cb1ce92726",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/UserExperience2FactsService.cs",
+    "Member": "UserExperience2FactsService.ReadErrors",
+    "Rule": "constant-reader",
+    "Fingerprint": "3684eb9bb7ab0db8b93c73fca313bf4f467a1ef17bdbc29eb4a6321d95c7cabc",
+    "Status": "pending-review",
+    "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/UserExperience2FactsService.cs",
+    "Member": "UserExperience2FactsService.ThemeFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "20593e37d90dbc12760350c7c70542f0f739d13d48498f90fb9cae9a6321ce56",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/UserExperience2FactsService.cs",
+    "Member": "UserExperience2FactsService.UiaFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "24b9133f6d23a26c5c8d2ca09ad351c3fb91632621fe6c91f5926a2a4361ad3c",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/VisualizationFactsService.cs",
+    "Member": "VisualizationFactsService.GanttFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "2b0c55af535bdf535e172b7c599f36a8305c28a7e68f5710456ee9491d8b80d0",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/VisualizationFactsService.cs",
+    "Member": "VisualizationFactsService.HeatmapFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "911471bbed8c97d2948fee6ea8612e3310bb463e78c35f55b19f270585718c53",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/VisualizationFactsService.cs",
+    "Member": "VisualizationFactsService.MultiAxisFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "6959914cb82b35d21d211c1ad12eee6d676f0160c8cb04252b1c3c26fc2cc331",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/VisualizationFactsService.cs",
+    "Member": "VisualizationFactsService.SankeyFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "1045ed4ccd15e5cc642dba9d024ecbeee5695270cd2c753937bcb2a33f9954c7",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/VisualizationFactsService.cs",
+    "Member": "VisualizationFactsService.ThemeFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "0ff2bb8991ca2c381265973ad21f1b9ce5d1c20c7ca4d6c05dca96790cdbd9fb",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/VisualizationFactsService.cs",
+    "Member": "VisualizationFactsService.TreeFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "c7a180d9e9e50c35502dfef46a39f7e2e1ec1bd676e003678cc90d3461859895",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/VisualizationFactsService.cs",
+    "Member": "VisualizationFactsService.ZoomFact",
+    "Rule": "constant-default-probe",
+    "Fingerprint": "1d622a66b49513020f37737dcd1a3e545eedd2bcc1527693a8fe77dcb843d926",
+    "Status": "pending-review",
+    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
+  },
+  {
+    "File": "Services/WinRing0Bridge.cs",
+    "Member": "WinRing0Bridge.ReadMemoryBlock",
+    "Rule": "constant-reader",
+    "Fingerprint": "e4bf518abbc1029e3001bcedac39346f5dddc7ac03a820e8785f4471081a942b",
+    "Status": "by-design",
+    "Reason": "故意拒絕無來源範圍的任意實體記憶體讀取；僅允許另一路有範圍讀取。"
+  },
+  {
+    "File": "Services/WinRing0Bridge.cs",
+    "Member": "WinRing0Bridge.ReadMsrPair",
+    "Rule": "constant-reader",
+    "Fingerprint": "c56e25404a10b14f924c6cbe05271ab227fa629e4f2ac502e1c660ca297f50b5",
+    "Status": "by-design",
+    "Reason": "方法以 bool 回報真實反射 MSR 呼叫是否成功，讀值經 out 參數回傳；布林常數非量測值。"
+  },
+  {
+    "File": "Services/WinRing0MmioReader.cs",
+    "Member": "WinRing0MmioReader.ReadBlock",
+    "Rule": "constant-reader",
+    "Fingerprint": "b625f320c6928f504a48d0843f972720e6d4ad0792dca344988650229526f4e5",
+    "Status": "by-design",
+    "Reason": "故意拒絕未綁 PCI BAR/MCFG 來源範圍的 MMIO；不是零值讀數。"
+  }
+]

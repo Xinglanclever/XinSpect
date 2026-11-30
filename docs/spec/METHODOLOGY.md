@@ -64,6 +64,16 @@ Windows `ConfiguredClockSpeed` 的速率標為設定值及 `Reported`，不是�
 來源六態逐量傳播；新中繼資料未填寫的舊物件預設 Unknown，不自動升為 Present。
 此修正只改快照投影；不新增硬體讀取或控制器能力，不宣稱來源更新時間已知。
 
+## 預設探針及未量測狀態（R388）
+
+FinalInventory 的 WOL／AppX／排程任務／RTC、NetworkSecurityInventory 的卸載／藍牙與印表機韌體／音訊漂移，
+以及 MeasurementMethodology 十鍵，沒有接入採集器時使用 NotSupported，保留鍵但不帶數值；這不是新增硬體讀取。
+已提供採集器卻缺樣本為 Unknown；已證實單 NUMA 節點才把跨節點頻寬標成 NotApplicable。
+不從 CPU 核心數製造量測核心對數；不把例外、NaN、Infinity 或缺採樣期間的 0 當成功量測。
+Invariant TSC 先查最大擴充葉，再讀 CPUID 80000007H EDX bit 8；缺葉是未知。NtpServer 是設定而非最後同步來源。
+防火牆 Enabled 按 CIM UInt16 列舉 1/2 解碼；未識別型別／值及部分失敗不算停用或零規則。
+全服務庫語法掃描只提供待核線索及增量守門，不代替可達性、來源真實性與實機驗收。
+
 ## CLI 記憶體設定速率發布（R386）
 
 CLI 與桌面 usermode 證據採集共用既有 `Win32_PhysicalMemory` 混插摘要查詢的一次列舉，

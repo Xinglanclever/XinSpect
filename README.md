@@ -16,7 +16,7 @@
 ![版本](https://img.shields.io/badge/version-3.36-4C8DFF)
 ![平台](https://img.shields.io/badge/platform-Windows%20x64-0A7EA4)
 ![框架](https://img.shields.io/badge/.NET-10.0--windows%20(WPF)-512BD4)
-![測試](https://img.shields.io/badge/tests-10200%20passed-3FB950)
+![測試](https://img.shields.io/badge/tests-10218%20passed-3FB950)
 ![突變分數](https://img.shields.io/badge/Stryker-82%25-8B5CF6)
 > Stryker 82% 僅涵蓋 `XinSpect.Decoders` 純解碼器類別庫，不代表整個 GUI、CLI 或核心存取層。
 ![授權](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)
@@ -172,13 +172,13 @@ xsc --lang zh-S              # 介面語言（簡體中文）
 | 服務檔 | **739** | `find Services -name '*.cs' \| wc -l` |
 | 全域 C# 檔 | **1,808** | 走訪所有 `*.cs`，排除 `obj/`、`bin/`、`work/`、`publish-*/`、`.git/`、`node_modules/`、`TestResults/`、`_trx/` |
 | 版本紀錄筆數 | **141** | `Nav/ChangelogCatalog.cs` 的 `Entries` 成員數 |
-| 最近一次完整測試 | **10,200** | v3.36 本版全套回歸實跑結果 |
-| 專案測試基線 | **10,200** | `Tests/TestSuiteBaseline.cs` 的 `ProjectTests` |
+| 最近一次完整測試 | **10,218** | R388 開發樹完整回歸（2026-12-01）實跑結果 |
+| 專案測試基線 | **10,218** | `Tests/TestSuiteBaseline.cs` 的 `ProjectTests` |
 | CLI 指令（`Execute` case 標籤） | **54** | `grep -c 'case "' XinSpectCli/Program.cs` |
 | 核心後端接線狀態 | **部分完成** | PawnIO Native 尚未綁定；WMI 是獨立 Windows 回報來源；WinRing0／XsRegProbe 尚未全面共用 `IKernelBackend` 選路；BlueSquadron 驅動未封裝 |
 | AI 輔助內部審查編目 | **116** | `docs/審查報告-v3.17.md` 的編目條目；v3.18 另列 111 條。不是確認缺陷數，也不是第三方審計 |
 
-來源快照（2026-11-30，本機開發樹）：739 個服務檔、1,808 個 C# 檔、765 個測試檔；public instance 測試方法為 7,593 個 Fact（含 7 個 FsCheck Property）及 566 個 Theory，共 8,159 個。方法數來自來源 AST，沒有換算成執行期案例或 ULTIMATE-10000 完成率；10,200 為 v3.36 最近一次完整回歸實跑案例數，測試案例與來源方法分開計數。
+來源快照（2026-12-01，本機開發樹）：739 個服務檔、1,808 個 C# 檔、765 個測試檔；public instance 測試方法為 7,602 個 Fact（含 7 個 FsCheck Property）及 569 個 Theory，共 8,171 個。方法數來自來源 AST，沒有換算成執行期案例或 ULTIMATE-10000 完成率；10,218 為 R388 開發樹最近一次完整回歸實跑案例數，測試案例與來源方法分開計數。
 
 **這張表不能證明什麼。** 1,224 是硬體、作業系統、安全、診斷、來源與治理等項目的整體目錄數，不是 1,224 項硬體讀值。審查編目也不是確認缺陷數；報告記錄了代理發現與作者驗證，不能替代獨立第三方審計。
 
@@ -206,7 +206,7 @@ cd XinSpect
 
 dotnet build XinSpect.csproj -c Release          # 主程式
 dotnet build XinSpectCli/XinSpectCli.csproj -c Release
-dotnet test Tests/XinSpect.Tests.csproj          # 最近一次完整回歸：10,200 項通過（v3.36）
+dotnet test Tests/XinSpect.Tests.csproj          # 最近一次完整回歸：10,218 項通過（R388 開發樹）
 
 python Tools/gen-docs-html.py                    # README.md → 百科.html（改了 README 就要重跑）
 python Tools/gen-readme-domains.py --check       # 守門：README 逐域展開與鍵目錄一致
