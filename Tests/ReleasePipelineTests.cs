@@ -107,14 +107,16 @@ public class ReleasePipelineTests
         string release = ReadAll(RepoFile("Tools", "release.ps1"));
         Assert.Contains("XinSpect-Encyclopedia.html", release, StringComparison.Ordinal);
         Assert.Contains("百科.html", release, StringComparison.Ordinal);
-        Assert.Contains("eleven assets + SHA256SUMS.txt", release, StringComparison.Ordinal);
-        Assert.Contains("@('XinSpectDeploy-zh-TW.exe', $zhExe)", release, StringComparison.Ordinal);
+        Assert.Contains("thirteen assets + SHA256SUMS.txt", release, StringComparison.Ordinal);
+        Assert.Contains("@('XinSpectDeploy-zh-TC.exe', $zhExe)", release, StringComparison.Ordinal);
+        Assert.Contains("XinSpect-User-Guide.zh-TC.md", release, StringComparison.Ordinal);
+        Assert.Contains("XinSpect-User-Guide.en.md", release, StringComparison.Ordinal);
         Assert.DoesNotContain("XinSpectDeploy-zh.zip", release, StringComparison.Ordinal);
         Assert.DoesNotContain("CreateEntryFromFile", release, StringComparison.Ordinal);
 
         string mirrors = ReadAll(RepoFile("Tools", "sync-mirrors.py"));
         Assert.Contains("XinSpect-Encyclopedia.html", mirrors, StringComparison.Ordinal);
-        Assert.Contains("XinSpectDeploy-zh-TW.exe", mirrors, StringComparison.Ordinal);
+        Assert.Contains("XinSpectDeploy-zh-TC.exe", mirrors, StringComparison.Ordinal);
         Assert.Contains("publish-%s", mirrors, StringComparison.Ordinal);
         Assert.Contains("SHA256SUMS.txt", mirrors, StringComparison.Ordinal);
     }

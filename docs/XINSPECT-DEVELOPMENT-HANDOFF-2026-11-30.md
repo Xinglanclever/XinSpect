@@ -46,3 +46,18 @@
 - 發布後初次 verify-release 攔下三語 README 共 21 個舊大小欄位，已依成品矩陣修正並保留原失敗紀錄；第二次 verify-release.ps1 成功。額外文件回歸初次誤用了舊預設輸出目錄的測試 DLL，6 通過／12 失敗；改以本輪 permission-fan-guide 測試組件執行後，v336-postpublish-docs-2.trx 實際 20／20 通過、0 失敗／略過。未改斷言，也未把這次定向或三項 Python 回歸稱為另一次完整測試。
 
 詳細本機收據：obj/v336-assets.json、obj/v336-remote-verified.json、obj/v336-release-tag-repair.json、obj/v336-relay-cleanup.json、obj/v336-gdrive.log、obj/v336-site-deploy.log、obj/v336-verify-site.log、obj/v336-verify-release-2.log。原失敗輸出保留；不隨 Release 上傳本機私密診斷資料。
+
+## 舊 Release 清理與 TC 對外命名（2026-11-30，Asia/Singapore）
+
+依使用者最新要求，GitHub 原有 125 個 Release 已移除舊版 124 個，只保留 v3.36（ID 462540360）。這次刪除的是舊 Release 及其附件；沒有刪 Git 標籤或改寫原始碼歷史。v3.36 annotated tag 仍指向既有成品來源 13293c1a2acbce30f352bb309f8f0d880cba1771，未移動。上節 14 件資產是清理前收據；目前資產集合更新如下。
+
+- 繁中公開附件改為 XinSpectDeploy-zh-TC.exe、XinSpect-User-Guide.zh-TC.md、XinSpect_MagnumOpus_600s_ZH_TC.mp4，TC 代表 Traditional Chinese。README、雙語官網、校驗清單與後續發版／鏡像腳本同步使用 TC。內部標準文化名稱及既有嵌入文件來源 zh-TW 保留；部署器仍接受舊 TW 檔名作為已下載副本的相容別名。
+- 新 TC 檔名必須正確啟動繁中部署器介面，因此修改精確檔名辨識並重建部署器；英語版與 TC 版皆為 65,536 bytes，SHA-256 相同，為 50ca064fd7cd19b0c37a60da1cbbf9161f0a53eb4548a29d6c00b8bd6334aabc。檔名正反例、進度／速度／剩餘時間及本機 HTTP 下載／斷線檢查全部通過。
+- 刪除舊版之前，先將官網仍使用的三支影片從 v3.28 搬到 v3.36；Action 46443251893 成功，三件大小與 SHA-256 均和原件相同。核對 Action 與 head SHA 後已刪除本輪專用 media 暫存分支，並讀回確認分支不存在。
+- v3.36 現有 17 件公開附件：13 件產品／文件、SHA256SUMS.txt 與三支影片。匿名 API 核對完整名稱集合、uploaded 狀態、大小及 SHA-256；另匿名實際下載英語部署器、TC 部署器、TC 主冊與 SHA256SUMS.txt，逐件雜湊一致。校驗清單含其餘 16 件附件；三支影片的公開下載 HEAD 大小也相符。
+- 官網已部署，識別 5dfbcc00。雙語頁使用 TC 名稱及 v3.36 影片網址；沿革中的舊版連結改指保留的 Git tag 來源。公開兩頁文字與連結讀回通過；線上 Tools/verify-site.sh 全部通過，HTML 與內聯 JavaScript 檢查均為 0 失敗。
+- 本輪 fresh 隔離測試組件的 ReleasePipelineTests／ReadmeStatsTests／UserGuideTests 合計 28/28，0 失敗／略過，TRX 為 Tests/TestResults/v336-tc-naming.trx。沒有重跑或重新宣稱 10,200 項全套。三語 README 與 GitHub 資產對帳沿用未改斷言的 Tools/verify-release.ps1 通過。
+- 驗證首輪遇到 SSL EOF／逾時，官網首輪末段兩項 header 讀取失敗，原 log 保留。公開下載以有界重試重驗；README 對帳改由 PowerShell 7 的本輪暫存傳輸包裝器讀取同一份即時 API 快照，保留原驗證斷言。第一版包裝器的變數範圍錯誤亦保留，修正後才通過。官網重驗僅加入有界 curl 重試，未降低任何斷言。
+- Drive latest/ 掛載恢復後，13 件產品／文件的掛載副本 SHA-256 均與新版一致；舊 TW 名稱在確認原雜湊後移除。這仍是掛載副本證據，沒有獨立查證雲端同步完成。
+
+本輪證據目錄為 obj/v336-tc-migration/：releases-before.json、deleted-releases.json、cleanup-verified.json、assets.json、assets-final-verified.json、public-verified.json、media-cleanup-verified.json、mirror-verified.json、installer-build.log、target-tests.log、release-verify-4.log、site-verify-2.log。舊 manifest、失敗 log 及錯誤紀錄均保留，未將私密診斷或憑證上傳。

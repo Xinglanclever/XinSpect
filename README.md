@@ -95,8 +95,8 @@
 | [XinSpect-full.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.36/XinSpect-full.exe) | 200,953,024 bytes | 主程式・帶環境版：.NET 10 Desktop Runtime 一併打包，免裝執行階段（功能與 XinSpect.exe 相同） |
 | [XinSpectConsole-nort.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.36/XinSpectConsole-nort.exe) | 56,510,470 bytes | 曦覽終端機・Windows 11／Server 2025・不帶環境：需已裝 .NET 10 Desktop Runtime |
 | [XinSpectConsole-legacy-nort.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.36/XinSpectConsole-legacy-nort.exe) | 56,506,462 bytes | 曦覽終端機・Windows 10／2016/2019/2022・不帶環境：純文字界面，需已裝 .NET 10 Desktop Runtime |
-| [XinSpectDeploy.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.36/XinSpectDeploy.exe) | 65,024 bytes | 部署器：A＝Desktop、B＝CLI+TUI、AC／BC＝產品加百科、C＝只下載百科；產品可選 GitHub／Drive／加速節點，百科固定由 GitHub Release 下載並校驗 |
-| [中文部署器 · XinSpectDeploy-zh-TW.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.36/XinSpectDeploy-zh-TW.exe) | 65,024 bytes | 獨立執行檔：預設繁體中文，按 K 切換簡體中文 |
+| [XinSpectDeploy.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.36/XinSpectDeploy.exe) | 65,536 bytes | 部署器：A＝Desktop、B＝CLI+TUI、AC／BC＝產品加百科、C＝只下載百科；產品可選 GitHub／Drive／加速節點，百科固定由 GitHub Release 下載並校驗 |
+| [中文部署器 · XinSpectDeploy-zh-TC.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.36/XinSpectDeploy-zh-TC.exe) | 65,536 bytes | 獨立執行檔：預設繁體中文，按 K 切換簡體中文 |
 | [XinSpect-Encyclopedia.html](https://github.com/Xinglanclever/XinSpect/releases/download/v3.36/XinSpect-Encyclopedia.html) | 2,079,540 bytes | Desktop 使用者點擊「百科」後自動下載、校驗並快取；CLI 百科仍自包含 |
 | [XsRegProbe.sys](https://github.com/Xinglanclever/XinSpect/releases/download/v3.36/XsRegProbe.sys) | 24,064 bytes | XsRegProbe 內核探測驅動（白名單唯讀 MSR／MMIO；內部檢視不構成第三方認證）。未微軟簽章：主程式以提權會話安裝到 `ProgramData\XinSpect\Driver\` 並建服務；手動載入需測試簽章環境（testsigning） |
 | [XinSpectConsole-legacy.exe](https://github.com/Xinglanclever/XinSpect/releases/download/v3.36/XinSpectConsole-legacy.exe) | 94,918,004 bytes | 曦覽終端機（CLI）**純文字相容版**：給 Windows 10／Windows Server 2016、2019、2022 的傳統主控台——無色彩、無框線定位，其餘功能（facts／book／help）相同 |

@@ -243,7 +243,7 @@ try {
     if (-not (Test-Path -LiteralPath $zhExe)) { Fail "Chinese deployer missing: $zhExe" }
     Ok "Chinese deployer $zhExe = $((Get-Item $zhExe).Length) bytes"
 
-    # 十一件資產清單（英語與繁中部署器均為獨立 EXE；百科 HTML 是 Desktop 獨立資產）
+    # 十三件資產清單（繁中對外檔名用 TC；內嵌文件保留標準 zh-TW 語系名稱）
     $assets = @(
         @('XinSpect.exe', "$P\XinSpect.exe"),
         @('XinSpect-full.exe', "$P\XinSpect-full.exe"),
@@ -253,9 +253,11 @@ try {
         @('XinSpectConsole-legacy-nort.exe', "$P\XinSpectConsole-legacy-nort.exe"),
         @('BlueSquadronBridge.exe', "$P-bridge\BlueSquadronBridge.exe"),
         @('XinSpectDeploy.exe', 'Installer\XinSpectDeploy.exe'),
-        @('XinSpectDeploy-zh-TW.exe', $zhExe),
+        @('XinSpectDeploy-zh-TC.exe', $zhExe),
         @('XsRegProbe.sys', 'XsRegProbe\Driver\x64build\XsRegProbe.sys'),
-        @('XinSpect-Encyclopedia.html', '百科.html')
+        @('XinSpect-Encyclopedia.html', '百科.html'),
+        @('XinSpect-User-Guide.zh-TC.md', 'docs/XINSPECT-USER-GUIDE.zh-TW.md'),
+        @('XinSpect-User-Guide.en.md', 'docs/XINSPECT-USER-GUIDE.en.md')
     )
     foreach ($a in $assets) {
         if (-not (Test-Path $a[1])) { Fail "asset missing: $($a[1])" }
@@ -296,7 +298,7 @@ try {
     }
 
     # ---------- release + assets ----------
-    Write-Host '==> create/update Release and upload eleven assets + SHA256SUMS.txt'
+    Write-Host '==> create/update Release and upload thirteen assets + SHA256SUMS.txt'
     $bridge = "$P-bridge\BlueSquadronBridge.exe"
     if (-not (Test-Path $bridge)) { Fail "bridge asset source missing: $bridge" }
 

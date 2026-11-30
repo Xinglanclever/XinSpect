@@ -148,12 +148,13 @@ internal static class ProgressTest
         MethodInfo choose = installType.GetMethod("UsesChineseInterface", BindingFlags.Static | BindingFlags.NonPublic);
         Check(choose != null, "下載檔名共用中文介面判斷");
         if (choose == null) return;
-        string[] chinese = { "XinSpect部署器.exe", "XinSpectDeploy-zh-TW.exe",
+        string[] chinese = { "XinSpect部署器.exe", "XinSpectDeploy-zh-TC.exe",
+            @"C:\Downloads\XINSPECTDEPLOY-ZH-TC.EXE", "XinSpectDeploy-zh-TW.exe",
             @"C:\Downloads\XINSPECTDEPLOY-ZH-TW.EXE" };
         for (int i = 0; i < chinese.Length; i++)
             Check((bool)choose.Invoke(null, new object[] { chinese[i] }), "中文下載名：" + chinese[i]);
         string[] english = { "XinSpectDeploy.exe", "XinSpect.exe",
-            "XinSpectDeploy-zh-TW-extra.exe", null, "" };
+            "XinSpectDeploy-zh-TC-extra.exe", "XinSpectDeploy-zh-TW-extra.exe", null, "" };
         for (int i = 0; i < english.Length; i++)
             Check(!(bool)choose.Invoke(null, new object[] { english[i] }), "不誤判英文或未知名稱：" + (english[i] ?? "null"));
     }

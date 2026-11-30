@@ -282,6 +282,8 @@ internal static class Install
         if (string.IsNullOrEmpty(executable)) return false;
         string name = Path.GetFileNameWithoutExtension(executable);
         return string.Equals(name, "XinSpect部署器", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(name, "XinSpectDeploy-zh-TC", StringComparison.OrdinalIgnoreCase)
+            // Retain the previous filename as a compatibility alias for saved copies.
             || string.Equals(name, "XinSpectDeploy-zh-TW", StringComparison.OrdinalIgnoreCase);
     }
 

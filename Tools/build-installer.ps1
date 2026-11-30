@@ -23,6 +23,7 @@ try {
     $src = Join-Path 'Installer' 'Install.cs'
     $out = Join-Path 'Installer' 'XinSpectDeploy.exe'
     $aliasOut = Join-Path 'Installer' 'XinSpect部署器.exe'
+    $tcOut = Join-Path 'Installer' 'XinSpectDeploy-zh-TC.exe'
     $rsp = Join-Path $env:TEMP 'xinspect-installer.rsp'
     # 用 response file 送參數：路徑裡有反斜線，從 shell 直接傳會被当选项吃掉（踩過兩次）。
     @(
@@ -40,6 +41,7 @@ try {
 
     # 同一支程式依執行檔名稱選 UI：英文名維持英文，中文名預設繁中並可按 K 轉簡中。
     Copy-Item -LiteralPath $out -Destination $aliasOut -Force
+    Copy-Item -LiteralPath $out -Destination $tcOut -Force
     if ((Get-FileHash -LiteralPath $out -Algorithm SHA256).Hash -ne
         (Get-FileHash -LiteralPath $aliasOut -Algorithm SHA256).Hash) {
         Write-Host 'BUILD-FAIL: 英文版與中文別名位元組不一致' -ForegroundColor Red
@@ -49,6 +51,12 @@ try {
     $bytes = (Get-Item $out).Length
     Write-Host "BUILD-OK: $out = $bytes bytes"
     Write-Host "BUILD-OK: $aliasOut = $((Get-Item $aliasOut).Length) bytes（與英文版 SHA-256 相同）"
+    if ((Get-FileHash -LiteralPath $out -Algorithm SHA256).Hash -ne
+        (Get-FileHash -LiteralPath $tcOut -Algorithm SHA256).Hash) {
+        Write-Host 'BUILD-FAIL: TC 發布檔位元組不一致' -ForegroundColor Red
+        exit 1
+    }
+    Write-Host "BUILD-OK: $tcOut = $((Get-Item $tcOut).Length) bytes（TC = Traditional Chinese）"
     # 雙語版保留完整翻譯，但成品仍須是 128 KB 以內的 .NET Framework PE。
     $maxBytes = 128 * 1024
     $head = [IO.File]::ReadAllBytes($out)

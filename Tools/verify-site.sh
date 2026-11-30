@@ -58,8 +58,8 @@ has "COOP 頭"                                1   "$(curl -s -I "$BASE/" | grep 
 has "沿革版本號直鏈 Release（zh）"              1   "$(echo "$H" | grep -c 'releases/tag/v')"
 has "沿革版本號直鏈 Release（en）"              1   "$(curl -sL "$BASE/index-en.html" | grep -c 'releases/tag/v')"
 chk "sw.js 200"                             200 "$(code "$BASE/sw.js")"
-for v in MagnumOpus_600s_ZH_TW MagnumOpus_600s_ZH_CN MagnumOpus_600s_EN; do
-  chk "影片資產 $v 200（GitHub）"           200 "$(curl -sIL --retry 3 --retry-all-errors --max-time 60 -o /dev/null -w "%{http_code}" "https://github.com/Xinglanclever/XinSpect/releases/download/v3.28/XinSpect_$v.mp4")"
+for v in MagnumOpus_600s_ZH_TC MagnumOpus_600s_ZH_CN MagnumOpus_600s_EN; do
+  chk "影片資產 $v 200（GitHub）"           200 "$(curl -sIL --retry 3 --retry-all-errors --max-time 60 -o /dev/null -w "%{http_code}" "https://github.com/Xinglanclever/XinSpect/releases/download/v3.36/XinSpect_$v.mp4")"
 done
 has "影片節（zh）"                           1   "$(echo "$H" | grep -c 'id="video"')"
 has "三來源對帳條（zh）"                       1   "$(echo "$H" | grep -c 'src3')"
@@ -71,7 +71,7 @@ has "網站自隱私聲明（en）"                      1   "$(curl -sL "$BASE/
 has "統計帶擴充卡（zh）"                        1   "$(echo "$H" | grep -c 'HelpCatalog')"
 has "EN 誠實邊界節"                           1   "$(curl -sL "$BASE/index-en.html" | grep -c 'id="limits"')"
 has "三支影片全嵌入（zh）"                     2   "$(echo "$H" | grep -c 'video-poster-ZH_CN\|video-poster-EN')"
-has "三支影片全嵌入（en）"                     1   "$(curl -sL "$BASE/index-en.html" | grep -c 'video-poster-ZH_TW')"
+has "三支影片全嵌入（en）"                     1   "$(curl -sL "$BASE/index-en.html" | grep -c 'video-poster-ZH_TC')"
 has "影片節（en）"                           1   "$(curl -sL "$BASE/index-en.html" | grep -c 'id="video"')"
 # hero kicker 版本須等於專案版本
 mkdir -p obj/_v_js
