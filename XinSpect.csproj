@@ -41,7 +41,7 @@
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
     <PackageReference Include="System.Management" Version="10.0.15" />
     <!-- ETW 消費（幀時間／DPC 延遲）：純 managed，零驅動、零注入 -->
-    <PackageReference Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="3.2.8" />
+    <PackageReference Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="4.0.2" />
     <PackageReference Include="NAudio" Version="2.4.0" />
     <!-- Keep the patched CBOR floor explicit for OpenccNetLib's dictionary reader. -->
     <PackageReference Include="System.Formats.Cbor" Version="8.0.2" />
