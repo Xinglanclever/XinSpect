@@ -1,6 +1,6 @@
 # 全套回歸的定期驗證（排程・自機託管）。
 #
-# 為什麼存在：全套 7,884 條測試依賴真機（感測器／ring0／WMI），hosted runner 必紅——
+# 為什麼存在：全套測試包含真機依賴（感測器／ring0／WMI），hosted runner 無法完整驗證——
 # 所以 CI 的 PR 關只跑守門子集，全套回歸長期靠「作者本機自覺」。這個 workflow 把
 # 「本機自覺」變成「有紀錄的定期驗證」：每週在真機（self-hosted runner）跑一次全套，
 # 紅了開 issue 留檔，不擋任何 PR。
@@ -32,7 +32,7 @@ jobs:
     runs-on: [self-hosted, windows, x64]
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: 前置健檢（僵屍進程會讓 WMI 測試互堵——發現即中止並留檔）
         shell: pwsh
