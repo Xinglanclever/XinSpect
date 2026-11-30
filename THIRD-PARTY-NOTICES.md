@@ -17,7 +17,7 @@
 | System.Management | 10.0.11（Bridge 9.0.4） | MIT | 附授權文本連結 | https://github.com/dotnet/runtime |
 | Microsoft.Diagnostics.Tracing.TraceEvent | 3.1.16 | MIT | 附授權文本連結 | https://github.com/Microsoft/perfview |
 | System.Security.Cryptography.ProtectedData | 9.0.4 | MIT | 附授權文本連結 | https://github.com/dotnet/runtime |   <!-- 〔修復 v3.21〕BaselineStore DPAPI 用——顯式 PackageReference 後入列（授權義務成文） -->
-| NAudio | 2.* | MIT | 附授權文本連結 | https://github.com/naudio/NAudio |
+| NAudio | 2.4.0 | MIT | 附授權文本連結 | https://github.com/naudio/NAudio |
 | OpenccNetLib | 1.7.0 | MIT | 附授權文本連結 | https://github.com/laisuk/OpenccNet |
 | OpenCC 詞庫（OpenccNetLib 內嵌） | OpenccNetLib 1.7.0 | Apache-2.0 | 保留上游詞庫授權；授權全文內嵌為 `XinSpect.OpenCC-Lexicon-Apache-2.0.txt` | https://github.com/BYVoid/OpenCC |
 | OpenccNetLib 相依套件（System.Formats.Cbor、System.Memory、System.Text.Json、ZstdSharp.Port） | OpenccNetLib 1.7.0 相依 | MIT | 保留各套件授權聲明 | https://github.com/laisuk/OpenccNet |
