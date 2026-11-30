@@ -347,6 +347,7 @@ public sealed class PciAndPpttTests
         BitConverter.GetBytes((uint)t.Length).CopyTo(t, 4);
         BitConverter.GetBytes(0xE000_0000ul).CopyTo(t, 44);
         t[54] = 0x00; t[55] = 0xFF;
+        t[9] = unchecked((byte)-t.Sum(b => (int)b));
         return new OneTable(t);
     }
 

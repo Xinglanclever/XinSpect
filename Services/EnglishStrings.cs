@@ -2953,6 +2953,7 @@ public static partial class EnglishStrings
         ["擷取已過期"] = "Capture expired",
         ["已取得"] = "Obtained",
         ["尚未確認"] = "Unconfirmed",
+        ["尚未確認（未取得可用樣本）"] = "Unconfirmed (no usable sample obtained)",
         ["不適用"] = "Not applicable",
         ["尚未支援"] = "Not supported yet",
         ["本程式擷取："] = "Application capture: ",

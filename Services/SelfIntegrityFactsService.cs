@@ -150,15 +150,17 @@ public static class SelfIntegrityFactsService
         string path = auditPath ?? AuditLogService.DefaultPath;
         try
         {
-            var log = AuditLogService.Load(path);
-            var at = DateTimeOffset.UtcNow;
-            if (selfHash is not null)
-                log.Add(AuditLogService.Append(log, AuditLogService.CurrentOperator(), "self", "自我完整性基線",
-                    SelfAuditScope, $"自身二進位 SHA-256（{BaseName(i.BinaryPath)}）", selfHash, at));
-            if (cfgHash is not null)
-                log.Add(AuditLogService.Append(log, AuditLogService.CurrentOperator(), "self", "自我完整性基線",
-                    ConfigAuditScope, "設定檔 SHA-256", cfgHash, at.AddMilliseconds(1)));
-            AuditLogService.Save(path, log);
+            var log = AuditLogService.Mutate(path, entries =>
+            {
+                var at = DateTimeOffset.UtcNow;
+                if (selfHash is not null)
+                    entries.Add(AuditLogService.Append(entries, AuditLogService.CurrentOperator(), "self", "自我完整性基線",
+                        SelfAuditScope, $"自身二進位 SHA-256（{BaseName(i.BinaryPath)}）", selfHash, at));
+                if (cfgHash is not null)
+                    entries.Add(AuditLogService.Append(entries, AuditLogService.CurrentOperator(), "self", "自我完整性基線",
+                        ConfigAuditScope, "設定檔 SHA-256", cfgHash, at.AddMilliseconds(1)));
+                return entries;
+            });
             return (true,
                 $"已把基線記進審計日誌（第 {log.Count} 筆，鏈雜湊可驗）：自身二進位 {Short(selfHash)}、" +
                 $"設定檔 {(cfgHash is null ? "讀不到，未記" : Short(cfgHash))}。",

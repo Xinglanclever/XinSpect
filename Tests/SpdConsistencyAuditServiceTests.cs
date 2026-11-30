@@ -54,7 +54,11 @@ public class SpdConsistencyAuditServiceTests
     public void 全部可用來源匹配時判為一致且每筆Finding可追溯()
     {
         var result = Audit(Native(), CpuZ(serial: "1234ABCD"), Smbios(),
-            new CurrentMemoryTimingEvidence("CPU-Z 目前時序（全機）", "DDR4", 3200, "16-18-18-36 2T"));
+            new CurrentMemoryTimingEvidence("CPU-Z 目前時序（全機）", "DDR4", 3200, "16-18-18-36 2T")
+            {
+                TimingFactAvailability = FactAvailability.Present, RateFactAvailability = FactAvailability.Present,
+                TimingFactTrust = FactTrustLevel.Reported, RateFactTrust = FactTrustLevel.Reported,
+            });
 
         Assert.Equal(SpdAuditVerdict.Consistent, result.Verdict);
         Assert.All(result.Findings, finding => Assert.NotEmpty(finding.Evidence));

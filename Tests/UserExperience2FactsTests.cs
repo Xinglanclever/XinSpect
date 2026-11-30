@@ -30,7 +30,7 @@ public class UserExperience2FactsTests
         Assert.Equal(FactAvailability.NotSupported, missing.Availability);
         Assert.Contains("不宣稱錨點數為零", missing.UnavailableReason, StringComparison.Ordinal);
         Assert.Equal(FactAvailability.ReadError, failed.Availability);
-        Assert.Equal(FactAvailability.Unknown, invalid.Availability);
+        Assert.Equal(FactAvailability.ReadError, invalid.Availability);
         Assert.Null(invalid.NumericValue);
     }
 

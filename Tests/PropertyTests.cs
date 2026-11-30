@@ -56,9 +56,24 @@ public class PropertyTests
     [Property]
     public bool MCFG條目數_由表長推導(int entryCount, int extra)
     {
-        if (entryCount is < 0 or > 200 || extra is < 0 or >= 16) return true; // extra 是湊不成完整條目的尾段
-        var table = new byte[44 + 16 * entryCount + extra];
+        if (entryCount is < 0 or > 200 || extra is < 0 or >= 16) return true; // extra 為宣告表之外的緩衝區尾段
+        int declaredLength = 44 + 16 * entryCount;
+        var table = new byte[declaredLength + extra];
         table[0] = (byte)'M'; table[1] = (byte)'C'; table[2] = (byte)'F'; table[3] = (byte)'G';
+        BitConverter.GetBytes((uint)declaredLength).CopyTo(table, 4);
+        table[8] = 1;
+        // Independently encode distinct valid segment/bus ranges and their checksum.
+        for (int i = 0; i < entryCount; i++)
+        {
+            int offset = 44 + 16 * i;
+            BitConverter.GetBytes(0xE000_0000UL).CopyTo(table, offset);
+            BitConverter.GetBytes((ushort)i).CopyTo(table, offset + 8);
+            table[offset + 10] = 0; table[offset + 11] = 255;
+        }
+        int sum = 0;
+        for (int i = 0; i < declaredLength; i++) sum += table[i];
+        table[9] = unchecked((byte)-sum);
+        Array.Fill(table, (byte)0xA5, declaredLength, extra);
         var entries = AcpiTable.McfgEntries(table);
         return entries.Count == entryCount;
     }

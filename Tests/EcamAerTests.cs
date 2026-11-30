@@ -156,6 +156,7 @@ public sealed class EcamAerTests
         BitConverter.GetBytes(0xC0000000UL).CopyTo(t, 60); // 條目二：segment 1
         BitConverter.GetBytes((ushort)1).CopyTo(t, 68);
         t[70] = 0; t[71] = 127;
+        SealMcfg(t);
 
         var entries = AcpiTable.McfgEntries(t);
         Assert.Equal(2, entries.Count);
@@ -174,6 +175,7 @@ public sealed class EcamAerTests
         BitConverter.GetBytes(0xC0000000UL).CopyTo(t, 60);
         BitConverter.GetBytes((ushort)1).CopyTo(t, 68);
         t[70] = 0; t[71] = 127;
+        SealMcfg(t);
 
         var facts = EcamAerService.Collect(new NotLoadedMmioReader(), new ListAcpi([t]), At);
         var ecam = facts.Single(x => x.Key == "pcieaer.ecam");
@@ -230,7 +232,15 @@ public sealed class EcamAerTests
         BitConverter.GetBytes((ushort)0).CopyTo(t, 52); // PCI segment group 0
         t[54] = startBus;
         t[55] = endBus;
+        SealMcfg(t);
         return t;
+    }
+
+    private static void SealMcfg(byte[] table)
+    {
+        BitConverter.GetBytes((uint)table.Length).CopyTo(table, 4);
+        table[9] = 0;
+        table[9] = unchecked((byte)-table.Sum(b => (int)b));
     }
 
     private static byte[] DevicePage(uint vendorDevice, int? aerOffset, uint uncorr, uint corr,

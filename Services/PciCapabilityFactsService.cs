@@ -162,9 +162,34 @@ public static class PciCapabilityFactsService
             availability = FactAvailability.ReadError;
             return null;
         }
+        McfgEntry? busZero = null;
+        bool segmentZeroPresent = false;
         foreach (var t in tables)
-            foreach (var e in AcpiTable.McfgEntries(t))
-                if (e.SegmentGroup == 0 && e.Base != 0) return e;
+        {
+            var entries = AcpiTable.McfgEntries(t, out string issue);
+            if (issue != string.Empty && issue != "NotMcfg")
+            {
+                reason = $"MCFG 表無效（{issue}）——未授權 ECAM 讀取";
+                availability = FactAvailability.ReadError;
+                return null;
+            }
+            foreach (var e in entries)
+            {
+                if (e.SegmentGroup != 0 || e.Base == 0) continue;
+                segmentZeroPresent = true;
+                // This service inventories bus 0 only. A valid range starting above
+                // zero cannot authorize bus 0, nor hide a later range that does cover it.
+                if (busZero is null && e.StartBus == 0) busZero = e;
+            }
+        }
+        // Do not return a selected entry until every supplied MCFG has been validated.
+        if (busZero is not null) return busZero;
+        if (segmentZeroPresent)
+        {
+            reason = "MCFG 的 segment 0 範圍未涵蓋 bus 0；本版能力盤點僅掃描 bus 0，未執行範圍外讀取";
+            availability = FactAvailability.NotSupported;
+            return null;
+        }
         reason = "平台未提供 MCFG（segment 0）——無 ECAM 可循";
         availability = FactAvailability.NotApplicable;
         return null;
@@ -178,7 +203,7 @@ public static class PciCapabilityFactsService
             "sb.pci.l1sub.summary", "sb.pci.dpc.summary", "sb.pci.vc.summary",
             "sb.pcieaer.full.summary", "sb.pci.rev.known",
         ];
-        return keys.Select(k => new HardwareFact(k, Category, k, "", "", "ECAM", FactTrustLevel.Unknown, false, at,
+        return keys.Select(k => new HardwareFact(k, Category, k, availability == FactAvailability.Unknown ? HardwareSnapshotService.UnknownStatusValue : "", "", "ECAM", FactTrustLevel.Unknown, false, at,
             null, availability, reason)).ToList();
     }
 }

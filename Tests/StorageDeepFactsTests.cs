@@ -88,10 +88,10 @@ public class StorageDeepFactsTests
     // ── ST-014 韌體問題表 ────────────────────────────────────────────
 
     [Fact]
-    public void 韌體表_無表為不適用不假裝比對過()
+    public void 韌體表_缺樣本為未知不假裝比對過()
     {
         var f = StorageDeepFactsService.FirmwareKnownFact(At, () => null);
-        Assert.Equal(FactAvailability.NotApplicable, f.Availability);
+        Assert.Equal(FactAvailability.Unknown, f.Availability);
         Assert.Contains("不假裝比對過", f.UnavailableReason);
     }
 
@@ -133,29 +133,29 @@ public class StorageDeepFactsTests
         Assert.Contains("差異本身就是要呈現的事實", f.Value);
     }
 
-    // ── ST-018 DWPD 估計 ────────────────────────────────────────────
+    // ── ST-018 每日寫入量估計 ─────────────────────────────────────────
 
     [Fact]
-    public void DWPD_讀不到不編一個出來()
+    public void 每日寫入_讀不到不編一個出來()
     {
-        var f = StorageDeepFactsService.DwpdFact(At, () => null);
+        var f = StorageDeepFactsService.DailyWritesFact(At, () => null);
         Assert.Equal(FactAvailability.ReadError, f.Availability);
         Assert.Contains("不編一個 DWPD 出來", f.UnavailableReason);
     }
 
     [Fact]
-    public void DWPD_通電時數為零不拿一小時硬除()
+    public void 每日寫入_通電時數為零不拿一小時硬除()
     {
-        var f = StorageDeepFactsService.DwpdFact(At,
+        var f = StorageDeepFactsService.DailyWritesFact(At,
             () => new StorageDeepFactsService.DwpdInput(0, 100, 600));
-        Assert.Equal(FactAvailability.NotApplicable, f.Availability);
+        Assert.Equal(FactAvailability.Unknown, f.Availability);
         Assert.Contains("不拿 1 小時硬除", f.UnavailableReason);
     }
 
     [Fact]
-    public void DWPD_標稱未知時只給每日寫入量()
+    public void 每日寫入_標稱未知時只給GiB每日數值()
     {
-        var f = StorageDeepFactsService.DwpdFact(At,
+        var f = StorageDeepFactsService.DailyWritesFact(At,
             () => new StorageDeepFactsService.DwpdInput(2400, 1024, null));
         Assert.Contains("標稱 TBW 未知", f.Value);
         Assert.Contains("不給 DWPD 比值", f.Value);
@@ -163,11 +163,14 @@ public class StorageDeepFactsTests
     }
 
     [Fact]
-    public void DWPD_標稱已知時推算比值並聲明是估計()
+    public void 每日寫入_同單位TBW比例正確且容量未知不給DWPD()
     {
-        var f = StorageDeepFactsService.DwpdFact(At,
+        var f = StorageDeepFactsService.DailyWritesFact(At,
             () => new StorageDeepFactsService.DwpdInput(2400, 512, 512));
-        Assert.Contains("推算 DWPD", f.Value);
+        Assert.Contains("已用 TBW 比例 100%", f.Value);
+        Assert.Contains("未提供同碟容量，不給 DWPD 比值", f.Value);
+        Assert.DoesNotContain("推算 DWPD", f.Value);
+        Assert.Equal(5.12, f.NumericValue!.Value, 2);
         Assert.Contains("明標估計", f.Value);
         Assert.Contains("不是量測、也不是預測", f.Value);
     }
@@ -191,7 +194,7 @@ public class StorageDeepFactsTests
         {
             StorageDeepFactsService.ControllerTreeKey, StorageDeepFactsService.BridgeKey,
             StorageDeepFactsService.SpacesKey, StorageDeepFactsService.FirmwareKnownKey,
-            StorageDeepFactsService.CrossCheckKey, StorageDeepFactsService.DwpdKey,
+            StorageDeepFactsService.CrossCheckKey, StorageDeepFactsService.DailyWritesKey,
         })
             Assert.Contains(facts, f => f.Key == k);
     }

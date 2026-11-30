@@ -35,7 +35,13 @@ public static class NetworkSecurityInventoryFactsService
     public sealed record BluetoothFirmwareState(int Radios, int WithFirmwareVersion);
     public sealed record PrinterFirmwareState(int Printers, int WithFirmwareVersion);
     public sealed record AudioDriftState(double SampleSeconds, double HostMs, double DeviceMs, double DriftPpm);
-    public sealed record PowerEventState(int KernelPower41, int UnexpectedShutdown1074, int DirtyShutdown6008);
+    // Keep the positional constructor/property names for source compatibility. Despite its
+    // historical name, UnexpectedShutdown1074 counts User32 initiated shutdowns/restarts.
+    public sealed record PowerEventState(int KernelPower41, int UnexpectedShutdown1074, int DirtyShutdown6008)
+    {
+        public int InitiatedShutdown1074 => UnexpectedShutdown1074;
+        internal PowerEventScope? Scope { get; init; }
+    }
 
     public delegate DnsState? DnsProbe();
     public delegate SmbState? SmbProbe();
@@ -227,23 +233,91 @@ public static class NetworkSecurityInventoryFactsService
 
     public static HardwareFact PowerEventFact(DateTimeOffset at, PowerEventProbe? probe = null)
     {
-        PowerEventState? s; try { s = (probe ?? new PowerEventProbe(ReadPowerEvents))(); } catch { s = null; }
+        PowerEventState? s;
+        try { s = probe is null ? ReadPowerEvents(at) : probe(); }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return Unavailable(at, PowerEventsKey, CatSystem, "供電事件史", FactAvailability.InsufficientPrivilege, "無權讀取電源事件記錄；未發布部分計數");
+        }
+        catch { s = null; }
         if (s is null) return Unavailable(at, PowerEventsKey, CatSystem, "供電事件史", FactAvailability.ReadError, "電源事件記錄讀取失敗——沒事件不等於沒問題");
-        return new HardwareFact(PowerEventsKey, CatSystem, "供電事件史", $"Kernel-Power 41 {s.KernelPower41}、非預期關機 1074 {s.UnexpectedShutdown1074}、髒關機 6008 {s.DirtyShutdown6008}。事件是痕跡不是根因；沒事件不等於沒問題。", "筆", "System 事件記錄（唯讀）", FactTrustLevel.Reported, false, at, s.KernelPower41 + s.UnexpectedShutdown1074 + s.DirtyShutdown6008);
+        if (s.KernelPower41 < 0 || s.InitiatedShutdown1074 < 0 || s.DirtyShutdown6008 < 0)
+            return Unavailable(at, PowerEventsKey, CatSystem, "供電事件史", FactAvailability.ReadError, "電源事件計數不可為負值；未發布無效計數");
+        long total = (long)s.KernelPower41 + s.InitiatedShutdown1074 + s.DirtyShutdown6008;
+        string scope = s.Scope is { } p
+            ? $"範圍：System 目前保留記錄，事件時間截至 {p.CutoffUtc:yyyy-MM-dd HH:mm:ss.fffffff} UTC；按記錄逆序最多 {PowerEventLimit} 筆符合 provider／ID 的事件。"
+                + (p.HasMore ? "已截斷：另有更早記錄未計入。" : "查詢已到尾端；不保證歷史完整。")
+                + "列舉不是原子快照；已清除／覆寫的記錄不在範圍內。"
+            : "範圍：注入計數，未提供 provider、期間或截斷資訊。";
+        return new HardwareFact(PowerEventsKey, CatSystem, "供電事件史",
+            $"Kernel-Power 41 {s.KernelPower41}、User32 已發起關機／重啟 1074 {s.InitiatedShutdown1074}、EventLog 非預期關機 6008 {s.DirtyShutdown6008}。{scope}事件筆數不是獨立事故數；事件是痕跡不是根因；沒事件不等於沒問題。",
+            "筆", s.Scope is null ? "注入計數（來源範圍未提供）" : "System 事件記錄（唯讀；provider＋ID 篩選）", FactTrustLevel.Reported, false, at, total);
     }
 
-    private static PowerEventState ReadPowerEvents()
+    internal const int PowerEventLimit = 500;
+    internal static readonly TimeSpan PowerEventReadTimeout = TimeSpan.FromMilliseconds(250);
+    internal static readonly TimeSpan PowerEventReadBudget = TimeSpan.FromSeconds(2);
+    internal sealed record PowerEventEntry(string? ProviderName, int Id, DateTimeOffset? TimeCreated);
+    internal sealed record PowerEventScope(DateTimeOffset CutoffUtc, bool HasMore);
+    internal interface IPowerEventReader : IDisposable
     {
-        int k41 = 0, u1074 = 0, d6008 = 0;
-        var log = new System.Diagnostics.Eventing.Reader.EventLogQuery("System", System.Diagnostics.Eventing.Reader.PathType.LogName,
-            "*[System[(EventID=41 or EventID=1074 or EventID=6008)]]") { ReverseDirection = true };
-        using var reader = new System.Diagnostics.Eventing.Reader.EventLogReader(log);
-        for (int i = 0; i < 500; i++)
+        // null means end of the query; timeout/failure must throw, never return null.
+        PowerEventEntry? ReadEvent(TimeSpan timeout);
+    }
+
+    internal static string PowerEventQuery(DateTimeOffset cutoff)
+        => "*[System[((Provider[@Name='Microsoft-Windows-Kernel-Power'] and EventID=41)"
+            + " or (Provider[@Name='User32'] and EventID=1074)"
+            + " or (Provider[@Name='EventLog'] and EventID=6008))"
+            + $" and TimeCreated[@SystemTime <= '{cutoff.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffffffZ", CultureInfo.InvariantCulture)}']]]";
+
+    /// <summary>Counts at most 500 retained matching records; one extra read detects truncation.
+    /// The elapsed budget is checked between calls, including after the final read. It does
+    /// not hard-cancel a blocked query constructor, native read, property access or disposal.
+    /// No worker/retry is created and no EventLog contents are modified.</summary>
+    internal static PowerEventState ReadPowerEvents(DateTimeOffset cutoff,
+        Func<string, IPowerEventReader>? readerFactory = null, Func<TimeSpan>? elapsed = null)
+    {
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        elapsed ??= () => System.Diagnostics.Stopwatch.GetElapsedTime(start);
+        using var reader = (readerFactory ?? (query => new SystemPowerEventReader(query)))(PowerEventQuery(cutoff));
+        if (reader is null) throw new InvalidDataException("Power event reader was not provided.");
+        int k41 = 0, initiated1074 = 0, d6008 = 0;
+        bool hasMore = false;
+        for (int i = 0; i <= PowerEventLimit; i++)
         {
-            using var e = reader.ReadEvent(); if (e is null) break;
-            if (e.Id == 41) k41++; else if (e.Id == 1074) u1074++; else if (e.Id == 6008) d6008++;
+            TimeSpan remaining = PowerEventReadBudget - elapsed();
+            if (remaining <= TimeSpan.Zero) throw new TimeoutException("Power event read budget exceeded.");
+            var e = reader.ReadEvent(remaining < PowerEventReadTimeout ? remaining : PowerEventReadTimeout);
+            if (elapsed() >= PowerEventReadBudget) throw new TimeoutException("Power event read budget exceeded.");
+            if (e is null) break;
+            bool is41 = e.ProviderName == "Microsoft-Windows-Kernel-Power" && e.Id == 41;
+            bool is1074 = e.ProviderName == "User32" && e.Id == 1074;
+            bool is6008 = e.ProviderName == "EventLog" && e.Id == 6008;
+            if ((!is41 && !is1074 && !is6008) || e.TimeCreated is null || e.TimeCreated.Value > cutoff)
+                throw new InvalidDataException("Power event record does not satisfy the qualified query.");
+            if (i == PowerEventLimit) { hasMore = true; break; }
+            if (is41) k41++; else if (is1074) initiated1074++; else d6008++;
         }
-        return new(k41, u1074, d6008);
+        return new(k41, initiated1074, d6008) { Scope = new(cutoff.ToUniversalTime(), hasMore) };
+    }
+
+    private sealed class SystemPowerEventReader : IPowerEventReader
+    {
+        private readonly System.Diagnostics.Eventing.Reader.EventLogReader _reader;
+        internal SystemPowerEventReader(string query)
+        {
+            var log = new System.Diagnostics.Eventing.Reader.EventLogQuery("System", System.Diagnostics.Eventing.Reader.PathType.LogName, query)
+                { ReverseDirection = true, TolerateQueryErrors = false };
+            _reader = new(log) { BatchSize = 1 };
+        }
+        public PowerEventEntry? ReadEvent(TimeSpan timeout)
+        {
+            using var e = _reader.ReadEvent(timeout);
+            if (e is null) return null;
+            return new(e.ProviderName, e.Id, e.TimeCreated is { } t ? new DateTimeOffset(t).ToUniversalTime() : null);
+        }
+        public void Dispose() => _reader.Dispose();
     }
 
     private static int? ReadHklmInt(string path, string name)
@@ -254,5 +328,5 @@ public static class NetworkSecurityInventoryFactsService
 
     private static string Raw(int? v) => v?.ToString(CultureInfo.InvariantCulture) ?? "未設定";
     private static HardwareFact Unavailable(DateTimeOffset at, string key, string category, string name, FactAvailability availability, string reason)
-        => new(key, category, name, "", "", "本機唯讀探測", FactTrustLevel.Unknown, false, at, null, availability, reason);
+        => new(key, category, name, availability == FactAvailability.Unknown ? HardwareSnapshotService.UnknownStatusValue : "", "", "本機唯讀探測", FactTrustLevel.Unknown, false, at, null, availability, reason);
 }

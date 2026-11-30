@@ -15,7 +15,7 @@ public class DeepBenchMethodology2FactsTests
     public void Ping_未指定目標絕不出網()
     {
         var f = DeepBenchMethodology2FactsService.PingFact(At, () => null);
-        Assert.Equal(FactAvailability.NotApplicable, f.Availability);
+        Assert.Equal(FactAvailability.Unknown, f.Availability);
         Assert.Contains("未指定＝絕不出網", f.UnavailableReason);
     }
 
@@ -28,7 +28,7 @@ public class DeepBenchMethodology2FactsTests
     }
 
     [Fact]
-    public void 漂移_是環境問題非硬體退化()
+    public void 漂移_列可能因素不直接診斷根因()
     {
         var f = DeepBenchMethodology2FactsService.BenchDriftFact(At, () => (8.5, 20));
         Assert.Contains("環境問題", f.Value);
@@ -36,11 +36,11 @@ public class DeepBenchMethodology2FactsTests
     }
 
     [Fact]
-    public void GPU_無卡雙軌契約捕獲例外()
+    public void GPU_缺樣本不推斷硬體不存在()
     {
         var f = DeepBenchMethodology2FactsService.GpuFp16Fact(At, () => null);
-        Assert.Equal(FactAvailability.NotSupported, f.Availability);
-        Assert.Contains("GpuUnsupportedException", f.UnavailableReason);
+        Assert.Equal(FactAvailability.Unknown, f.Availability);
+        Assert.Contains("缺樣本不能證明無 GPU", f.UnavailableReason);
     }
 
     [Fact]
@@ -86,7 +86,7 @@ public class DeepBenchMethodology2FactsTests
     [Fact]
     public void 開機全階段_一次觀察非現況()
     {
-        var f = DeepBenchMethodology2FactsService.BootAllPhasesFact(At, () => [("總", 12000), ("韌體", 3000)]);
+        var f = DeepBenchMethodology2FactsService.BootAllPhasesFact(At, () => [("主路徑", 12000), ("登入後", 3000)]);
         Assert.Contains("一次開機的觀察非現況", f.Value);
     }
 

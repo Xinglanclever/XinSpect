@@ -27,7 +27,10 @@ public static class EcamAerService
 
         foreach (var t in tables)
         {
-            var entries = AcpiTable.McfgEntries(t);
+            var entries = AcpiTable.McfgEntries(t, out string issue);
+            if (issue != string.Empty && issue != "NotMcfg")
+                return [UnavailableFact("pcieaer.ecam", "ECAM 基底", "ACPI MCFG", at, FactAvailability.ReadError,
+                    $"MCFG 表無效（{issue}）——未授權 ECAM 讀取")];
             foreach (var e in entries)
             {
                 if (primary is null && e.SegmentGroup == 0 && e.Base != 0) primary = e;

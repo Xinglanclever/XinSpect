@@ -66,6 +66,7 @@ public class PcieConfigAccessFactsTests
         BinaryPrimitives.WriteUInt16LittleEndian(b.AsSpan(52, 2), segment);
         b[54] = start;
         b[55] = end;
+        b[9] = unchecked((byte)-b.Sum(value => (int)value));
         return b;
     }
 

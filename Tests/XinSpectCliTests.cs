@@ -272,9 +272,12 @@ public class XinSpectCliTests
             Assert.Equal("Interface resolvers: 7; DoH policy: Not configured; automatic upgrade: Not configured; active hosts entries: 3. Reads local settings only; no DNS server query or outbound connection.", CliLocalization.ReportFactValue(dns));
             var bluetooth = FinalInventoryFactsService.BluetoothPairFact(at, () => new(13, 12, 1));
             Assert.DoesNotMatch("[\u3400-\u9fff]", CliLocalization.ReportFactValue(bluetooth));
+            var unconfirmedWol = FinalInventoryFactsService.WolPacketFact(at, () => new(0, 0));
+            Assert.Equal(FactAvailability.Unknown, unconfirmedWol.Availability);
+            Assert.Equal("Unconfirmed (no usable sample obtained)", CliLocalization.ReportFactValue(unconfirmedWol));
             HardwareFact[] networkSummaries =
             [
-                dns, bluetooth,
+                dns, bluetooth, unconfirmedWol,
                 NetworkSecurityInventoryFactsService.SmbFact(at, () => new(null, 0, 1, null)),
                 NetworkSecurityInventoryFactsService.FirewallFact(at, () => new(1, 0, 2)),
                 NetworkSecurityInventoryFactsService.CertFact(at, () => new(77, 64, 14, 1)),
@@ -284,7 +287,7 @@ public class XinSpectCliTests
                 NetworkSecurityInventoryFactsService.PrinterFirmwareFact(at, () => new(0, 0)),
                 FinalInventoryFactsService.UsbDescFact(at, () => new(17, 0, 0)),
                 FinalInventoryFactsService.EdidFact(at, () => new(4, 4, 1, 1)),
-                FinalInventoryFactsService.WolPacketFact(at, () => new(0, 0)),
+                FinalInventoryFactsService.WolPacketFact(at, () => new(1, 0)),
                 InventoryGovernanceFactsService.IccFact(at, () => new(0, 0, 0)),
                 InventoryGovernanceFactsService.HidBatteryFact(at, () => new(27, 0, null)),
                 InventoryGovernanceFactsService.UsbPortMapFact(at, () => new(30, 1, 0)),

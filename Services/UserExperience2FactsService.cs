@@ -15,6 +15,8 @@ namespace XinSpect;
 /// </remarks>
 public static class UserExperience2FactsService
 {
+    // 無探針＝未接線；null＝尚無證據；例外＝讀取失敗／權限不足。
+    // 計數零可代表完整空集合；UIA／DPI 及取樣間隔零沒有量測樣本。
     private const string Cat = "使用體驗";
 
     public const string ProvenanceKey = "ux.provenance";
@@ -62,14 +64,25 @@ public static class UserExperience2FactsService
 
         (int Anchors, int Unresolved)? s;
         try { s = probe(); }
-        catch { s = null; }
+        catch (UnauthorizedAccessException)
+        {
+            return Unavailable(at, ProvenanceKey, Cat, "逐值溯源", FactAvailability.InsufficientPrivilege, "探針讀取權限不足");
+        }
+        catch (System.Security.SecurityException)
+        {
+            return Unavailable(at, ProvenanceKey, Cat, "逐值溯源", FactAvailability.InsufficientPrivilege, "探針讀取權限不足");
+        }
+        catch
+        {
+            return Unavailable(at, ProvenanceKey, Cat, "逐值溯源", FactAvailability.ReadError, "探針讀取失敗");
+        }
 
         if (s is null)
-            return Unavailable(at, ProvenanceKey, Cat, "逐值溯源", FactAvailability.ReadError, "溯源錨點不可讀");
+            return Unavailable(at, ProvenanceKey, Cat, "逐值溯源", FactAvailability.Unknown, "探針尚未提供樣本或狀態");
 
         var (anchors, unresolved) = s.Value;
         if (anchors < 0 || unresolved < 0 || unresolved > anchors)
-            return Unavailable(at, ProvenanceKey, Cat, "逐值溯源", FactAvailability.Unknown,
+            return Unavailable(at, ProvenanceKey, Cat, "逐值溯源", FactAvailability.ReadError,
                 "溯源探針回報不可能的錨點計數；不推導有效狀態");
 
         return new HardwareFact(ProvenanceKey, Cat, "逐值溯源",
@@ -83,14 +96,32 @@ public static class UserExperience2FactsService
 
     public static HardwareFact PaletteFact(DateTimeOffset at, PaletteProbe? probe = null)
     {
+        if (probe is null)
+            return Unavailable(at, PaletteKey, Cat, "命令面板", FactAvailability.NotSupported,
+                "此入口沒有提供命令面板探針；未取得實際狀態");
+
         (int Commands, bool CtrlK)? s;
-        try { s = (probe ?? (() => (0, false)))(); }
-        catch { s = null; }
+        try { s = probe(); }
+        catch (UnauthorizedAccessException)
+        {
+            return Unavailable(at, PaletteKey, Cat, "命令面板", FactAvailability.InsufficientPrivilege, "探針讀取權限不足");
+        }
+        catch (System.Security.SecurityException)
+        {
+            return Unavailable(at, PaletteKey, Cat, "命令面板", FactAvailability.InsufficientPrivilege, "探針讀取權限不足");
+        }
+        catch
+        {
+            return Unavailable(at, PaletteKey, Cat, "命令面板", FactAvailability.ReadError, "探針讀取失敗");
+        }
 
         if (s is null)
-            return Unavailable(at, PaletteKey, Cat, "命令面板", FactAvailability.ReadError, "命令面板狀態不可讀");
+            return Unavailable(at, PaletteKey, Cat, "命令面板", FactAvailability.Unknown, "探針尚未提供樣本或狀態");
 
         var (commands, ctrlK) = s.Value;
+        if (commands < 0)
+            return Unavailable(at, PaletteKey, Cat, "命令面板", FactAvailability.ReadError, "探針回報無效數值；不發布成功讀數");
+
         return new HardwareFact(PaletteKey, Cat, "命令面板",
             $"可跳轉命令 {commands} 個、快捷鍵 Ctrl+K{(ctrlK ? "已綁定" : "未綁定")}。" +
             "命令面板只做<b>導覽</b>（跳頁／聚焦），不執行會改變狀態的操作。",
@@ -101,14 +132,32 @@ public static class UserExperience2FactsService
 
     public static HardwareFact HelpSearchFact(DateTimeOffset at, HelpSearchProbe? probe = null)
     {
+        if (probe is null)
+            return Unavailable(at, HelpSearchKey, Cat, "Help 檢索", FactAvailability.NotSupported,
+                "此入口沒有提供Help 檢索探針；未取得實際狀態");
+
         (int Entries, bool Offline)? s;
-        try { s = (probe ?? (() => (0, true)))(); }
-        catch { s = null; }
+        try { s = probe(); }
+        catch (UnauthorizedAccessException)
+        {
+            return Unavailable(at, HelpSearchKey, Cat, "Help 檢索", FactAvailability.InsufficientPrivilege, "探針讀取權限不足");
+        }
+        catch (System.Security.SecurityException)
+        {
+            return Unavailable(at, HelpSearchKey, Cat, "Help 檢索", FactAvailability.InsufficientPrivilege, "探針讀取權限不足");
+        }
+        catch
+        {
+            return Unavailable(at, HelpSearchKey, Cat, "Help 檢索", FactAvailability.ReadError, "探針讀取失敗");
+        }
 
         if (s is null)
-            return Unavailable(at, HelpSearchKey, Cat, "Help 檢索", FactAvailability.ReadError, "Help 檢索不可讀");
+            return Unavailable(at, HelpSearchKey, Cat, "Help 檢索", FactAvailability.Unknown, "探針尚未提供樣本或狀態");
 
         var (entries, offline) = s.Value;
+        if (entries < 0)
+            return Unavailable(at, HelpSearchKey, Cat, "Help 檢索", FactAvailability.ReadError, "探針回報無效數值；不發布成功讀數");
+
         return new HardwareFact(HelpSearchKey, Cat, "Help 檢索",
             $"檢索條目 {entries} 條、離線全文搜尋={(offline ? "是" : "否")}。" +
             "Help 檢索是<b>本機離線</b>的——說明文字隨程式出貨，不出網查詢。",
@@ -119,14 +168,34 @@ public static class UserExperience2FactsService
 
     public static HardwareFact UiaFact(DateTimeOffset at, UiaProbe? probe = null)
     {
+        if (probe is null)
+            return Unavailable(at, UiaKey, Cat, "UIA 守門", FactAvailability.NotSupported,
+                "此入口沒有提供UIA 守門探針；未取得實際狀態");
+
         (int Elements, int Unnamed)? s;
-        try { s = (probe ?? (() => (0, 0)))(); }
-        catch { s = null; }
+        try { s = probe(); }
+        catch (UnauthorizedAccessException)
+        {
+            return Unavailable(at, UiaKey, Cat, "UIA 守門", FactAvailability.InsufficientPrivilege, "探針讀取權限不足");
+        }
+        catch (System.Security.SecurityException)
+        {
+            return Unavailable(at, UiaKey, Cat, "UIA 守門", FactAvailability.InsufficientPrivilege, "探針讀取權限不足");
+        }
+        catch
+        {
+            return Unavailable(at, UiaKey, Cat, "UIA 守門", FactAvailability.ReadError, "探針讀取失敗");
+        }
 
         if (s is null)
-            return Unavailable(at, UiaKey, Cat, "UIA 守門", FactAvailability.ReadError, "UIA 掃描不可讀");
+            return Unavailable(at, UiaKey, Cat, "UIA 守門", FactAvailability.Unknown, "探針尚未提供樣本或狀態");
 
         var (elements, unnamed) = s.Value;
+        if (elements < 0 || unnamed < 0 || unnamed > elements)
+            return Unavailable(at, UiaKey, Cat, "UIA 守門", FactAvailability.ReadError, "探針回報無效數值；不發布成功讀數");
+        if (elements == 0)
+            return Unavailable(at, UiaKey, Cat, "UIA 守門", FactAvailability.Unknown, "尚無有效量測樣本；不宣稱已通過守門或預算");
+
         return new HardwareFact(UiaKey, Cat, "UIA 守門",
             $"UIA 元素 {elements} 個、無名稱 {unnamed} 個。" +
             "<b>樹名稱完整性</b>是給螢幕朗讀者的無障礙守門——無名稱的元素朗讀不出內容；" +
@@ -138,14 +207,34 @@ public static class UserExperience2FactsService
 
     public static HardwareFact DpiFact(DateTimeOffset at, DpiProbe? probe = null)
     {
+        if (probe is null)
+            return Unavailable(at, DpiKey, Cat, "雙解析度截圖守門", FactAvailability.NotSupported,
+                "此入口沒有提供雙解析度截圖守門探針；未取得實際狀態");
+
         (int Baselines, bool AllMatch)? s;
-        try { s = (probe ?? (() => (0, true)))(); }
-        catch { s = null; }
+        try { s = probe(); }
+        catch (UnauthorizedAccessException)
+        {
+            return Unavailable(at, DpiKey, Cat, "雙解析度截圖守門", FactAvailability.InsufficientPrivilege, "探針讀取權限不足");
+        }
+        catch (System.Security.SecurityException)
+        {
+            return Unavailable(at, DpiKey, Cat, "雙解析度截圖守門", FactAvailability.InsufficientPrivilege, "探針讀取權限不足");
+        }
+        catch
+        {
+            return Unavailable(at, DpiKey, Cat, "雙解析度截圖守門", FactAvailability.ReadError, "探針讀取失敗");
+        }
 
         if (s is null)
-            return Unavailable(at, DpiKey, Cat, "雙解析度截圖守門", FactAvailability.ReadError, "DPI 基線不可讀");
+            return Unavailable(at, DpiKey, Cat, "雙解析度截圖守門", FactAvailability.Unknown, "探針尚未提供樣本或狀態");
 
         var (baselines, match) = s.Value;
+        if (baselines < 0)
+            return Unavailable(at, DpiKey, Cat, "雙解析度截圖守門", FactAvailability.ReadError, "探針回報無效數值；不發布成功讀數");
+        if (baselines == 0)
+            return Unavailable(at, DpiKey, Cat, "雙解析度截圖守門", FactAvailability.Unknown, "尚無有效量測樣本；不宣稱已通過守門或預算");
+
         return new HardwareFact(DpiKey, Cat, "雙解析度截圖守門",
             $"DPI 基線 {baselines} 份、全部相符={(match ? "是" : "否")}。" +
             "DPI 基線擴充抓的是<b>縮放下的版面漂移</b>（100% 正常、150% 溢出）——" +
@@ -157,12 +246,27 @@ public static class UserExperience2FactsService
 
     public static HardwareFact ThemeFact(DateTimeOffset at, ThemeProbe? probe = null)
     {
+        if (probe is null)
+            return Unavailable(at, ThemeKey, Cat, "高對比／自動主題", FactAvailability.NotSupported,
+                "此入口沒有提供高對比／自動主題探針；未取得實際狀態");
+
         (bool FollowsSystem, bool HighContrast)? s;
-        try { s = (probe ?? (() => (true, false)))(); }
-        catch { s = null; }
+        try { s = probe(); }
+        catch (UnauthorizedAccessException)
+        {
+            return Unavailable(at, ThemeKey, Cat, "高對比／自動主題", FactAvailability.InsufficientPrivilege, "探針讀取權限不足");
+        }
+        catch (System.Security.SecurityException)
+        {
+            return Unavailable(at, ThemeKey, Cat, "高對比／自動主題", FactAvailability.InsufficientPrivilege, "探針讀取權限不足");
+        }
+        catch
+        {
+            return Unavailable(at, ThemeKey, Cat, "高對比／自動主題", FactAvailability.ReadError, "探針讀取失敗");
+        }
 
         if (s is null)
-            return Unavailable(at, ThemeKey, Cat, "高對比／自動主題", FactAvailability.ReadError, "主題狀態不可讀");
+            return Unavailable(at, ThemeKey, Cat, "高對比／自動主題", FactAvailability.Unknown, "探針尚未提供樣本或狀態");
 
         var (follows, hc) = s.Value;
         return new HardwareFact(ThemeKey, Cat, "高對比／自動主題",
@@ -176,14 +280,34 @@ public static class UserExperience2FactsService
 
     public static HardwareFact EcoFact(DateTimeOffset at, EcoProbe? probe = null)
     {
+        if (probe is null)
+            return Unavailable(at, EcoKey, Cat, "節能取樣", FactAvailability.NotSupported,
+                "此入口沒有提供節能取樣探針；未取得實際狀態");
+
         (double IdleIntervalSeconds, bool WithinBudget)? s;
-        try { s = (probe ?? (() => (0, true)))(); }
-        catch { s = null; }
+        try { s = probe(); }
+        catch (UnauthorizedAccessException)
+        {
+            return Unavailable(at, EcoKey, Cat, "節能取樣", FactAvailability.InsufficientPrivilege, "探針讀取權限不足");
+        }
+        catch (System.Security.SecurityException)
+        {
+            return Unavailable(at, EcoKey, Cat, "節能取樣", FactAvailability.InsufficientPrivilege, "探針讀取權限不足");
+        }
+        catch
+        {
+            return Unavailable(at, EcoKey, Cat, "節能取樣", FactAvailability.ReadError, "探針讀取失敗");
+        }
 
         if (s is null)
-            return Unavailable(at, EcoKey, Cat, "節能取樣", FactAvailability.ReadError, "節能取樣狀態不可讀");
+            return Unavailable(at, EcoKey, Cat, "節能取樣", FactAvailability.Unknown, "探針尚未提供樣本或狀態");
 
         var (interval, within) = s.Value;
+        if (!double.IsFinite(interval) || interval < 0)
+            return Unavailable(at, EcoKey, Cat, "節能取樣", FactAvailability.ReadError, "探針回報無效數值；不發布成功讀數");
+        if (interval == 0)
+            return Unavailable(at, EcoKey, Cat, "節能取樣", FactAvailability.Unknown, "尚無有效量測樣本；不宣稱已通過守門或預算");
+
         return new HardwareFact(EcoKey, Cat, "節能取樣",
             $"閒置取樣間隔 {interval:0.#} 秒、在效能預算內={(within ? "是" : "否")}。" +
             "<b>背景降頻率</b>降低待機耗電——代價是資料新鮮度下降；" +
@@ -195,14 +319,32 @@ public static class UserExperience2FactsService
 
     public static HardwareFact ErrorsFact(DateTimeOffset at, ErrorsProbe? probe = null)
     {
+        if (probe is null)
+            return Unavailable(at, ErrorsKey, Cat, "錯誤聚合頁", FactAvailability.NotSupported,
+                "此入口沒有提供錯誤聚合頁探針；未取得實際狀態");
+
         (int ReadErrors, bool RetryIsReadOnly)? s;
-        try { s = (probe ?? (() => ReadErrors()))(); }
-        catch { s = null; }
+        try { s = probe(); }
+        catch (UnauthorizedAccessException)
+        {
+            return Unavailable(at, ErrorsKey, Cat, "錯誤聚合頁", FactAvailability.InsufficientPrivilege, "探針讀取權限不足");
+        }
+        catch (System.Security.SecurityException)
+        {
+            return Unavailable(at, ErrorsKey, Cat, "錯誤聚合頁", FactAvailability.InsufficientPrivilege, "探針讀取權限不足");
+        }
+        catch
+        {
+            return Unavailable(at, ErrorsKey, Cat, "錯誤聚合頁", FactAvailability.ReadError, "探針讀取失敗");
+        }
 
         if (s is null)
-            return Unavailable(at, ErrorsKey, Cat, "錯誤聚合頁", FactAvailability.ReadError, "錯誤聚合不可讀");
+            return Unavailable(at, ErrorsKey, Cat, "錯誤聚合頁", FactAvailability.Unknown, "探針尚未提供樣本或狀態");
 
         var (readErrors, ro) = s.Value;
+        if (readErrors < 0)
+            return Unavailable(at, ErrorsKey, Cat, "錯誤聚合頁", FactAvailability.ReadError, "探針回報無效數值；不發布成功讀數");
+
         return new HardwareFact(ErrorsKey, Cat, "錯誤聚合頁",
             $"目前 ReadError {readErrors} 筆、重試為唯讀重掃={(ro ? "是" : "否")}。" +
             "<b>重試＝唯讀重掃</b>：重試只是再讀一次，不修復、不重設裝置、不寫入。" +
@@ -210,20 +352,36 @@ public static class UserExperience2FactsService
             "筆", "事實三態聚合（唯讀）", FactTrustLevel.Reported, false, at, readErrors);
     }
 
-    private static (int, bool) ReadErrors() => (0, true);
-
     // ── UX-011 事實鍵瀏覽器 ────────────────────────────────────────────
 
     public static HardwareFact KeyBrowserFact(DateTimeOffset at, KeyBrowserProbe? probe = null)
     {
+        if (probe is null)
+            return Unavailable(at, KeyBrowserKey, Cat, "事實鍵瀏覽器", FactAvailability.NotSupported,
+                "此入口沒有提供事實鍵瀏覽器探針；未取得實際狀態");
+
         (int Keys, bool ShowsSemver)? s;
-        try { s = (probe ?? (() => (FactKeyCatalog.Count, true)))(); }
-        catch { s = null; }
+        try { s = probe(); }
+        catch (UnauthorizedAccessException)
+        {
+            return Unavailable(at, KeyBrowserKey, Cat, "事實鍵瀏覽器", FactAvailability.InsufficientPrivilege, "探針讀取權限不足");
+        }
+        catch (System.Security.SecurityException)
+        {
+            return Unavailable(at, KeyBrowserKey, Cat, "事實鍵瀏覽器", FactAvailability.InsufficientPrivilege, "探針讀取權限不足");
+        }
+        catch
+        {
+            return Unavailable(at, KeyBrowserKey, Cat, "事實鍵瀏覽器", FactAvailability.ReadError, "探針讀取失敗");
+        }
 
         if (s is null)
-            return Unavailable(at, KeyBrowserKey, Cat, "事實鍵瀏覽器", FactAvailability.ReadError, "鍵瀏覽器不可讀");
+            return Unavailable(at, KeyBrowserKey, Cat, "事實鍵瀏覽器", FactAvailability.Unknown, "探針尚未提供樣本或狀態");
 
         var (keys, semver) = s.Value;
+        if (keys < 0)
+            return Unavailable(at, KeyBrowserKey, Cat, "事實鍵瀏覽器", FactAvailability.ReadError, "探針回報無效數值；不發布成功讀數");
+
         return new HardwareFact(KeyBrowserKey, Cat, "事實鍵瀏覽器",
             $"可瀏覽鍵 {keys} 把、顯示 semver={(semver ? "是" : "否")}。" +
             "鍵樹＋搜尋讓使用者找到「有哪些事實」；顯示鍵 semver 呼應「鍵是公開契約」的穩定性承諾。",
@@ -234,12 +392,27 @@ public static class UserExperience2FactsService
 
     public static HardwareFact CopyFact(DateTimeOffset at, CopyProbe? probe = null)
     {
+        if (probe is null)
+            return Unavailable(at, CopyKey, Cat, "全域右鍵複製", FactAvailability.NotSupported,
+                "此入口沒有提供全域右鍵複製探針；未取得實際狀態");
+
         (bool IncludesKeyName, bool IncludesTimestamp)? s;
-        try { s = (probe ?? (() => (true, true)))(); }
-        catch { s = null; }
+        try { s = probe(); }
+        catch (UnauthorizedAccessException)
+        {
+            return Unavailable(at, CopyKey, Cat, "全域右鍵複製", FactAvailability.InsufficientPrivilege, "探針讀取權限不足");
+        }
+        catch (System.Security.SecurityException)
+        {
+            return Unavailable(at, CopyKey, Cat, "全域右鍵複製", FactAvailability.InsufficientPrivilege, "探針讀取權限不足");
+        }
+        catch
+        {
+            return Unavailable(at, CopyKey, Cat, "全域右鍵複製", FactAvailability.ReadError, "探針讀取失敗");
+        }
 
         if (s is null)
-            return Unavailable(at, CopyKey, Cat, "全域右鍵複製", FactAvailability.ReadError, "複製狀態不可讀");
+            return Unavailable(at, CopyKey, Cat, "全域右鍵複製", FactAvailability.Unknown, "探針尚未提供樣本或狀態");
 
         var (keyName, ts) = s.Value;
         return new HardwareFact(CopyKey, Cat, "全域右鍵複製",
@@ -253,5 +426,5 @@ public static class UserExperience2FactsService
 
     private static HardwareFact Unavailable(DateTimeOffset at, string key, string category, string name,
         FactAvailability availability, string reason)
-        => new(key, category, name, "", "", "本機唯讀探測", FactTrustLevel.Unknown, false, at, null, availability, reason);
+        => new(key, category, name, availability == FactAvailability.Unknown ? HardwareSnapshotService.UnknownStatusValue : "", "", "本機唯讀探測", FactTrustLevel.Unknown, false, at, null, availability, reason);
 }

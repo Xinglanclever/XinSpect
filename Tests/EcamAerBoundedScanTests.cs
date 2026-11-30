@@ -57,9 +57,10 @@ public sealed class EcamAerBoundedScanTests
         var facts = EcamAerService.Collect(mmio, new Tables(Mcfg(nearEnd, 1, 1)), At);
 
         Assert.Empty(mmio.Calls);
-        Assert.Equal(FactAvailability.ReadError, Scan(facts).Availability);
-        Assert.Contains("地址溢位", Scan(facts).UnavailableReason);
-        Assert.Contains("未讀取 bus 1 dev 00.0", Scan(facts).UnavailableReason);
+        var ecam = Assert.Single(facts, f => f.Key == "pcieaer.ecam");
+        Assert.Equal(FactAvailability.ReadError, ecam.Availability);
+        Assert.Contains("EcamAddressOverflow", ecam.UnavailableReason);
+        Assert.DoesNotContain(facts, f => f.Key == "pcieaer.scan");
     }
 
     [Fact]
@@ -69,8 +70,10 @@ public sealed class EcamAerBoundedScanTests
         var facts = EcamAerService.Collect(mmio, new Tables(Mcfg(ulong.MaxValue - 14, 0, 0)), At);
 
         Assert.Empty(mmio.Calls);
-        Assert.Equal(FactAvailability.ReadError, Scan(facts).Availability);
-        Assert.Contains("完整 4KB", Scan(facts).UnavailableReason);
+        var ecam = Assert.Single(facts, f => f.Key == "pcieaer.ecam");
+        Assert.Equal(FactAvailability.ReadError, ecam.Availability);
+        Assert.Contains("EcamAddressOverflow", ecam.UnavailableReason);
+        Assert.DoesNotContain(facts, f => f.Key == "pcieaer.scan");
     }
 
     [Theory]
@@ -251,7 +254,7 @@ public sealed class EcamAerBoundedScanTests
         BinaryPrimitives.WriteUInt64LittleEndian(bytes.AsSpan(44), baseAddress);
         bytes[54] = start;
         bytes[55] = end;
-        // A valid standard header checksum; strict MCFG validation remains separate R388 work.
+        // A valid standard header checksum; malformed windows are rejected before any scan.
         bytes[9] = unchecked((byte)-bytes.Sum(b => (int)b));
         return bytes;
     }

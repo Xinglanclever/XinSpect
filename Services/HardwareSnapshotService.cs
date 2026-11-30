@@ -15,6 +15,7 @@ public static partial class HardwareSnapshotService
 {
     public const string RedactedValue = "[已遮蔽]";
     public const string RedactedPrefix = "[已遮蔽]:";
+    internal const string UnknownStatusValue = "尚未確認（未取得可用樣本）";
     internal const int MaxFileBytes = 16 * 1024 * 1024;
     private const int MaxFacts = 100_000;
 

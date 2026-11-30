@@ -1030,6 +1030,7 @@ public static class FactKeyCatalog
         "st.align.summary",
         "st.bridge.summary",
         "st.ctrl.tree",
+        "st.daily_write_gib",
         "st.dwpd",
         "st.fs.refs",
         "st.fs.volumes",

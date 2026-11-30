@@ -99,7 +99,24 @@ public class HardwareReadingPriorityTests
         var result = HardwareReadingPriority.ResolveMemory(reference, null, null);
         Assert.True(result.IsJedecReference);
         Assert.Contains("JEDEC", result.PrimaryTimingsText);
-        Assert.Null(SpdConsistencyAuditService.FromCurrentTimings(result));
+        var retained = Assert.IsType<CurrentMemoryTimingEvidence>(SpdConsistencyAuditService.FromCurrentTimings(result));
+        Assert.True(retained.TimingIsJedecReference);
+        Assert.True(retained.RateIsJedecReference);
+        Assert.Equal(FactAvailability.Unknown, retained.TimingFactAvailability);
+        Assert.Equal(FactAvailability.Unknown, retained.RateFactAvailability);
+        Assert.Equal(3600, retained.DataRateMTs);
+        Assert.Contains("JEDEC 基準", retained.PrimaryTimings);
+
+        var native = new SpdAuditSourceInput(SpdAuditSourceKind.NativeSpd, "native fixture", SpeedMTs: 3200);
+        var audit = Assert.Single(SpdConsistencyAuditService.Audit(new SpdAuditInput([native], [], [], retained)));
+        var finding = Assert.Single(audit.Findings, x => x.Field == SpdAuditField.CurrentTimings);
+        Assert.Equal(SpdAuditVerdict.MissingData, finding.Verdict);
+        Assert.DoesNotContain("目前全機資料速率高於", finding.Summary);
+        var current = Assert.Single(audit.Sources, x => x.Kind == SpdAuditSourceKind.CurrentTimings);
+        Assert.Null(current.SpeedMTs);
+        Assert.Null(current.PartNumber);
+        Assert.Contains(finding.Evidence, x => x.Value.Contains("DDR4-3600")
+            && x.Value.Contains("JEDEC 標稱") && x.Value.Contains("Unknown"));
     }
 
     [Fact]

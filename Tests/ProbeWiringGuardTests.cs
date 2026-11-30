@@ -35,48 +35,114 @@ public class ProbeWiringGuardTests
 
     // Syntax-only triage, not reachability or measurement proof. Scan every service,
     // including subdirectories, rather than pinning only one historical example.
-    internal static IEnumerable<Finding> Scan(string file, string source)
+    internal static IEnumerable<Finding> Scan(string file, string source, params string[] preprocessorSymbols)
+        => ScanCore(file, source, preprocessorSymbols).Distinct()
+            .OrderBy(f => f.File, StringComparer.Ordinal).ThenBy(f => f.Member, StringComparer.Ordinal)
+            .ThenBy(f => f.Rule, StringComparer.Ordinal).ThenBy(f => f.Fingerprint, StringComparer.Ordinal);
+
+    private static IEnumerable<Finding> ScanCore(string file, string source, string[] preprocessorSymbols)
     {
-        var tree = CSharpSyntaxTree.ParseText(source);
+        // Explicit parse symbols permit targeted configuration checks; the service guard below
+        // still scans the default parse only. This does not enumerate compiled configurations.
+        var tree = CSharpSyntaxTree.ParseText(source,
+            CSharpParseOptions.Default.WithPreprocessorSymbols(preprocessorSymbols));
         Assert.DoesNotContain(tree.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
         foreach (var method in tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>())
         {
-            string owner = string.Join(".", method.Ancestors().OfType<TypeDeclarationSyntax>()
-                .Reverse().Select(t => t.Identifier.ValueText));
-            string member = owner + "." + method.Identifier.ValueText;
-            string fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-                method.WithoutTrivia().NormalizeWhitespace().ToFullString()))).ToLowerInvariant();
-            // Exclude lambdas/local functions: their return values are not the reader's.
-            var nodes = method.DescendantNodes(n => n is not AnonymousFunctionExpressionSyntax
-                && n is not LocalFunctionStatementSyntax).ToArray();
-            if (method.Identifier.ValueText.StartsWith("Read", StringComparison.Ordinal))
-            {
-                var returns = method.ExpressionBody is { } arrow
-                    ? new[] { arrow.Expression }
-                    : nodes.OfType<ReturnStatementSyntax>().Select(r => r.Expression).ToArray();
-                if (returns.Length > 0 && returns.All(e => e is not null && Constant(e)))
-                    yield return new(file, member, "constant-reader", fingerprint);
-                if (returns.Any(e => e is not null && Unwrap(e) is TupleExpressionSyntax tuple
-                        && tuple.Arguments.Count > 1 && IsZero(tuple.Arguments[0].Expression)
-                        && !Constant(tuple)))
-                    yield return new(file, member, "zero-measurement-with-metadata", fingerprint);
-            }
-            foreach (var binary in nodes.OfType<BinaryExpressionSyntax>())
-                if ((binary.IsKind(SyntaxKind.LogicalAndExpression)
-                        && (IsBool(binary.Left, false) || IsBool(binary.Right, false)))
-                    || (binary.IsKind(SyntaxKind.LogicalOrExpression)
-                        && (IsBool(binary.Left, true) || IsBool(binary.Right, true))))
-                    yield return new(file, member, "constant-short-circuit", fingerprint);
-            foreach (var coalesce in nodes.OfType<BinaryExpressionSyntax>()
-                         .Where(b => b.IsKind(SyntaxKind.CoalesceExpression)))
-                if (Unwrap(coalesce.Right) is ParenthesizedLambdaExpressionSyntax lambda
-                    && lambda.ExpressionBody is { } body && Constant(body))
-                    yield return new(file, member, "constant-default-probe", fingerprint);
-            foreach (var clause in nodes.OfType<CatchClauseSyntax>())
-                if (clause.Block.DescendantNodes().OfType<ReturnStatementSyntax>()
-                    .Any(r => r.Expression is { } e && ZeroAggregate(e)))
-                    yield return new(file, member, "zero-on-error", fingerprint);
+            foreach (var finding in ScanMember(file, Owner(method) + "." + method.Identifier.ValueText,
+                         method, method.ExpressionBody?.Expression, method.Body,
+                         method.Identifier.ValueText.StartsWith("Read", StringComparison.Ordinal)))
+                yield return finding;
         }
+        foreach (var property in tree.GetRoot().DescendantNodes().OfType<PropertyDeclarationSyntax>())
+        {
+            string member = Owner(property) + "." + property.Identifier.ValueText;
+            bool reader = property.Identifier.ValueText.StartsWith("Read", StringComparison.Ordinal);
+            if (property.ExpressionBody is { } arrow)
+                foreach (var finding in ScanMember(file, member + ".get", property,
+                             arrow.Expression, null, reader))
+                    yield return finding;
+            if (property.AccessorList is { } list)
+                foreach (var accessor in list.Accessors)
+                    foreach (var finding in ScanMember(file, member + "." + accessor.Keyword.ValueText,
+                                 property, accessor.ExpressionBody?.Expression, accessor.Body,
+                                 reader && accessor.IsKind(SyntaxKind.GetAccessorDeclaration)))
+                        yield return finding;
+        }
+    }
+
+    private static string Owner(SyntaxNode node)
+        => string.Join(".", node.Ancestors().OfType<TypeDeclarationSyntax>()
+            .Reverse().Select(t => t.Identifier.ValueText));
+
+    private static IEnumerable<SyntaxNode> OwnedNodes(SyntaxNode node)
+        => node is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax
+            ? Enumerable.Empty<SyntaxNode>()
+            : node.DescendantNodes(n => n is not AnonymousFunctionExpressionSyntax
+                && n is not LocalFunctionStatementSyntax);
+
+    private static IEnumerable<Finding> ScanMember(string file, string member, SyntaxNode declaration,
+        ExpressionSyntax? expressionBody, BlockSyntax? blockBody, bool reader)
+    {
+        // Preserve the R388 method fingerprint. Property accessors deliberately share the
+        // entire property's fingerprint, so changing its companion accessor forces review.
+        string fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+            declaration.WithoutTrivia().NormalizeWhitespace().ToFullString()))).ToLowerInvariant();
+        var body = (SyntaxNode?)expressionBody ?? blockBody;
+        if (body is null) yield break;
+        var nodes = new[] { body }.Concat(OwnedNodes(body)).ToArray();
+        var returns = expressionBody is not null ? new[] { expressionBody }
+            : nodes.OfType<ReturnStatementSyntax>().Select(r => r.Expression).OfType<ExpressionSyntax>().ToArray();
+        if (reader)
+        {
+            if (returns.Length > 0 && returns.All(Constant))
+                yield return new(file, member, "constant-reader", fingerprint);
+            if (returns.Any(e => Unwrap(e) is TupleExpressionSyntax tuple
+                    && tuple.Arguments.Count > 1 && IsZero(tuple.Arguments[0].Expression)
+                    && !Constant(tuple)))
+                yield return new(file, member, "zero-measurement-with-metadata", fingerprint);
+            // A constant arm can hide beside a real reader in ternary/switch expressions.
+            // Null/default arms are ordinary missing-value paths, as in ReadPartial below.
+            // This says nothing about whether a reported arm is reachable or legitimate.
+            if (returns.Where(e => Unwrap(e) is ConditionalExpressionSyntax or SwitchExpressionSyntax)
+                .SelectMany(ReturnLeaves).Any(NonNullConstant))
+                yield return new(file, member, "constant-reader-branch", fingerprint);
+        }
+        foreach (var binary in nodes.OfType<BinaryExpressionSyntax>())
+            if ((binary.IsKind(SyntaxKind.LogicalAndExpression)
+                    && (IsBool(binary.Left, false) || IsBool(binary.Right, false)))
+                || (binary.IsKind(SyntaxKind.LogicalOrExpression)
+                    && (IsBool(binary.Left, true) || IsBool(binary.Right, true))))
+                yield return new(file, member, "constant-short-circuit", fingerprint);
+        foreach (var coalesce in nodes.OfType<BinaryExpressionSyntax>()
+                     .Where(b => b.IsKind(SyntaxKind.CoalesceExpression)))
+            if (Unwrap(coalesce.Right) is LambdaExpressionSyntax lambda)
+            {
+                var values = lambda.ExpressionBody is { } expression ? new[] { expression }
+                    : lambda.Block is { } block ? OwnedNodes(block).OfType<ReturnStatementSyntax>()
+                        .Select(r => r.Expression).OfType<ExpressionSyntax>().ToArray() : [];
+                if (values.Length > 0 && values.SelectMany(ReturnLeaves).All(Constant))
+                    yield return new(file, member, "constant-default-probe", fingerprint);
+            }
+        foreach (var clause in nodes.OfType<CatchClauseSyntax>())
+            if (OwnedNodes(clause.Block).OfType<ReturnStatementSyntax>()
+                .Any(r => r.Expression is { } e && ZeroAggregate(e)))
+                yield return new(file, member, "zero-on-error", fingerprint);
+    }
+
+    private static IEnumerable<ExpressionSyntax> ReturnLeaves(ExpressionSyntax expression)
+        => Unwrap(expression) switch {
+            ConditionalExpressionSyntax c => ReturnLeaves(c.WhenTrue).Concat(ReturnLeaves(c.WhenFalse)),
+            SwitchExpressionSyntax s => s.Arms.SelectMany(a => ReturnLeaves(a.Expression)),
+            _ => new[] { expression },
+        };
+
+    private static bool NonNullConstant(ExpressionSyntax expression)
+    {
+        var e = Unwrap(expression);
+        return e is CastExpressionSyntax cast ? NonNullConstant(cast.Expression)
+            : !e.IsKind(SyntaxKind.NullLiteralExpression) && !e.IsKind(SyntaxKind.DefaultLiteralExpression)
+                && e is not DefaultExpressionSyntax && Constant(e);
     }
 
     private static ExpressionSyntax Unwrap(ExpressionSyntax e)
@@ -158,8 +224,44 @@ public class ProbeWiringGuardTests
         string root = Root();
         var findings = Directory.EnumerateFiles(Path.Combine(root, "Services"), "*.cs", SearchOption.AllDirectories)
             .SelectMany(p => Scan(Path.GetRelativePath(root, p).Replace('\\', '/'), File.ReadAllText(p)))
-            .Distinct().OrderBy(f => f.File).ThenBy(f => f.Member).ThenBy(f => f.Rule).ToArray();
+            .Distinct().OrderBy(f => f.File, StringComparer.Ordinal).ThenBy(f => f.Member, StringComparer.Ordinal)
+            .ThenBy(f => f.Rule, StringComparer.Ordinal).ThenBy(f => f.Fingerprint, StringComparer.Ordinal).ToArray();
         Console.WriteLine(JsonSerializer.Serialize(findings));
+        // Optional audit export runs before debt equality assertions, retaining newly found
+        // candidates when the guard correctly fails. The caller selects a fresh local path.
+        if (Environment.GetEnvironmentVariable("XINSPECT_PROBE_FINDINGS_EXPORT") is { Length: > 0 } export)
+            File.WriteAllText(export, JsonSerializer.Serialize(findings, new JsonSerializerOptions { WriteIndented = true }));
+        // R389 repaired-family gate. PlatformGovernanceFactsService is intentionally absent:
+        // its three unrelated ReadRas/ReadUwp/ReadVrr candidates remain live debt below.
+        string[] repairedFamilies =
+        [
+            "Services/FinalInventoryFactsService.cs",
+            "Services/MeasurementMethodologyFactsService.cs",
+            "Services/NetworkSecurityInventoryFactsService.cs",
+            "Services/EngineeringGovernance2FactsService.cs",
+            "Services/UserExperience2FactsService.cs",
+            "Services/LifecycleMaintenanceFactsService.cs",
+            "Services/DeepBenchMethodology2FactsService.cs",
+            "Services/PlatformReconciliationFactsService.cs",
+            "Services/PlatformDeepDiveFactsService.cs",
+            "Services/StorageDeepFactsService.cs",
+            "Services/BootTimingFactsService.cs",
+            "Services/SpdConsistencyAuditService.cs",
+            "Services/EcamAerService.cs",
+            "Services/PciCapabilityFactsService.cs",
+            "Services/SelfIntegrityFactsService.cs",
+            "Services/EvidenceLabService.cs",
+        ];
+        Assert.DoesNotContain(findings, f => repairedFamilies.Contains(f.File, StringComparer.Ordinal));
+        Assert.Equal(
+            new[]
+            {
+                ("PlatformGovernanceFactsService.ReadRas", "constant-reader", "fc4a636fcd3f9aab53b265d8bb5d5f79ce6b772156678512d7071d81a8bd4cde"),
+                ("PlatformGovernanceFactsService.ReadUwp", "constant-reader", "a667b35bfcf96c0f18119f668fced9db1cbb1681e1a3855fbd1d51116dc9da71"),
+                ("PlatformGovernanceFactsService.ReadVrr", "constant-reader", "c44e75d706af918300aa3817dd1452e96b503e2a8d3ee2f770c2a7fe90c3da00"),
+            },
+            findings.Where(f => f.File == "Services/PlatformGovernanceFactsService.cs")
+                .Select(f => (f.Member, f.Rule, f.Fingerprint)));
         Assert.DoesNotContain(findings, f => f.File is "Services/FinalInventoryFactsService.cs"
             or "Services/MeasurementMethodologyFactsService.cs" or "Services/NetworkSecurityInventoryFactsService.cs");
         var path = Path.Combine(root, "docs", "ULTIMATE-10000", "PROBE-WIRING-DEBT.json");
@@ -168,7 +270,8 @@ public class ProbeWiringGuardTests
         Assert.All(reviewed, r => Assert.Contains(r.Status, new[] { "pending-review", "by-design" }));
         Assert.Equal(reviewed.Length, reviewed.Select(r => new Finding(r.File, r.Member, r.Rule, r.Fingerprint)).Distinct().Count());
         Assert.Equal(reviewed.Select(r => new Finding(r.File, r.Member, r.Rule, r.Fingerprint))
-            .OrderBy(f => f.File).ThenBy(f => f.Member).ThenBy(f => f.Rule), findings);
+            .OrderBy(f => f.File, StringComparer.Ordinal).ThenBy(f => f.Member, StringComparer.Ordinal)
+            .ThenBy(f => f.Rule, StringComparer.Ordinal).ThenBy(f => f.Fingerprint, StringComparer.Ordinal), findings);
     }
 
     internal sealed record ReviewedFinding(string File, string Member, string Rule, string Fingerprint, string Status, string Reason);

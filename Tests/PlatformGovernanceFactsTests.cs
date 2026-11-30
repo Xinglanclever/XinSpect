@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
 using Xunit;
 using XinSpect;
 namespace XinSpect.Tests;
@@ -13,6 +15,9 @@ public class PlatformGovernanceFactsTests
     [Fact] public void RAS_失敗_ReadError() { var f=PlatformGovernanceFactsService.RasFact(At,()=>null); Assert.Equal(FactAvailability.ReadError,f.Availability); }
     [Fact] public void 驅動清單_不列名稱() { var f=PlatformGovernanceFactsService.DriverListFact(At,()=>new(10,9,1,0)); Assert.Contains("不列驅動名稱",f.Value); }
     [Fact] public void 驅動清單_失敗_ReadError() { var f=PlatformGovernanceFactsService.DriverListFact(At,()=>null); Assert.Equal(FactAvailability.ReadError,f.Availability); }
+    [Fact] public void 驅動清單_未採集問題裝置不可顯示為零() { var f=PlatformGovernanceFactsService.DriverListFact(At,()=>PlatformGovernanceFactsService.SummarizeDriverList([true,false])); Assert.Contains("驅動 2、已簽章 1、未簽章 1、問題裝置未採集",f.Value); Assert.DoesNotContain("問題裝置 0",f.Value); }
+    [Fact] public void 驅動清單_簽章欄缺值時不發布部分摘要() { var f=PlatformGovernanceFactsService.DriverListFact(At,()=>PlatformGovernanceFactsService.SummarizeDriverList([true,null])); Assert.Equal(FactAvailability.ReadError,f.Availability); Assert.Null(f.NumericValue); Assert.Empty(f.Value); }
+    [Fact] public void 驅動清單_中途列舉失敗時不發布部分摘要() { IEnumerable<bool?> Rows() { yield return true; yield return false; throw new IOException("fixture failure"); } var f=PlatformGovernanceFactsService.DriverListFact(At,()=>PlatformGovernanceFactsService.SummarizeDriverList(Rows())); Assert.Equal(FactAvailability.ReadError,f.Availability); Assert.Null(f.NumericValue); Assert.Empty(f.Value); }
     [Fact] public void 規則史_不偽造() { var f=PlatformGovernanceFactsService.RuleHistoryFact(At,()=>new(3,5,2)); Assert.Contains("規則結果≠事實",f.Value); }
     [Fact] public void 規則史_無快照_NotApplicable() { var f=PlatformGovernanceFactsService.RuleHistoryFact(At,()=>null); Assert.Equal(FactAvailability.NotApplicable,f.Availability); }
     [Fact] public void UWP_不列套件名稱() { var f=PlatformGovernanceFactsService.UwpFact(At,()=>new(10,2,1,7)); Assert.Contains("不列套件名稱",f.Value); }

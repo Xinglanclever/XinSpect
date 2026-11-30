@@ -308,5 +308,5 @@ public static class MeasurementMethodologyFactsService
 
     private static HardwareFact Unavailable(DateTimeOffset at, string key, string category, string name,
         FactAvailability availability, string reason)
-        => new(key, category, name, "", "", "本機唯讀探測", FactTrustLevel.Unknown, false, at, null, availability, reason);
+        => new(key, category, name, availability == FactAvailability.Unknown ? HardwareSnapshotService.UnknownStatusValue : "", "", "本機唯讀探測", FactTrustLevel.Unknown, false, at, null, availability, reason);
 }

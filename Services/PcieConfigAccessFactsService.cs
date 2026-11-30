@@ -10,6 +10,9 @@ namespace XinSpect;
 /// <param name="Ecam">ECAM／MMIO 讀到的同一個 DWORD；讀不到為 <c>null</c>。</param>
 public sealed record ConfigAccessProbe(byte Bus, byte Device, byte Function, uint? Legacy, uint? Ecam)
 {
+    /// <summary>MCFG/source failure retained from the probe even if a later ACPI enumeration succeeds.</summary>
+    public string? EcamValidationIssue { get; init; }
+
     /// <summary>兩條路徑都讀到且值相同。</summary>
     public bool BothReadAndAgree => Legacy is { } l && Ecam is { } e && l == e;
 
@@ -88,13 +91,17 @@ public static class PcieConfigAccessFactsService
         IPciConfigReader legacy, IMmioReader mmio, IAcpiTableSource acpi,
         byte bus = 0, byte device = 0, byte function = 0)
     {
+        // Legacy I/O is independent evidence; malformed MCFG can only veto ECAM.
         uint? legacyId = legacy.Available ? legacy.ReadDword(bus, device, function, 0x00) : null;
+        var entries = ReadMcfgEntries(acpi, out string? issue);
+        if (issue is not null)
+            return new ConfigAccessProbe(bus, device, function, legacyId, null) { EcamValidationIssue = issue };
 
         uint? ecamId = null;
         if (acpi.Available && mmio.Available)
         {
-            var segment0 = acpi.ReadAll().SelectMany(t => AcpiTable.McfgEntries(t))
-                .FirstOrDefault(e => e.SegmentGroup == 0 && e.Base != 0);
+            var segment0 = entries.FirstOrDefault(e => e.SegmentGroup == 0 && e.Base != 0
+                && bus >= e.StartBus && bus <= e.EndBus);
             if (segment0 is not null && bus >= segment0.StartBus && bus <= segment0.EndBus
                 && device < 32 && function < 8)
             {
@@ -115,10 +122,18 @@ public static class PcieConfigAccessFactsService
         IPciConfigReader legacy, IMmioReader mmio, IAcpiTableSource acpi,
         ConfigAccessProbe probe, DateTimeOffset at)
     {
-        var entries = acpi.Available
-            ? acpi.ReadAll().SelectMany(t => AcpiTable.McfgEntries(t)).ToList()
-            : [];
-        var segment0 = entries.FirstOrDefault(e => e.SegmentGroup == 0 && e.Base != 0);
+        var entries = ReadMcfgEntries(acpi, out string? issue);
+        issue = probe.EcamValidationIssue ?? issue;
+        if (issue is not null)
+        {
+            string reason = $"MCFG／ACPI 驗證失敗（{issue}）——未授權設定空間對帳";
+            return [ValidationError(SummaryKey, reason, probe, at), ValidationError(AgreementKey, reason, probe, at), BoundaryFact(at)];
+        }
+        var segment0 = entries.FirstOrDefault(e => e.SegmentGroup == 0 && e.Base != 0
+            && probe.Bus >= e.StartBus && probe.Bus <= e.EndBus);
+        string? rangeWhy = segment0 is null && entries.Any(e => e.SegmentGroup == 0 && e.Base != 0)
+            ? $"MCFG 的 segment 0 範圍未涵蓋 bus {probe.Bus}——未執行範圍外 ECAM 讀取"
+            : null;
 
         bool legacyOk = legacy.Available;
         bool ecamDeclared = segment0 is not null;
@@ -127,16 +142,50 @@ public static class PcieConfigAccessFactsService
         return
         [
             SummaryFact(legacyOk, legacy.UnavailableReason, ecamDeclared, segment0, ecamOk,
-                mmio.Available, mmio.UnavailableReason, acpi.Available, acpi.UnavailableReason, entries.Count, at),
+                mmio.Available, mmio.UnavailableReason, acpi.Available, acpi.UnavailableReason, entries.Count, rangeWhy, at),
             AgreementFact(probe, legacyOk, ecamOk, at),
             BoundaryFact(at),
         ];
     }
 
+    private static IReadOnlyList<McfgEntry> ReadMcfgEntries(IAcpiTableSource acpi, out string? issue)
+    {
+        issue = null;
+        if (!acpi.Available) return [];
+        var tables = acpi.ReadAll();
+        if (!acpi.Available)
+        {
+            issue = $"AcpiSourceFailed: {acpi.UnavailableReason ?? "讀取 ACPI 表時來源失效"}";
+            return [];
+        }
+        var entries = new List<McfgEntry>();
+        foreach (var table in tables)
+        {
+            var parsed = AcpiTable.McfgEntries(table, out string tableIssue);
+            if (tableIssue != string.Empty && tableIssue != "NotMcfg")
+            {
+                issue = tableIssue;
+                return [];
+            }
+            entries.AddRange(parsed);
+        }
+        return entries;
+    }
+
+    private static HardwareFact ValidationError(string key, string reason, ConfigAccessProbe probe, DateTimeOffset at)
+    {
+        string legacySample = probe.Legacy is { } legacy
+            ? $"舊式 0xCF8／0xCFC 已讀 DWORD 0x{legacy:X8}"
+            : "舊式 0xCF8／0xCFC 未取得 DWORD";
+        return new(key, Category, key == SummaryKey ? "PCIe 設定空間的存取方法" : "兩條設定空間路徑的一致性",
+            $"{probe.Bus:X2}:{probe.Device:X2}.{probe.Function}：{legacySample}；ECAM 驗證失敗，無從對帳",
+            "", Source, FactTrustLevel.Unknown, false, at, null, FactAvailability.ReadError, reason);
+    }
+
     private static HardwareFact SummaryFact(
         bool legacyOk, string? legacyWhy,
         bool ecamDeclared, McfgEntry? segment0, bool ecamOk, bool mmioOk, string? mmioWhy,
-        bool acpiOk, string? acpiWhy, int entryCount, DateTimeOffset at)
+        bool acpiOk, string? acpiWhy, int entryCount, string? rangeWhy, DateTimeOffset at)
     {
         string legacyFace = legacyOk
             ? "可用（走 I/O 埠 0xCF8／0xCFC，需 ring0 的埠存取）"
@@ -144,9 +193,9 @@ public static class PcieConfigAccessFactsService
         string ecamFace = ecamDeclared
             ? $"ECAM 基底 0x{segment0!.Base:X8}（bus {segment0.StartBus}-{segment0.EndBus}）"
               + (ecamOk ? "，MMIO 後端可用" : $"；但 MMIO 後端不可用：{mmioWhy ?? "原因未提供"}")
-            : acpiOk
+            : rangeWhy ?? (acpiOk
                 ? "平台沒有 MCFG 的 segment 0 條目（或基底為 0）——沒有 ECAM 可循"
-                : $"ACPI 表列舉不可用：{acpiWhy ?? "原因未提供"}，因此無從得知有沒有 MCFG";
+                : $"ACPI 表列舉不可用：{acpiWhy ?? "原因未提供"}，因此無從得知有沒有 MCFG");
 
         string value = $"舊式 0xCF8／0xCFC：{legacyFace}・ECAM：{ecamFace}"
             + $"・MCFG 條目 {entryCount} 筆（只採用 segment 0）"
@@ -167,7 +216,7 @@ public static class PcieConfigAccessFactsService
             string missing = !legacyOk && !ecamOk
                 ? "兩條路徑都不可用"
                 : !legacyOk ? "舊式 0xCF8／0xCFC 不可用" : "ECAM／MMIO 不可用";
-            return new HardwareFact(AgreementKey, Category, "兩條設定空間路徑的一致性", "",
+            return new HardwareFact(AgreementKey, Category, "兩條設定空間路徑的一致性", HardwareSnapshotService.UnknownStatusValue,
                 "", Source, FactTrustLevel.Unknown, false, at, null, FactAvailability.Unknown,
                 $"{missing}——單邊不叫對帳，所以這一格不給「一致」也不給「不一致」");
         }

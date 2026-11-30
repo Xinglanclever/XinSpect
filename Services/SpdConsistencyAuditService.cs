@@ -69,15 +69,37 @@ public static class SpdConsistencyAuditService
 
     public static CurrentMemoryTimingEvidence? FromCurrentTimings(MemoryTimings? timings)
     {
-        if (timings is null || !timings.Loaded || timings.IsJedecReference) return null;
-        int? rate = ParseSpeedMTs(timings.DataRateText);
-        if (rate is null && timings.DramFrequencyMHz > 0)
-            rate = (int)Math.Round(timings.DramFrequencyMHz * 2 / 10.0) * 10;
+        if (timings is null) return null;
+        // Share the snapshot/AI quantity rules, including partial primary timing and JEDEC Unknown.
+        // Loaded does not establish rate scope, source trust or confirmation.
+        var facts = EvidenceLabService.CollectMemoryTimingFacts(timings, DateTimeOffset.UnixEpoch);
+        var timingFact = facts.FirstOrDefault(x => x.Key == "memory.current");
+        var rateFact = facts.FirstOrDefault(x => x.Key == "memory.rate");
+        if (timingFact is null && rateFact is null) return null;
+        int? rate = ParseSpeedMTs(rateFact?.Value);
         return new CurrentMemoryTimingEvidence(
             string.IsNullOrWhiteSpace(timings.SourceText) ? "目前時序（來源未標示）" : timings.SourceText,
             NonGeneric(timings.MemoryTypeText),
             rate,
-            NonGeneric(timings.PrimaryTimingsText));
+            timingFact?.Value)
+        {
+            TimingFactSource = timingFact?.Source ?? timings.TimingFactSource,
+            RateFactSource = rateFact?.Source ?? timings.RateFactSource,
+            RateText = rateFact?.Value ?? timings.DataRateText,
+            TimingFactAvailability = timingFact?.Availability
+                ?? FactStateLattice.Weakest(timings.TimingFactAvailability, FactAvailability.Unknown),
+            RateFactAvailability = rateFact?.Availability
+                ?? FactStateLattice.Weakest(timings.RateFactAvailability, FactAvailability.Unknown),
+            TimingFactTrust = timingFact?.Trust ?? timings.TimingFactTrust ?? FactTrustLevel.Unknown,
+            RateFactTrust = rateFact?.Trust ?? timings.RateFactTrust ?? FactTrustLevel.Unknown,
+            TimingFactReason = timingFact?.UnavailableReason ?? timings.TimingFactReason,
+            RateFactReason = rateFact?.UnavailableReason ?? timings.RateFactReason,
+            TimingIsJedecReference = timings.IsJedecReference,
+            RateIsConfigured = timings.RateIsConfigured,
+            RateIsJedecReference = timings.RateIsJedecReference
+                || timings.IsJedecReference && (string.IsNullOrWhiteSpace(timings.RateFactSource)
+                    || timings.RateFactSource.Trim() is "—" or "-"),
+        };
     }
 
     public static IReadOnlyList<SpdSlotAudit> Audit(SpdAuditInput input)
@@ -326,21 +348,43 @@ public static class SpdConsistencyAuditService
         CurrentMemoryTimingEvidence? current)
     {
         if (current is null) return;
-        string value = $"{Display(current.MemoryType)}；{(current.DataRateMTs is > 0 ? current.DataRateMTs + " MT/s" : "速度缺資料")}；{Display(current.PrimaryTimings)}";
+        var timingState = TimingState(current);
+        var rateState = RateState(current);
+        string timingLabel = current.TimingIsJedecReference ? "目前時序（僅有 JEDEC 基準）" : "目前時序";
+        string rateLabel = current.RateIsJedecReference ? "目前資料速率（僅有 JEDEC 標稱）"
+            : current.RateIsConfigured ? "設定資料速率（WMI 回報）" : "目前資料速率";
         var evidence = new List<SpdAuditEvidence>
         {
             new(SpdAuditSourceKind.NativeSpd, native.Source,
                 native.SpeedMTs is > 0 ? $"最高 JEDEC {native.SpeedMTs} MT/s" : "最高 JEDEC 速度缺資料"),
-            new(SpdAuditSourceKind.CurrentTimings, current.Source, value),
+            new(SpdAuditSourceKind.CurrentTimings, NonGeneric(current.TimingFactSource) ?? current.Source,
+                Quantity(timingLabel, current.PrimaryTimings, timingState, current.TimingFactTrust, current.TimingFactReason)),
+            new(SpdAuditSourceKind.CurrentTimings, NonGeneric(current.RateFactSource) ?? current.Source,
+                Quantity(rateLabel, NonGeneric(current.RateText)
+                    ?? (current.DataRateMTs is > 0 ? current.DataRateMTs + " MT/s" : null),
+                    rateState, current.RateFactTrust, current.RateFactReason)),
         };
-        bool exceeds = native.SpeedMTs is > 0 && current.DataRateMTs is > 0 && current.DataRateMTs > native.SpeedMTs;
+        bool confirmedCurrentRate = rateState == FactAvailability.Present
+            && !current.RateIsConfigured && !current.RateIsJedecReference;
+        bool exceeds = native.SpeedMTs is > 0 && confirmedCurrentRate && current.DataRateMTs > native.SpeedMTs;
+        bool completeCurrent = confirmedCurrentRate && timingState == FactAvailability.Present
+            && !current.TimingIsJedecReference;
         list.Add(new SpdAuditFinding(
             SpdAuditField.CurrentTimings,
-            exceeds ? SpdAuditVerdict.Suspicious : SpdAuditVerdict.Consistent,
+            exceeds ? SpdAuditVerdict.Suspicious : completeCurrent ? SpdAuditVerdict.Consistent : SpdAuditVerdict.MissingData,
             exceeds
                 ? "目前全機資料速率高於此模組的最高 JEDEC 速率；可能來自 XMP／超頻，不能據此判定 SPD 異常。"
-                : "已附上全機目前時序作背景證據；它不是單一插槽專屬讀值，不參與身份矛盾判定。",
+                : completeCurrent ? "已附上全機目前時序作背景證據；它不是單一插槽專屬讀值，不參與身份矛盾判定。"
+                : "已保留全機記憶體背景證據及逐量來源／狀態；設定值、JEDEC 基準及未確認值不當作目前運行值，也不據此判定超出 JEDEC。",
             evidence));
+
+        static string Quantity(string label, string? value, FactAvailability state, FactTrustLevel trust, string? reason)
+        {
+            string content = NonGeneric(value) is not { } raw ? "未取得值"
+                : state == FactAvailability.Present ? raw : "保留內容（不得當成已確認目前值）：" + raw;
+            return $"{label}：{content}；可用性：{state}（{FactStateLattice.Describe(state)}）；信任：{trust}"
+                + (string.IsNullOrWhiteSpace(reason) ? "" : "；原因：" + reason);
+        }
     }
 
     private static void AddSuspicionAssessment(List<SpdAuditFinding> list)
@@ -384,8 +428,18 @@ public static class SpdConsistencyAuditService
     private static SpdAuditSourceInput CurrentSource(CurrentMemoryTimingEvidence t)
         => new(SpdAuditSourceKind.CurrentTimings, t.Source,
             Vendor: t.MemoryType,
-            PartNumber: t.PrimaryTimings,
-            SpeedMTs: t.DataRateMTs);
+            PartNumber: TimingState(t) == FactAvailability.Present && !t.TimingIsJedecReference ? t.PrimaryTimings : null,
+            SpeedMTs: RateState(t) == FactAvailability.Present && !t.RateIsConfigured && !t.RateIsJedecReference
+                ? t.DataRateMTs : null);
+
+    private static FactAvailability TimingState(CurrentMemoryTimingEvidence t)
+        => t.TimingIsJedecReference || NonGeneric(t.PrimaryTimings) is null
+            ? FactStateLattice.Weakest(t.TimingFactAvailability, FactAvailability.Unknown) : t.TimingFactAvailability;
+
+    private static FactAvailability RateState(CurrentMemoryTimingEvidence t)
+        => t.RateIsJedecReference || t.DataRateMTs is not > 0
+            && !(t.RateIsConfigured && NonGeneric(t.RateText) is not null)
+            ? FactStateLattice.Weakest(t.RateFactAvailability, FactAvailability.Unknown) : t.RateFactAvailability;
 
     private static List<SpdAuditSourceInput> Existing(params SpdAuditSourceInput?[] sources)
         => sources.Where(x => x is not null).Cast<SpdAuditSourceInput>().ToList();

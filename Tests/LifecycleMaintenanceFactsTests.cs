@@ -10,9 +10,9 @@ public class LifecycleMaintenanceFactsTests
     [Fact] public void 驅動EOL_覆蓋有限聲明() { var f=LifecycleMaintenanceFactsService.DriverEolFact(At,()=>new(10,2,1)); Assert.Contains("覆蓋有限聲明",f.Value); }
     [Fact] public void BIOS_EOL_查無不代填() { var f=LifecycleMaintenanceFactsService.BiosEolFact(At,()=>new("BIOS","1.0",null,0,false)); Assert.Contains("查無不代填",f.Value); }
     [Fact] public void 公告對照_查無不等於沒有() { var f=LifecycleMaintenanceFactsService.AdvisoryFact(At,()=>new(5,1)); Assert.Contains("查無≠沒有公告",f.Value); }
-    [Fact] public void EOL儀表_不推測EOL() { var f=LifecycleMaintenanceFactsService.EolDashFact(At); Assert.Contains("不自行推測 EOL",f.Value); }
+    [Fact] public void EOL儀表_不推測EOL() { var f=LifecycleMaintenanceFactsService.EolDashFact(At); Assert.Equal(FactAvailability.NotSupported,f.Availability); Assert.Null(f.NumericValue); Assert.Contains("不自行推測 EOL",f.UnavailableReason); }
     [Fact] public void 依賴完整性_未簽章不是惡意() { var f=LifecycleMaintenanceFactsService.DepsFact(At,()=>new(10,8,1,1)); Assert.Contains("未簽章不是惡意判決",f.Value); }
-    [Fact] public void 依賴完整性_失敗_ReadError() { var f=LifecycleMaintenanceFactsService.DepsFact(At,()=>null); Assert.Equal(FactAvailability.ReadError,f.Availability); }
+    [Fact] public void 依賴完整性_缺樣本_Unknown() { var f=LifecycleMaintenanceFactsService.DepsFact(At,()=>null); Assert.Equal(FactAvailability.Unknown,f.Availability); }
     [Fact] public void 安裝時長_不列標題() { var f=LifecycleMaintenanceFactsService.InstallDurationFact(At,()=>[("x",At,5.0),("y",At,10.0)]); Assert.Contains("平均 7.5",f.Value); Assert.Contains("不列更新標題",f.Value); }
     [Fact] public void 驅動更新_分類不等於品質() { var f=LifecycleMaintenanceFactsService.DriverUpdateFact(At,()=>[("driver a",At,0),("firmware b",At,0),("other",At,0)]); Assert.Contains("驅動 1",f.Value); Assert.Contains("分類≠品質判定",f.Value); }
     [Fact] public void 更新大小_不代填() { var f=LifecycleMaintenanceFactsService.UpdateSizeFact(At,()=>[("x",At,0)]); Assert.Equal(FactAvailability.Unknown,f.Availability); Assert.Contains("不代填",f.Value); }

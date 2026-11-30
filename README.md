@@ -16,7 +16,7 @@
 ![版本](https://img.shields.io/badge/version-3.36-4C8DFF)
 ![平台](https://img.shields.io/badge/platform-Windows%20x64-0A7EA4)
 ![框架](https://img.shields.io/badge/.NET-10.0--windows%20(WPF)-512BD4)
-![測試](https://img.shields.io/badge/tests-10218%20passed-3FB950)
+![測試](https://img.shields.io/badge/tests-10768%20passed-3FB950)
 ![突變分數](https://img.shields.io/badge/Stryker-82%25-8B5CF6)
 > Stryker 82% 僅涵蓋 `XinSpect.Decoders` 純解碼器類別庫，不代表整個 GUI、CLI 或核心存取層。
 ![授權](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)
@@ -122,7 +122,7 @@ v3.33 新增英文 `XinSpectDeploy.exe` 與預設繁中的 `XinSpect部署器.ex
 
 **XinSpect CLI+TUI**：TUI 仍處於測試階段，不保證功能完整或操作完善；可用 F2 或 `cli` 返回命令列。
 
-`XinSpectConsole.exe`（`xsc`）是同一個產品對終端與腳本的入口：**50 個指令**，與 GUI 共用同一套唯讀服務——不新增寫入、不常駐、不連網。
+`XinSpectConsole.exe`（`xsc`）是同一個產品對終端與腳本的入口：**53 個已編入指令目錄的命令**，與 GUI 共用同一套唯讀服務——不新增寫入、不常駐、不連網。
 
 ```text
 xsc                          # 進入 REPL（↑↓ 歷史、Tab 補全、Ctrl+C 停）
@@ -162,25 +162,25 @@ xsc --lang zh-S              # 介面語言（簡體中文）
 
 | 類別 | 數量 | 數法（在倉庫根執行） |
 |---|---:|---|
-| 編譯期事實鍵 | **1,224** | `Services/FactKeyCatalog.cs` 的 `Keys` 成員數 |
-| 事實域（鍵的第一段前綴） | **162** | 1,224 把鍵各自取第一段後去重 |
+| 編譯期事實鍵 | **1,225** | `Services/FactKeyCatalog.cs` 的 `Keys` 成員數 |
+| 事實域（鍵的第一段前綴） | **162** | 1,225 把鍵各自取第一段後去重 |
 | 動態鍵家族 | **72** | `Services/FactKeyDynamicCatalog.cs` 的 `Families` 成員數 |
 | 一鍵域／≤3 鍵域／≥20 鍵域 | 33／67／12 | 以域分組後計數 |
 | 可到達畫面（`PageRegistry`） | **63** | `Nav/PageRegistry.cs` 的 `Key =` 條目數 |
 | XAML 檔（含對話框與控制項） | **87** | `ls Views/*.xaml` |
 | 全站說明條目（圓圈問號） | **287** | `Nav/HelpCatalog.cs` 的 `Entries` 成員數 |
 | 服務檔 | **739** | `find Services -name '*.cs' \| wc -l` |
-| 全域 C# 檔 | **1,808** | 走訪所有 `*.cs`，排除 `obj/`、`bin/`、`work/`、`publish-*/`、`.git/`、`node_modules/`、`TestResults/`、`_trx/` |
+| 全域 C# 檔 | **1,827** | 走訪所有 `*.cs`，排除 `obj/`、`bin/`、`work/`、`publish-*/`、`.git/`、`node_modules/`、`TestResults/`、`_trx/` |
 | 版本紀錄筆數 | **141** | `Nav/ChangelogCatalog.cs` 的 `Entries` 成員數 |
-| 最近一次完整測試 | **10,218** | R388 開發樹完整回歸（2026-12-01）實跑結果 |
-| 專案測試基線 | **10,218** | `Tests/TestSuiteBaseline.cs` 的 `ProjectTests` |
+| 最近一次完整測試 | **10,768** | R389 開發樹完整回歸（2026-12-01）實跑結果 |
+| 專案測試基線 | **10,768** | `Tests/TestSuiteBaseline.cs` 的 `ProjectTests` |
 | CLI 指令（`Execute` case 標籤） | **54** | `grep -c 'case "' XinSpectCli/Program.cs` |
 | 核心後端接線狀態 | **部分完成** | PawnIO Native 尚未綁定；WMI 是獨立 Windows 回報來源；WinRing0／XsRegProbe 尚未全面共用 `IKernelBackend` 選路；BlueSquadron 驅動未封裝 |
 | AI 輔助內部審查編目 | **116** | `docs/審查報告-v3.17.md` 的編目條目；v3.18 另列 111 條。不是確認缺陷數，也不是第三方審計 |
 
-來源快照（2026-12-01，本機開發樹）：739 個服務檔、1,808 個 C# 檔、765 個測試檔；public instance 測試方法為 7,602 個 Fact（含 7 個 FsCheck Property）及 569 個 Theory，共 8,171 個。方法數來自來源 AST，沒有換算成執行期案例或 ULTIMATE-10000 完成率；10,218 為 R388 開發樹最近一次完整回歸實跑案例數，測試案例與來源方法分開計數。
+來源快照（2026-12-01，本機開發樹）：739 個服務檔、1,827 個 C# 檔、784 個測試檔；public instance 測試方法為 7,723 個 Fact（含 7 個 FsCheck Property）及 632 個 Theory，共 8,355 個。方法數來自來源 AST，沒有換算成執行期案例或 ULTIMATE-10000 完成率；10,768 為 R389 開發樹最近一次完整回歸實跑案例數，測試案例與來源方法分開計數。
 
-**這張表不能證明什麼。** 1,224 是硬體、作業系統、安全、診斷、來源與治理等項目的整體目錄數，不是 1,224 項硬體讀值。審查編目也不是確認缺陷數；報告記錄了代理發現與作者驗證，不能替代獨立第三方審計。
+**這張表不能證明什麼。** 1,225 是硬體、作業系統、安全、診斷、來源與治理等項目的整體目錄數，不是 1,225 項硬體讀值。審查編目也不是確認缺陷數；報告記錄了代理發現與作者驗證，不能替代獨立第三方審計。
 
 ---
 
@@ -191,7 +191,7 @@ xsc --lang zh-S              # 介面語言（簡體中文）
 1. **核心後端邊界**：共用 `IKernelBackend` 選路只完成部分接線，不能宣稱所有核心讀取都已可互換切換。**PawnIO Native 尚未綁定**；WMI 是獨立的 Windows 回報來源，不是核心後端；WinRing0 與 XsRegProbe 的既有呼叫尚未全面納入共用選路。**BlueSquadron** 的 C 核心驅動未封裝、未簽章、未執行驗證，**不列為生產核心路徑**。
 2. **沒有微軟簽章**（EV 憑證＋WHQL 是錢與流程）。因此「從 GitHub Release 直連下載」是使用者的必要紀律；`SHA256SUMS.txt` 只能防傳輸損毀，不能防替換整個 Release 的攻擊者。
 3. **審查不是第三方認證**。v3.17 的 116 條與 v3.18 的 111 條是作者與 AI 代理輔助的內部檢視，含審計者自己的誤報；完整清單與修復狀態見 [docs/審查報告-v3.17.md](docs/審查報告-v3.17.md)、[docs/審查報告-v3.18.md](docs/審查報告-v3.18.md)。
-4. **硬體長尾**：1,224 把鍵在主流平台上覆蓋良好，特殊晶片組、OEM 客製 BIOS、虛擬機與老平台會落回六態的「讀不到＋原因」，那不是 bug 被藏起來，而是原因被寫出來。
+4. **硬體長尾**：1,225 把鍵在主流平台上覆蓋良好，特殊晶片組、OEM 客製 BIOS、虛擬機與老平台會落回六態的「讀不到＋原因」，那不是 bug 被藏起來，而是原因被寫出來。
 5. **判讀留給人**：本工具不回答性能排名、推薦配置、購買建議，也不跨機型比大小。
 6. **文檔稅**：代碼、鍵目錄、說明條目、百科、README 是五重表示；守門測試釘住一致性，而守門也會紅燈失守——長期解法是單一來源生成。
 7. **bus factor**：專案由單人＋AI 代理維護，品質依賴守門人本人；HANDOFF 制度是對沖，不是解藥。
@@ -206,7 +206,7 @@ cd XinSpect
 
 dotnet build XinSpect.csproj -c Release          # 主程式
 dotnet build XinSpectCli/XinSpectCli.csproj -c Release
-dotnet test Tests/XinSpect.Tests.csproj          # 最近一次完整回歸：10,218 項通過（R388 開發樹）
+dotnet test Tests/XinSpect.Tests.csproj          # 最近一次完整回歸：10,768 項通過（R389 開發樹）
 
 python Tools/gen-docs-html.py                    # README.md → 百科.html（改了 README 就要重跑）
 python Tools/gen-readme-domains.py --check       # 守門：README 逐域展開與鍵目錄一致
@@ -264,7 +264,7 @@ python Tools/gen-readme-domains.py --check       # 守門：README 逐域展開�
 - **v3.18**（2026-11-07）：審計落實版：116 條修復＋功耗誠實閘門＋按需提權。
 - **v3.17**（2026-11-05）：終端機定稿：Claude Code 式界面、永不崩 REPL、百科嵌入。
 
-完整 140 筆沿革見 [docs/百科-v3.17.md](docs/百科-v3.17.md) 第 11 部；逐版發布說明見 [Release 頁](https://github.com/Xinglanclever/XinSpect/releases)。
+完整 141 筆沿革見 [docs/百科-v3.17.md](docs/百科-v3.17.md) 第 11 部；逐版發布說明見 [Release 頁](https://github.com/Xinglanclever/XinSpect/releases)。
 
 <a id="crypto-sponsorship"></a>
 

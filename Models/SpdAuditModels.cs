@@ -79,12 +79,27 @@ public sealed record SpdSlotAudit(
     IReadOnlyList<SpdAuditSourceInput> Sources,
     IReadOnlyList<SpdAuditFinding> Findings);
 
-/// <summary>目前時序是全機資料，會附在每個插槽作背景證據，不假裝是單條 DIMM 的專屬值。</summary>
+/// <summary>所選記憶體數量的全機背景證據，不假裝是單條 DIMM 的專屬值。原始值保留，逐量狀態與範圍決定能否作目前值比較。</summary>
+/// <remarks>四參數建構介面保留；未明確提供來源中繼資料的舊物件預設 Unknown，不把有值當成已確認目前值。來源更新時間仍未知。</remarks>
 public sealed record CurrentMemoryTimingEvidence(
     string Source,
     string? MemoryType,
     int? DataRateMTs,
-    string? PrimaryTimings);
+    string? PrimaryTimings)
+{
+    public string? TimingFactSource { get; init; }
+    public string? RateFactSource { get; init; }
+    public string? RateText { get; init; }
+    public FactAvailability TimingFactAvailability { get; init; } = FactAvailability.Unknown;
+    public FactAvailability RateFactAvailability { get; init; } = FactAvailability.Unknown;
+    public FactTrustLevel TimingFactTrust { get; init; } = FactTrustLevel.Unknown;
+    public FactTrustLevel RateFactTrust { get; init; } = FactTrustLevel.Unknown;
+    public string? TimingFactReason { get; init; }
+    public string? RateFactReason { get; init; }
+    public bool TimingIsJedecReference { get; init; }
+    public bool RateIsConfigured { get; init; }
+    public bool RateIsJedecReference { get; init; }
+}
 
 /// <summary>純稽核入口；NativeSpd 順序就是輸出插槽順序。</summary>
 public sealed record SpdAuditInput(

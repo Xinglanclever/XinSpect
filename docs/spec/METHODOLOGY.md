@@ -86,3 +86,67 @@ SPD／控制器讀取或 CPU-Z 啟動。舊混插摘要仍按 `Speed` 的標稱�
 CLI evidence JSON、Agent Bridge snapshot 及 evidence pack 可消費這把設定速率鍵；
 這不等於控制器目前時序、即時量測、完整桌面快照或獨立硬體驗證。
 來源更新時間仍未知，`MeasuredAtUtc` 是本程式投影時刻。
+
+## 摘要入口、來源缺口與範圍（R389）
+
+工程治理第二批前十三鍵、使用體驗第二批十鍵，以及生命週期、深測、平台與儲存的部分摘要入口，
+在沒有實際提供者時回報 NotSupported，保留名稱與目錄不代表完成採集、UI 功能、治理檢查或硬體支援。
+工程治理與使用體驗的已提供探針回傳 null 為 Unknown；儲存與平台深化多數入口則把 null 當讀取失敗，
+韌體表缺失等另有明確 Unknown 分支。不能用一條「所有 null 都未知」取代各入口契約。
+
+快照 Unknown 必須同時保留非空的人讀文字、具體 UnavailableReason 與 null NumericValue。文字可以是來源仍未確認的明示狀態，
+例如「尚未確認（未取得可用樣本）」；這是呈現狀態，不代表取得了一筆觀測。不得把 Unknown 改成空值來繞過快照驗證，
+也不得把原因欄的具體缺口換成通用狀態文字。其他不可用狀態可以留空文字或提供範圍說明，仍須保留原因。
+權限遭拒與讀取錯誤分別保留；只有來源明確回報、數值有效且範圍完整的零值才是已知零。
+UIA、DPI 與取樣間隔沒有有效樣本時，不能把零樣本解讀為通過。
+
+eg.selftel 的內建來源只描述目前行程的遙測開關與本機數字／時間儲存範圍，
+沒有驗證圖表、樣本數或掃描結果。生命週期的 SnapshotDate 相容標籤不是來源知識包的更新時間。
+更新安裝日期不是安裝時長，QFE 列舉不是完整更新史，也沒有更新大小或最後任務結果碼。
+實際模組 Authenticode 驗證只涵蓋本行程已載入模組；驗證失敗不等於未簽章或惡意。
+隱藏任務摘要從目前權限可見的任務定義 XML 取樣，不宣稱系統全量；隱藏不等於惡意。
+
+ms.benchdrift 只能描述至少兩次可比測試的差異；比較前須確認測試、單位、設定與環境，
+漂移不能證明環境造成差異，也不能排除硬體退化。沒有注入深測提供者時，
+不會自動執行網路、GPU、風扇或 USB 寫入型量測。
+ms.boot.all 的正式來源是 Diagnostics-Performance Event 100 的 MainPathBootTime
+及 BootPostBootTime，並以 BootTime 核對總和；只有兩個不重疊的 Windows 階段，
+不涵蓋韌體或完整子階段。boot.duration_ms 讀同事件的具名 BootTime，是 Reported 歷史記錄，
+不保證就是目前開機；boot.last_time 另來自 WMI，既有內部例外折為 null 的分類精度缺口仍保留。
+本程式採集時刻不能代替來源更新時間；來源未提供者保持未知。
+
+ws.power.events 限定 System 記錄中的 Microsoft-Windows-Kernel-Power 41、
+User32 1074 及 EventLog 6008，截止時間為本次採集時刻，逆序最多保留500筆。
+額外讀取第501筆符合事件以判斷截斷；截斷時仍回報範圍內的 Reported 計數並明示缺口，
+不是完整歷史或獨立事故數。1074 表示已發起關機／重啟，不能一律解作異常掉電。
+已清除／覆寫事件不在範圍，列舉也不是原子快照。250毫秒分次讀取與2秒總預算為協作式檢查，
+BootTiming 的事件等待同樣不是原生 EventLog 建構、讀取、取屬性與釋放的硬取消保證。
+
+平台摘要不以登錄的處理器 ~MHz 充作 Uncore，不以 CPU／核心數製造逐核樣本，
+也不以 FSP／BIOS／MCHBAR 資訊證明 Windows MRC 快取檔存在或不存在。
+行程親和性取樣僅涵蓋 GetProcessAffinityMask 的單一 processor group，
+不是實體核心、CPU Sets 或逐執行緒限制；多 NUMA 節點仍缺逐行程 page-node 採集器。
+QPC 的內建100,000次有界迴圈是含計時與迴圈成本的呼叫吞吐，
+Frequency 換算的標稱 tick 期間不是實測解析度、純 API 延遲或已校準開銷百分比。
+分區起點對4096取餘數不代表實體扇區或 erase block 對齊；遊戲登錄設定不代表功能正在生效。
+VRR 解碼未接線，Game DVR 正式路徑沒有列舉擷取檔。
+
+st.fw.known 仍有 PlatformDeepDive、StorageDeep 兩個同名生產者，來源範圍仲裁未完成；
+兩條預設都缺比對提供者。DWPD 已按量拆鍵：PlatformDeepDive 的提供者預估保留 st.dwpd，
+StorageDeep 的每日寫入 GiB/日使用 st.daily_write_gib，不再以同鍵混合不同單位。
+PlatformDeepDive 接縫接收提供者預估值，沒有容量及期間分母可獨立重算；
+StorageDeep 以同碟累計 GiB 除以通電小時計算 GiB/日，缺容量不能稱為 drive-writes/day。
+RatedTbwGiB 是額定寫入耐久量，不是磁碟容量；通電日不等於日曆日，歷史平均也不是壽命預測。
+僅在來源明確確認零儲存池時才把 Storage Spaces 標為 NotApplicable，不能由缺提供者推定無池。
+同一 coverage 字典也重複列出 se.grade、st.ss.summary、st.xcheck.summary；其中 QueryInsight 與 DeepBench 的 se.grade 語意不同，NetworkSystemInventory 與 StorageDeep 的 st.ss.summary、OperationsInventory 與 StorageDeep 的 st.xcheck.summary 亦各自有生產路徑。字典後出現的同名鍵會影響有效值；文案鏡像列明來源差異但沒有解決生產端仲裁。
+
+SPD 一致性審計逐量保留 memory.current 與 memory.rate 的來源、信任、六態及缺值理由，
+Loaded 旗標與舊四參數物件不證明目前值可信。僅 Present 且非設定／JEDEC參考的速率，
+才可與 DIMM JEDEC 上限比較；完整目前時序仍是 Consistent 結論的前提。
+WMI 設定值或 JEDEC 參考不能製造「目前超出 JEDEC」的 Suspicious 結論。
+這些目前值仍是全域背景，不是逐 DIMM 證據，也沒有新增控制器讀取。
+mem.mixmatch.summary 正式入口保留共用 Win32_PhysicalMemory 批次的完整性與六態；
+部分列僅保留未確認文字，數值為 null，不作完整混插判定。
+既有 Speed 的標稱跨度不是 SPD／SMBIOS 雙來源差分，也不能填補設定或目前速率。
+
+本段只描述已核對來源的行為與限制；測試、入口實跑、硬體矩陣及完成率須另附當次證據。

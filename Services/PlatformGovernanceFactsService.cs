@@ -35,7 +35,10 @@ public static class PlatformGovernanceFactsService
     public sealed record SddlState(int Services, int NonAdminReconfigurable, int WorldWritable);
     public sealed record MixMatchState(int Modules, int Manufacturers, int BatchSpread, int SpeedSpread);
     public sealed record RasState(int MemoryDevices, int PatrolScrubCapable, int ExtendedSpeedSupported, int InconsistentPairs);
-    public sealed record DriverListState(int Drivers, int Signed, int Unsigned, int ProblemDevices);
+    public sealed record DriverListState(int Drivers, int Signed, int Unsigned, int ProblemDevices)
+    {
+        public bool ProblemDevicesCollected { get; init; } = true;
+    }
     public sealed record RuleHistoryState(int Snapshots, int RuleHits, int RulesWithHistory);
     public sealed record UwpState(int Packages, int WithBroadCapabilities, int SystemCapabilities, int UserCapabilities);
     public sealed record SdkState(int Jdks, int Pythons, int Nodes, int Dotnets);
@@ -57,9 +60,9 @@ public static class PlatformGovernanceFactsService
 
     // The legacy public API retains its ten governance facts and nominal-speed summary.
     public static IReadOnlyList<HardwareFact> Collect(DateTimeOffset at) =>
-        CollectGovernance(at, ReadMixMatch);
+        CollectGovernance(at, null);
 
-    private static IReadOnlyList<HardwareFact> CollectGovernance(DateTimeOffset at, MixMatchProbe mixMatch) =>
+    private static IReadOnlyList<HardwareFact> CollectGovernance(DateTimeOffset at, MixMatchProbe? mixMatch) =>
     [
         SddlFact(at), MixMatchFact(at, mixMatch), RasFact(at), DriverListFact(at), RuleHistoryFact(at),
         UwpFact(at), SdkFact(at), VrrFact(at), BatteryFact(at), NicTrendFact(at),
@@ -78,7 +81,11 @@ public static class PlatformGovernanceFactsService
             ? CollectGovernance(at, () => snapshot.LegacySummary)
             : collectGovernance(at, snapshot.LegacySummary);
         var memory = PhysicalMemorySnapshotSource.ProjectConfiguredRate(snapshot, at);
-        return new(Array.AsReadOnly(governance.ToArray()), Array.AsReadOnly(memory.ToArray()), snapshot.Complete);
+        // The callback still receives the retained legacy counters, but cannot certify an incomplete batch.
+        // Map the existing key in place so custom governance ordering and unrelated facts are preserved.
+        var publishedGovernance = governance.Select(f => f.Key == MixMatchKey
+            ? ApplyMixMatchAvailability(f, snapshot) : f).ToArray();
+        return new(Array.AsReadOnly(publishedGovernance), Array.AsReadOnly(memory.ToArray()), snapshot.Complete);
     }
 
     public static HardwareFact SddlFact(DateTimeOffset at, SddlProbe? probe = null)
@@ -237,13 +244,38 @@ public static class PlatformGovernanceFactsService
 
     public static HardwareFact MixMatchFact(DateTimeOffset at, MixMatchProbe? probe = null)
     {
-        MixMatchState? s; try { s = (probe ?? new MixMatchProbe(ReadMixMatch))(); } catch { s = null; }
+        PhysicalMemorySnapshot? snapshot = null;
+        MixMatchState? s;
+        try
+        {
+            if (probe is null) { snapshot = ReadMixMatch(); s = snapshot.LegacySummary; }
+            else s = probe();
+        }
+        catch { s = null; }
         if (s is null) return Unavailable(at, MixMatchKey, CatMemory, "混插一致性審計", FactAvailability.ReadError, "記憶體 SPD／SMBIOS 讀取失敗——不猜混插");
-        return new HardwareFact(MixMatchKey, CatMemory, "混插一致性審計", $"模組 {s.Modules}、製造商 {s.Manufacturers} 家、批次跨度 {s.BatchSpread}、速度跨度 {s.SpeedSpread}。不一致≠故障；不列序號。", "個", "SPD／SMBIOS（唯讀）", FactTrustLevel.Reported, false, at, s.Modules);
+        var fact = new HardwareFact(MixMatchKey, CatMemory, "混插一致性審計", $"模組 {s.Modules}、製造商 {s.Manufacturers} 家、批次跨度 {s.BatchSpread}、速度跨度 {s.SpeedSpread}。不一致≠故障；不列序號。", "個", "SPD／SMBIOS（唯讀）", FactTrustLevel.Reported, false, at, s.Modules);
+        return snapshot is null ? fact : ApplyMixMatchAvailability(fact, snapshot);
     }
 
-    private static MixMatchState? ReadMixMatch()
-        => PhysicalMemorySnapshotSource.ReadForThisMachine().LegacySummary;
+    private static PhysicalMemorySnapshot ReadMixMatch()
+        => PhysicalMemorySnapshotSource.ReadForThisMachine();
+
+    private static HardwareFact ApplyMixMatchAvailability(HardwareFact fact, PhysicalMemorySnapshot snapshot)
+    {
+        if (snapshot.Complete && snapshot.Availability == FactAvailability.Present) return fact;
+        var availability = FactStateLattice.Weakest(fact.Availability,
+            snapshot.Availability == FactAvailability.Present ? FactAvailability.Unknown : snapshot.Availability);
+        return fact with
+        {
+            Availability = availability,
+            NumericValue = null,
+            Trust = FactTrustLevel.Unknown,
+            Value = snapshot.LegacySummary.Modules > 0
+                ? fact.Value + " 本批未完整確認；以上僅為保留資料，不代表全機混插結論。"
+                : availability == FactAvailability.Unknown ? HardwareSnapshotService.UnknownStatusValue : "",
+            UnavailableReason = snapshot.Reason ?? "未取得完整且已確認的 WMI 實體記憶體批次；不猜混插。",
+        };
+    }
 
     public static HardwareFact RasFact(DateTimeOffset at, RasProbe? probe = null)
     {
@@ -258,23 +290,36 @@ public static class PlatformGovernanceFactsService
     {
         DriverListState? s; try { s = (probe ?? new DriverListProbe(ReadDriverList))(); } catch { s = null; }
         if (s is null) return Unavailable(at, DriverListKey, CatSystem, "設備驅動清單", FactAvailability.ReadError, "驅動清單讀取失敗——不猜簽章或問題");
-        return new HardwareFact(DriverListKey, CatSystem, "設備驅動清單", $"驅動 {s.Drivers}、已簽章 {s.Signed}、未簽章 {s.Unsigned}、問題裝置 {s.ProblemDevices}。簽章核心復用；不列驅動名稱。", "個", "Win32_PnPSignedDriver（唯讀）", FactTrustLevel.Reported, false, at, s.Drivers);
+        string problemDevices = s.ProblemDevicesCollected ? $"問題裝置 {s.ProblemDevices}" : "問題裝置未採集";
+        return new HardwareFact(DriverListKey, CatSystem, "設備驅動清單", $"驅動 {s.Drivers}、已簽章 {s.Signed}、未簽章 {s.Unsigned}、{problemDevices}。簽章核心復用；不列驅動名稱。", "個", "Win32_PnPSignedDriver（唯讀）", FactTrustLevel.Reported, false, at, s.Drivers);
     }
 
     private static DriverListState ReadDriverList()
     {
-        int drivers = 0, signed = 0, unsigned = 0, problems = 0;
-        try
+        using var searcher = new ManagementObjectSearcher("SELECT IsSigned FROM Win32_PnPSignedDriver");
+        using var rows = searcher.Get();
+        return SummarizeDriverList(ReadDriverSignatureStates(rows));
+    }
+
+    private static IEnumerable<bool?> ReadDriverSignatureStates(ManagementObjectCollection rows)
+    {
+        foreach (ManagementObject item in rows)
         {
-            using var s = new ManagementObjectSearcher("SELECT DeviceName, IsSigned FROM Win32_PnPSignedDriver");
-            foreach (ManagementObject o in s.Get()) using (o)
-            {
-                drivers++;
-                if (o["IsSigned"] is bool b && b) signed++; else unsigned++;
-            }
+            using (item)
+                yield return item["IsSigned"] is bool signed ? signed : null;
         }
-        catch { }
-        return new(drivers, signed, unsigned, problems);
+    }
+
+    internal static DriverListState SummarizeDriverList(IEnumerable<bool?> signatureStates)
+    {
+        int drivers = 0, signed = 0, unsigned = 0;
+        foreach (bool? signatureState in signatureStates)
+        {
+            if (signatureState is null) throw new InvalidDataException("Driver signature state is missing.");
+            drivers++;
+            if (signatureState.Value) signed++; else unsigned++;
+        }
+        return new(drivers, signed, unsigned, 0) { ProblemDevicesCollected = false };
     }
 
     public static HardwareFact RuleHistoryFact(DateTimeOffset at, RuleHistoryProbe? probe = null)

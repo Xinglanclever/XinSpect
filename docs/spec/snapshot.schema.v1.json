@@ -37,14 +37,14 @@
         "key": { "type": "string", "minLength": 1, "description": "事實的穩定識別鍵（跨快照差分的主鍵）。執行期驗證限最長 160 字元的 ASCII 路徑：小寫字母、數字、點、底線、連字號及方括號。資產製造商／型號使用 asset.field.system_manufacturer／asset.field.system_model，中文欄名保留在 name；沒有開放任意 Unicode 鍵。較舊版本保存時已替換為 snapshot.rejected.* 的欄位不含原始值，無法還原型號。" },
         "category": { "type": "string" },
         "name": { "type": "string" },
-        "value": { "type": "string", "description": "人可讀的值。availability 非 Present 時為空字串。" },
+        "value": { "type": "string", "description": "人可讀的值。Present 必須是非空的已確認內容；Unknown 必須是非空的未確認內容或明示狀態文字，不能當成觀測值，且 numericValue 必須為 null。其他非 Present 狀態可為空字串或保留有用的範圍說明；所有非 Present 狀態都必須提供 unavailableReason。" },
         "numericValue": { "type": ["number", "null"], "description": "可計算的數值（若值有數字語意）；沒有則 null。" },
         "unit": { "type": ["string", "null"] },
         "source": { "type": "string", "description": "資料來源（暫存器／WMI／API 名稱）。非自造驗證來源是本工具的硬性要求。" },
         "trust": { "enum": ["Unknown", "Reported", "Derived", "Measured", "Speculative"], "description": "來源品質標示：Unknown（不可用）／Reported（系統自己記的）／Derived（由其他事實推導）／Measured（本工具量到）／Speculative（推測，非量測；只出現在 infer.* 鍵，值帶【推測】前綴，且不進合規判定與 Merkle）。這是標示不是保證。" },
         "sensitive": { "type": "boolean" },
         "measuredAtUtc": { "type": "string", "format": "date-time" },
-        "availability": { "default": "Present", "enum": ["Present", "NotSupported", "InsufficientPrivilege", "ReadError", "NotApplicable", "Unknown"], "description": "可用性契約的型別承載。序列化會省略預設 Present，讀者僅在缺欄時使用 Present；明示 null 或非法值拒收。Present＝讀到且確認（唯一可拿去下結論的狀態）；Unknown＝有值但未確認（快取殘留、來源可疑、多來源尚未仲裁）；NotApplicable／NotSupported＝本機環境事實（不是故障）；InsufficientPrivilege／ReadError＝試過但沒拿到。**2.36 起新增 Unknown**：這是 v1 之內的加法擴充——舊快照（不含 Unknown）仍可讀；但以本 schema 驗證的舊版讀者會拒收含 Unknown 的新快照，因此跨版本交換前請先確認對方支援。格上的強弱序與傳播規則見 docs/spec/METHODOLOGY.md。" },
+        "availability": { "default": "Present", "enum": ["Present", "NotSupported", "InsufficientPrivilege", "ReadError", "NotApplicable", "Unknown"], "description": "可用性契約的型別承載。序列化會省略預設 Present，讀者僅在缺欄時使用 Present；明示 null 或非法值拒收。Present＝讀到且確認（唯一可拿去下結論的狀態）；Unknown＝有非空人讀文字但未確認（快取殘留、來源可疑、多來源尚未仲裁或僅表明尚未取得樣本）；若只提供狀態文字，那是呈現說明，不是觀測值，numericValue 必須為 null；NotApplicable／NotSupported＝本機環境事實（不是故障）；InsufficientPrivilege／ReadError＝試過但沒拿到。**2.36 起新增 Unknown**：這是 v1 之內的加法擴充——舊快照（不含 Unknown）仍可讀；但以本 schema 驗證的舊版讀者會拒收含 Unknown 的新快照，因此跨版本交換前請先確認對方支援。格上的強弱序與傳播規則見 docs/spec/METHODOLOGY.md。" },
         "unavailableReason": { "type": ["string", "null"], "description": "availability 非 Present 時的人可讀原因；Present 時為 null。" }
       }
     }

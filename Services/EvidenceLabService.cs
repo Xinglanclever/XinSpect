@@ -2661,7 +2661,7 @@ public sealed partial class EvidenceLabService : ObservableObject
         OnPropertyChanged(nameof(FirmwareSecurityRows));
     }
 
-    /// <summary>儲存深化二（Vol1 第 ST-007/009/013/014/016/018 項）：控制器拓撲、外接盒橋接、儲存池拓撲、韌體問題表、WMI 交叉核對、DWPD 估計。</summary>
+    /// <summary>儲存深化二（Vol1 第 ST-007/009/013/014/016/018 項）：控制器拓撲、外接盒橋接、儲存池拓撲、韌體問題表、WMI 交叉核對、每日寫入量估計。</summary>
     public IReadOnlyList<HardwareFact> StorageDeepFacts { get => GetPublishedList<HardwareFact>(); private set => SetPublishedList(value); }
 
     public void LoadStorageDeep()
@@ -3189,10 +3189,12 @@ public sealed partial class EvidenceLabService : ObservableObject
         try
         {
             var path = AuditLogService.DefaultPath;
-            var log = AuditLogService.Load(path);
-            log.Add(AuditLogService.Append(log, AuditLogService.CurrentOperator(), machineId,
-                action, scope, summary, resultHash ?? "", DateTimeOffset.UtcNow));   // 無結果雜湊＝空字串，Append 的表欄位不存 null
-            AuditLogService.Save(path, log);
+            AuditLogService.Mutate(path, log =>
+            {
+                log.Add(AuditLogService.Append(log, AuditLogService.CurrentOperator(), machineId,
+                    action, scope, summary, resultHash ?? "", DateTimeOffset.UtcNow));   // 無結果雜湊＝空字串，Append 的表欄位不存 null
+                return log;
+            });
         }
         catch { /* 審計為附加功能；本機磁碟不可寫等情況不影響驗機主流程 */ }
     }

@@ -162,25 +162,74 @@ public static class AcpiTable
     public static uint? BertBootErrorRegionLength(ReadOnlySpan<byte> table)
         => table.Length >= 48 && table[..4].SequenceEqual("BERT"u8) ? BitConverter.ToUInt32(table[36..40]) : null;
 
-    /// <summary>
-    /// MCFG 首條目（segment 0）：ECAM 基底與 bus 範圍。標頭(36)+保留(8)後每條目 16 bytes：基底 u64@0、PCI 群組 u16@8、起始 bus@10、結束 bus@11。
-    /// 非 MCFG 或無條目回 null——ECAM 基底是平台事實，讀不到就說讀不到。
-    /// </summary>
     /// <summary>MCFG 的全部條目。條目格式：基底 u64@0、PCI 群組 u16@8、起始 bus@10、結束 bus@11。
-    /// 非 MCFG 或無條目回空陣列——ECAM 基底是平台事實，讀不到就說讀不到。</summary>
-    [SpecRef("ACPI Spec, MCFG 表：標頭 36 bytes＋保留 8 bytes 後每條目 16 bytes——基底位址 u64@0、PCI Segment Group u16@8、起始 bus@10、結束 bus@11")]
+    /// 僅採用宣告長度內、校驗和與全部範圍均有效的完整表；任何條目畸形時整表拒解。
+    /// 非 MCFG、無條目或畸形表回空陣列；需區分原因的呼叫端使用帶 issue 的多載。</summary>
+    [SpecRef("ACPI 6.6 §5.2.6 Table 5.4: declared Length and whole-table Checksum; PCI Firmware Spec §4.1.2 Tables 4-2/4-3: MCFG 44-byte prefix, 16-byte allocation entries; PCIe Base Spec §7.2.2: bus-based ECAM offset, 1 MiB per bus")]
     public static IReadOnlyList<McfgEntry> McfgEntries(ReadOnlySpan<byte> table)
+        => McfgEntries(table, out _);
+
+    /// <summary>MCFG parser with a stable diagnostic code. Empty issue means a valid table, including a table with zero entries.</summary>
+    [SpecRef("ACPI 6.6 §5.2.6 Table 5.4: declared Length and whole-table Checksum; PCI Firmware Spec §4.1.2 Tables 4-2/4-3: MCFG allocation structure; PCIe Base Spec §7.2.2: Base + bus/device/function/register ECAM addressing")]
+    public static IReadOnlyList<McfgEntry> McfgEntries(ReadOnlySpan<byte> table, out string issue)
     {
-        if (table.Length < 44 || !table[..4].SequenceEqual("MCFG"u8)) return [];
-        int count = (table.Length - 44) / 16;
+        issue = string.Empty;
+        if (table.Length < 4 || !table[..4].SequenceEqual("MCFG"u8))
+        {
+            issue = "NotMcfg";
+            return [];
+        }
+        if (table.Length < 44)
+        {
+            issue = "TableTooShort";
+            return [];
+        }
+        uint declaredLength = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(table[4..8]);
+        if (declaredLength < 44)
+        {
+            issue = "DeclaredLengthTooSmall";
+            return [];
+        }
+        if (declaredLength > table.Length)
+        {
+            issue = "DeclaredLengthExceedsBuffer";
+            return [];
+        }
+        int length = (int)declaredLength; // bounded by the ReadOnlySpan length above
+        if ((length - 44) % 16 != 0)
+        {
+            issue = "IncompleteAllocationEntry";
+            return [];
+        }
+        var declaredTable = table[..length];
+        if (Checksum(declaredTable) != 0)
+        {
+            issue = "ChecksumMismatch";
+            return [];
+        }
+
+        int count = (length - 44) / 16;
         var entries = new List<McfgEntry>(count);
         for (int i = 0; i < count; i++)
         {
             int off = 44 + i * 16;
-            entries.Add(new McfgEntry(
-                BitConverter.ToUInt64(table[off..(off + 8)]),
-                BitConverter.ToUInt16(table[(off + 8)..(off + 10)]),
-                table[off + 10], table[off + 11]));
+            ulong baseAddress = System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(declaredTable[off..(off + 8)]);
+            ushort segment = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(declaredTable[(off + 8)..(off + 10)]);
+            byte startBus = declaredTable[off + 10], endBus = declaredTable[off + 11];
+            if (startBus > endBus)
+            {
+                issue = "ReversedBusRange";
+                return [];
+            }
+            // MCFG Base describes bus 0 even when StartBus is nonzero. Validate the
+            // last byte of the entire declared bus window, not only the bounded scan.
+            ulong lastOffset = (((ulong)endBus + 1) << 20) - 1;
+            if (baseAddress > ulong.MaxValue - lastOffset)
+            {
+                issue = "EcamAddressOverflow";
+                return [];
+            }
+            entries.Add(new McfgEntry(baseAddress, segment, startBus, endBus));
         }
         return entries;
     }
