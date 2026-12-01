@@ -345,7 +345,7 @@ public static class FactCoverageReport
         ["vr.multiaxis"] = "多軸對照圖（VR-007）：提醒虛假相關，需統計支撐。",
         ["vr.theme"] = "圖表主題匯出（VR-008）：只產生描述字串不落檔；不影響事實值。",
         ["eg.p95"] = "效能 p95（EG-005）：遙測預設關閉、只記數字；無樣本給 N/A 不給 0。",
-        ["eg.semver"] = "版號語意凍結（EG-006）：宣告非量測；同 major 不破壞下游契約。",
+        ["eg.semver"] = "版號編譯中繼資料與政策（EG-006）：預設由 AppInfo.Version 讀取已載入本工具的 major／minor，保留文字格式；政策為宣告，不是相容性、完整 SemVer 或來源時效驗證。",
         ["eg.notimpl"] = "已知不可為（EG-009）：明文列刻意不做者，寫下來不假裝有。",
         ["eg.keyapi"] = "鍵 semver（EG-003）：鍵是公開契約；改名要有棄用流程。",
         ["eg.mixarch"] = "混合架構路徑（EG-010）：同質架構 N/A；未施測一律標明。",

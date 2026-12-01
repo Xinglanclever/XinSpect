@@ -314,3 +314,18 @@ WMI CIM `uint64` 計數必須以 `UInt64` 取得且不超過 `Int64.MaxValue` �
 本專案現有 `Tools/release.ps1` 確有推送前的未追蹤 .cs preflight，`Tests/TrackedSourcesTests.cs` 確有 buildable .cs 追蹤及守門順序檢查；這些真實開發能力與原 bytes 保留。本摘要沒有執行它們，其存在也不能證明此刻全檔案未追蹤數、目前守門狀態或所有檔案類型的覆蓋。開發時的來源統計是另行唯讀觀察，不能注入產品摘要當作實際倉庫採集證據。未來 collector 仍需定義倉庫／範圍／忽略規則、submodule 與 gate 語意、程序 I/O 預算、部分失敗及隱私契約。
 
 特定 `LoadEngineeringGovernance` 的無提供者 Collect 與共用 CLI collection 可由來源圖追到 AllFacts，但靜態可達性不等於本次執行真 loader、完整原生 collector、桌面或 executable CLI 驗收。既有 HardwareSnapshotService.Create／ToJson 與離線注入 CliService 各自 schema 須保留狀態、值／原因、來源、信任、單位、投影時間與 numeric；有效 Gated=false 的零仍可 allPresent=true／exit0，因其是有效回報而非安全判決。注入 measured-publication seam／UI row 和離線 CLI fixture 只能支持其指定邏輯，不能證明實際倉庫與守門驗收。
+
+
+## 版號編譯中繼資料與政策宣告（EG-006）
+
+`EngineeringGovernanceFactsService.SemverFact` 的 `eg.semver` 預設由既有 `AppInfo.Version` 讀取已載入本工具組件的版本；省略委派或明確傳入 null 委派均使用此 managed metadata 來源。這裡已有真實來源，不以「未接提供者」的 NotSupported 取代。成功為 Present／Reported／null numeric，Source 區分 AppInfo 編譯中繼資料與政策宣告；預設來源不可讀或前兩段形狀不支援時為 ReadError／Unknown 信任／null numeric，原因明示未回報預設版本，不回填舊 2.80 或捏造 0.0。
+
+`AppInfo.Version` 是已載入本工具組件的 process-cached metadata。既有 reader 在本工具組件內使用 `Assembly.GetExecutingAssembly()`，優先取 `AssemblyInformationalVersionAttribute`；其既有規則在 + 位於非首字元時移除該後綴，缺少 informational metadata 再 fallback `AssemblyName.Version` 的 Major.Minor.Build，讀取失敗標記為「—」。這不是 GetEntryAssembly／testhost、FileVersion、磁碟 csproj、遠端最新版本、build 或 release 時間；本次不修改這個既有 reader 或專案版號。
+
+新的私有 reader 只取前兩個非空 ASCII-digit 文字段，保留 03 等原文字，不轉成數值、不作版本算術；後續段不在本事實範圍。兩段形狀如 3.36-preview 的第二段不合而被拒絕，這不是完整 SemVer parser。0.0 作為有效供應版本仍是文字，不是缺失值或小數 numeric；所有結果 numeric 均為 null。
+
+原公開 `SemverProbe` tuple 契約保留，供應委派只調用一次，Major／Minor／PolicyText 原字串照既約保留，包括 0.0、03 與未知標籤，不新增供應字串驗證。供應 null 或任何例外（包括 denial 與 cancellation）維持原有 ReadError、「版號政策不可讀」及 Unknown 信任，不新增權限分類；不洩漏例外 Message 或私人內容。`Collect` 的十把鍵、公開宣告與其餘九個 producer（包括已完成的 Hygiene）均保留。
+
+合法政策常數「minor＝功能批次；major＝破壞性變更」原文保留。「同一個 major 內不破壞下游契約」仍只是政策宣告，沒有新增 Git、ABI、schema 或變更類型比對，也不證明政策履行或相容性。MeasuredAtUtc 是事實投影時間；process-cached 的 loaded metadata 不能證明目前磁碟或來源已重新建置、來源新鮮度、遠端最新或 build／release 時間。
+
+舊 2.80 本來已是 snapshot-valid、Present、allPresent=true／exit0；本次修正版號內容，不冒稱修正了快照拒絕或 exit-code 缺陷。來源可追到特定 loader／共用 Collect，不等於本次執行真 loader、原生 collector、桌面或 executable CLI 驗收。HardwareSnapshotService.Create／ToJson、注入 measured-publication seam／UI row、離線 CliService fixture 只支持其各自指定邏輯；預設 metadata 不可讀／malformed 沒有原公開 fault-injection seam，這一失敗路徑的執行期覆蓋仍有缺口，不以靜態審查充作實測。

@@ -336,14 +336,6 @@
     "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
   },
   {
-    "File": "Services/EngineeringGovernanceFactsService.cs",
-    "Member": "EngineeringGovernanceFactsService.SemverFact",
-    "Rule": "constant-default-probe",
-    "Fingerprint": "ba8f29dcb25a0ffbef9b0cc2c634cef6573e31f488f81087a046aae14785f999",
-    "Status": "pending-review",
-    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
-  },
-  {
     "File": "Services/EvidenceExportFactsService.cs",
     "Member": "EvidenceExportFactsService.CsvFact",
     "Rule": "constant-default-probe",

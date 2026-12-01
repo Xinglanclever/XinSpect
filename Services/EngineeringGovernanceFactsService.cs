@@ -106,17 +106,31 @@ public static class EngineeringGovernanceFactsService
     public static HardwareFact SemverFact(DateTimeOffset at, SemverProbe? probe = null)
     {
         (string Major, string Minor, string PolicyText)? s;
-        try { s = (probe ?? (() => ("2", "80", "minor＝功能批次；major＝破壞性變更")) )(); }
+        try { s = (probe ?? ReadSemver)(); }
         catch { s = null; }
 
         if (s is null)
-            return Unavailable(at, SemverKey, Cat, "版號語意凍結", FactAvailability.ReadError, "版號政策不可讀");
+            return Unavailable(at, SemverKey, Cat, "版號語意凍結", FactAvailability.ReadError,
+                probe is null ? "本工具組件版本不可讀；未回報預設版本" : "版號政策不可讀");
 
         var (major, minor, policy) = s.Value;
         return new HardwareFact(SemverKey, Cat, "版號語意凍結",
             $"目前 major {major}、minor {minor}。政策：{policy}。" +
             "這是<b>宣告</b>不是量測——版號語意凍結的意義是「同一個 major 內不破壞下游契約」。",
-            "", "版號政策（唯讀宣告）", FactTrustLevel.Reported, false, at, null);
+            "", probe is null ? "AppInfo.Version（本工具組件編譯中繼資料）／版號政策（唯讀宣告）" : "版號政策（唯讀宣告）",
+            FactTrustLevel.Reported, false, at, null);
+    }
+
+    private static (string Major, string Minor, string PolicyText)? ReadSemver()
+    {
+        // AppInfo is this tool's cached compiled metadata, not a build/release time.
+        // Keep textual components (for example 03); do not infer a missing 0.0.
+        string[] parts = AppInfo.Version.Split('.');
+        if (parts.Length < 2 || parts[0].Length == 0 || parts[1].Length == 0
+            || parts[0].Any(c => c < '0' || c > '9')
+            || parts[1].Any(c => c < '0' || c > '9'))
+            return null;
+        return (parts[0], parts[1], "minor＝功能批次；major＝破壞性變更");
     }
 
     // ── EG-009 已知不可為頁 ────────────────────────────────────────────

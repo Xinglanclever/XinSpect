@@ -1215,7 +1215,7 @@ CLI 有 12 個旗標，全部離線：
 | `eg.hygiene` | 提供者回報的未追蹤檔數與提交前守門旗標 | 預設未接提供者為 NotSupported；倉庫／範圍／忽略規則／守門涵義／時效未驗證 | 非負計數與 true／false 均保留 Present／Reported；不代行倉庫盤點，不取代既有 .cs 開發守門，不自動清理 |
 | `eg.prtemplate` | PR 模板的完整性 | 靜態 | 流程一致性 |
 | `eg.pagenav` | 頁面導覽的可達性 | 逐頁檢查註冊 | 孤兒頁 |
-| `eg.semver` | 版本語意檢查 | 比對變更類型 | 破壞性變更 |
+| `eg.semver` | 已載入本工具組件的 major／minor 文字與版號政策 | 預設採 AppInfo.Version 的 process-cached 編譯中繼資料；前兩段須為非空 ASCII digits；供應 tuple 保留既約 | 政策為唯讀宣告；不比對變更類型，不驗證相容性、完整 SemVer、政策履行或來源時效；numeric 為 null |
 | `eg.snapshot.matrix` | 快照格式的相容矩陣 | 逐版本讀寫 | 升級路徑 |
 
 **盲點。** 這些數字全部是**關於專案的**，不是關於機器的。把它們放進硬體報告會讓讀者誤以為是量測結果。它們的價值在於：當有人問「這個功能真的存在嗎」，這一域給出可檢查的答案。

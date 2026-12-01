@@ -15,7 +15,7 @@ Where it can read, it gives the value and its source (which register, which WMI 
 ![Version](https://img.shields.io/badge/version-3.36-4C8DFF)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-0A7EA4)
 ![Framework](https://img.shields.io/badge/.NET-10.0--windows%20(WPF)-512BD4)
-![Tests](https://img.shields.io/badge/tests-11452%20passed-3FB950)
+![Tests](https://img.shields.io/badge/tests-11473%20passed-3FB950)
 ![Mutation Score](https://img.shields.io/badge/Stryker-82%25-8B5CF6)
 > The 82% Stryker score covers only the pure-function `XinSpect.Decoders` library, not the GUI, CLI, or privileged access layer.
 ![License](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)
@@ -170,16 +170,16 @@ Every number here can be counted on a clean checkout. **How you count is part of
 | XAML files (including dialogs and controls) | 87 | `ls Views/*.xaml` |
 | Help entries | 287 | Members of `Entries` in `Nav/HelpCatalog.cs` |
 | Service files | 739 | `find Services -name '*.cs' \| wc -l` |
-| Global C# files | 1,843 | Count all `*.cs`, excluding build, publish, work and dependency directories |
-| Latest full test run | 11,452 | R401 development tree, December 1, 2026 |
-| Project test baseline | 11,452 | `TestSuiteBaseline.ProjectTests` in `Tests/TestSuiteBaseline.cs` |
-| Test source inventory | 800 test files; 7,822 Fact methods (including 7 FsCheck Properties) + 722 Theory methods = 8,544 methods | Source-tree and AST counts; not runtime cases |
+| Global C# files | 1,844 | Count all `*.cs`, excluding build, publish, work and dependency directories |
+| Latest full test run | 11,473 | R402 development tree, December 1, 2026 |
+| Project test baseline | 11,473 | `TestSuiteBaseline.ProjectTests` in `Tests/TestSuiteBaseline.cs` |
+| Test source inventory | 801 test files; 7,823 Fact methods (including 7 FsCheck Properties) + 727 Theory methods = 8,550 methods | Source-tree and AST counts; not runtime cases |
 | CLI Execute case labels | 54 | `grep -c 'case "' XinSpectCli/Program.cs` |
 | Changelog entries | 141 | Members of `Entries` in `Nav/ChangelogCatalog.cs` |
 
 Of 1,225 catalogue keys, most are reachable on mainstream platforms; special chipsets, OEM BIOSes, virtual machines and older platforms fall back to the six states. The fact catalogue (1,225 keys) spans hardware, operating system, security, diagnostics, provenance and governance — it is a catalogue, not a count of hardware readings. All 1,225 keys are listed with provenance in the Chinese encyclopedia.
 
-Source snapshot (December 1, 2026, local development tree): 739 service files, 1,843 C# files and 800 test files; 7,822 public instance Fact methods (including 7 FsCheck Properties) and 722 Theory methods, 8,544 in total. These AST counts are neither runtime cases nor an ULTIMATE-10000 completion rate. The latest full regression (R401 development tree) ran 11,452 cases; source counts are separate evidence.
+Source snapshot (December 1, 2026, local development tree): 739 service files, 1,844 C# files and 801 test files; 7,823 public instance Fact methods (including 7 FsCheck Properties) and 727 Theory methods, 8,550 in total. These AST counts are neither runtime cases nor an ULTIMATE-10000 completion rate. The latest full regression (R402 development tree) ran 11,473 cases; source counts are separate evidence.
 
 **What this table does not prove.** A catalogue key is not a hardware reading; the review catalogue (116 items in v3.17, 111 in v3.18) is not a count of confirmed defects and not a third-party audit.
 
@@ -203,7 +203,7 @@ cd XinSpect
 
 dotnet build XinSpect.csproj -c Release
 dotnet build XinSpectCli/XinSpectCli.csproj -c Release
-dotnet test Tests/XinSpect.Tests.csproj          # latest full regression (R401 development tree): 11,452 passed
+dotnet test Tests/XinSpect.Tests.csproj          # latest full regression (R402 development tree): 11,473 passed
 
 python Tools/gen-docs-html.py                    # regenerate 百科.html / 手冊.html
 python Tools/gen-readme-domains.py --check       # guard: README domain expansion vs catalogue
