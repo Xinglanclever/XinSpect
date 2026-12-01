@@ -1654,7 +1654,7 @@ R394：po.proctree、po.ws、po.syscall.lat 與 pl.uiquality、pl.shotbaseline�
 | `ux.palette` | 命令面板的可搜尋性 | 逐命令檢查 | 可發現性 |
 | `ux.help.search` | 說明搜尋的覆蓋 | 逐條比對 | 文件 |
 | `ux.provenance` | 資料來源標示 | 逐項檢查 | 可追溯 |
-| `ux.age` | 資料新鮮度 | 以時刻計算 | 快照與現況 |
+| `ux.age` | 提供者回報的年齡分鐘與 live 旗標 | 預設未接摘要提供者為 NotSupported；有效有限非負分鐘與 true／false 均保留 Present／Reported | 未驗證來源身份／範圍／取得或更新時間／方法／時鐘基準／live 真實性；非每頁徽章或獨立新鮮度量測 |
 | `ux.copy` | 複製格式 | 靜態 | 交付 |
 | `ux.errors` | 錯誤訊息的品質 | 逐則檢查 | 可理解性 |
 | `ux.crashreport` | 提供者回報的異常結束次數與如實性旗標 | 預設未接提供者為 NotSupported；回報來源／期間／收集方法未驗證 | 保留如實性存疑的 Unknown 證據；不讀 crash.log、不代表完整歷史或下次啟動呈現；既有 CrashLog 寫入與例外處理器保留 |

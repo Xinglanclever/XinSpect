@@ -215,19 +215,44 @@ public static class ExportUxFactsService
 
     public static HardwareFact AgeFact(DateTimeOffset at, AgeProbe? probe = null)
     {
+        const string source = "呼叫端年齡摘要提供者（範圍／方法／來源更新時間未驗證）";
+        const string name = "資料年齡";
+        if (probe is null)
+            return new HardwareFact(AgeKey, CatUx, name, "", "分鐘", "年齡摘要提供者（未接入）",
+                FactTrustLevel.Unknown, false, at, null, FactAvailability.NotSupported,
+                "未接入年齡／即時旗標摘要提供者；未讀取來源時戳，不能確認年齡為零或已即時");
+
         (double AgeMinutes, bool IsLive)? s;
-        try { s = (probe ?? (() => (0, false)))(); }
-        catch { s = null; }
+        try { s = probe(); }
+        catch (Exception error)
+        {
+            bool denied = error is UnauthorizedAccessException or System.Security.SecurityException
+                || error is System.Management.ManagementException { ErrorCode: System.Management.ManagementStatus.AccessDenied }
+                || error is System.ComponentModel.Win32Exception { NativeErrorCode: 5 }
+                || error.HResult == unchecked((int)0x80070005);
+            return new HardwareFact(AgeKey, CatUx, name, "", "分鐘", source,
+                FactTrustLevel.Unknown, false, at, null,
+                denied ? FactAvailability.InsufficientPrivilege : FactAvailability.ReadError,
+                $"年齡摘要提供者{(denied ? "拒絕存取" : "讀取失敗")}（{error.GetType().Name}）；未取得可確認的年齡摘要");
+        }
 
         if (s is null)
-            return Unavailable(at, AgeKey, CatUx, "資料年齡", FactAvailability.ReadError, "資料年齡不可讀");
+            return new HardwareFact(AgeKey, CatUx, name, "", "分鐘", source,
+                FactTrustLevel.Unknown, false, at, null, FactAvailability.ReadError,
+                "年齡摘要提供者未回傳結果；資料年齡不可讀");
 
         var (age, live) = s.Value;
-        return new HardwareFact(AgeKey, CatUx, "資料年齡",
-            $"資料年齡 {age:0.#} 分鐘、即時={(live ? "是" : "否（來自快照或快取）")}。" +
-            "<b>如實不美化</b>：快照或快取的資料不是即時值——徽章明確標示年齡，" +
-            "不讓舊值冒充現況。0 分鐘是值（剛取得）。",
-            "分鐘", "事實時戳（唯讀）", FactTrustLevel.Measured, false, at, age);
+        if (!double.IsFinite(age) || age < 0)
+            return new HardwareFact(AgeKey, CatUx, name, "", "分鐘", source,
+                FactTrustLevel.Unknown, false, at, null, FactAvailability.ReadError,
+                "年齡摘要提供者回報無效分鐘數（負數或非有限值）；拒絕發布年齡");
+
+        return new HardwareFact(AgeKey, CatUx, name,
+            $"提供者回報資料年齡 {age:0.#} 分鐘、即時旗標={(live ? "是" : "否")}。" +
+            "<b>如實不美化</b>：只呈現提供者回報，不讓舊值冒充現況；0 分鐘是值，不代表本工具已確認來源新鮮度。" +
+            "來源身份、範圍、取得／來源更新時間、計算方法與時鐘基準，以及即時旗標的真實性均未獨立驗證；" +
+            "MeasuredAtUtc 是呼叫端的事實投影時間，不是已知的來源更新時間。",
+            "分鐘", source, FactTrustLevel.Reported, false, at, age);
     }
 
     // ── UX-009 崩潰報告頁 ──────────────────────────────────────────────

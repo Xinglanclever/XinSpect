@@ -329,3 +329,18 @@ WMI CIM `uint64` 計數必須以 `UInt64` 取得且不超過 `Int64.MaxValue` �
 合法政策常數「minor＝功能批次；major＝破壞性變更」原文保留。「同一個 major 內不破壞下游契約」仍只是政策宣告，沒有新增 Git、ABI、schema 或變更類型比對，也不證明政策履行或相容性。MeasuredAtUtc 是事實投影時間；process-cached 的 loaded metadata 不能證明目前磁碟或來源已重新建置、來源新鮮度、遠端最新或 build／release 時間。
 
 舊 2.80 本來已是 snapshot-valid、Present、allPresent=true／exit0；本次修正版號內容，不冒稱修正了快照拒絕或 exit-code 缺陷。來源可追到特定 loader／共用 Collect，不等於本次執行真 loader、原生 collector、桌面或 executable CLI 驗收。HardwareSnapshotService.Create／ToJson、注入 measured-publication seam／UI row、離線 CliService fixture 只支持其各自指定邏輯；預設 metadata 不可讀／malformed 沒有原公開 fault-injection seam，這一失敗路徑的執行期覆蓋仍有缺口，不以靜態審查充作實測。
+
+
+## 提供者年齡摘要與實際來源時效（UX-002）
+
+`ExportUxFactsService.AgeFact` 的 `ux.age` 預設沒有接入年齡／即時旗標摘要提供者；省略委派或明確傳入 null 委派均為 NotSupported、Unknown 信任與 null numeric，原因明示未讀取來源時戳，不能確認年齡為零或已即時。這是這個摘要入口未接入來源，不是宣稱專案沒有任何時效機制。AgeMinutes 的既有單位「分鐘」正確並保留，成功與不可用投影均不換算成秒或其他單位。已供應委派回傳 null 維持既有 ReadError，不以零或 NotApplicable 代替。
+
+原公開 `AgeProbe` 的 `(double AgeMinutes, bool IsLive)?` 契約保留，供應委派只調用一次。有效有限且非負的分鐘數，包括真正的零、負零、極小正數及最大有限 double，在 IsLive=true 與 false 時一律保留 Present／Reported、原 numeric、分鐘單位及 null reason。false 是有效的提供者回報，不是異常、Unknown availability 或已知的快照／快取身份；正年齡配 true 也不因未定義的跨欄規則而拒絕。不另造正數上限；既有 0.# 顯示格式可能把極小值顯成零，numeric 仍保留原值，顯示位數不代表量測精度。
+
+負數或 NaN／正負 Infinity 由 producer 直接拒絕為 ReadError、Unknown 信任與 null numeric，不夾成零、不先當成功發布或交給快照驗證器代為處理。主委派直接拋出的 UnauthorizedAccessException、SecurityException、WMI AccessDenied、Win32 native code 5 或精確 E_ACCESSDENIED HRESULT 0x80070005 為 InsufficientPrivilege；其他例外，包括 cancellation、timeout、NotSupportedException、一般外層包住的 inner denial 與 aggregate denial，維持 ReadError。只保留例外類型及固定說明，不複製 Message、路徑、私人標記或堆疊，不任意走訪 inner exception。同步委派仍可能阻塞，沒有新增硬取消、總時限或提供者內部資源生命週期保證。
+
+成功 Source 只稱呼叫端年齡摘要提供者，信任為 Reported，不是獨立 Measured。這個 legacy tuple 沒有來源身份、範圍、取得與更新的時間端點、計算方法、時鐘基準或可驗證的 live 真實性；即使回傳了合法的分鐘數，也不能由這筆摘要證明來源新鮮度。MeasuredAtUtc 仍是呼叫端的事實投影時間，不是來源更新時間。沒有用 at-at、UtcNow-at、最新的其他 fact、快照保存時間或讀取完成時刻捏造零；本入口也沒有新增計時器、快照／快取讀取或底層 age collector。
+
+既有真實時效能力保留：SensorFrame.IsFresh 使用 process-local 單調鐘判定指定 frame 與 maxAge；SensorService 的 freshness 從 provider traversal 前開始，讀取完成時間不代表來源內部更新時間；SensorPanelRuntime 對自己的 frame 有 10 秒 TTL 與過期／gap 行為；MemoryControllerService.WithFreshness 對本程式 capture 作單調鐘期限處理，仍不知硬體更新時間。RecoveryPowerAndInteropFactsService.SnapshotAgeLabel 也確有以保存快照擷取時間／現在時間及門檻給出的期限政策標籤，遇未來時間不判新鮮。這些都不是已傳入 AgeFact 的全域 age／live provider，不代表所有 facts、每頁徽章或硬體來源已即時更新；不能為修摘要而刪除或改成一律 unsupported。
+
+AgeFact、AgeProbe、Collect 的公開簽名、十把鍵與順序、其餘九個 producer，尤其既有 CrashReport，均保留。舊預設的有限零及合法 false 本來已是結構有效的 Present；本次不冒稱主要修正了快照拒絕缺陷。特定 managed LoadExportUx、AllFacts／UI row、HardwareSnapshotService.Create／ToJson 與離線 singleton CliService 各自只能支持實際執行到的指定邏輯；不等於完整 executable CLI、原生／硬體 collector、全平台或每頁徽章驗收。合法非即時回報仍可 allPresent=true／exit0，意義是所選事實有有效回報，不是本工具已確認新鮮；未接來源的 default 不再以假零混入成功狀態。未來真正 provider 仍須另定身份／範圍、同源時間與時鐘、倒退／重啟、過期及多來源聚合契約，不能從既有 scalar／bool 反向補出這些證據。
