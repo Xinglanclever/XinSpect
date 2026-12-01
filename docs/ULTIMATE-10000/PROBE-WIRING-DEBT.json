@@ -1000,30 +1000,6 @@
     "Reason": "R390 此方法僅建立延遲 WMI 列舉器，不產生量測常數；DriverSignatureEnumerator.MoveNext 讀取 Win32_PnPSignedDriver.IsSigned，CollectDriverListSnapshot 驗證完整性、預算與清理後才發布。這是工廠語法命中，不是固定零值探針；注入測試不等於真 WMI 生命週期驗收。"
   },
   {
-    "File": "Services/PlatformGovernanceFactsService.cs",
-    "Member": "PlatformGovernanceFactsService.ReadRas",
-    "Rule": "constant-reader",
-    "Fingerprint": "fc4a636fcd3f9aab53b265d8bb5d5f79ce6b772156678512d7071d81a8bd4cde",
-    "Status": "pending-review",
-    "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
-  },
-  {
-    "File": "Services/PlatformGovernanceFactsService.cs",
-    "Member": "PlatformGovernanceFactsService.ReadUwp",
-    "Rule": "constant-reader",
-    "Fingerprint": "a667b35bfcf96c0f18119f668fced9db1cbb1681e1a3855fbd1d51116dc9da71",
-    "Status": "pending-review",
-    "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
-  },
-  {
-    "File": "Services/PlatformGovernanceFactsService.cs",
-    "Member": "PlatformGovernanceFactsService.ReadVrr",
-    "Rule": "constant-reader",
-    "Fingerprint": "c44e75d706af918300aa3817dd1452e96b503e2a8d3ee2f770c2a7fe90c3da00",
-    "Status": "pending-review",
-    "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
-  },
-  {
     "File": "Services/PmuProgrammingService.cs",
     "Member": "WinRing0PmuMsrAccess.ReadMsr",
     "Rule": "constant-reader",

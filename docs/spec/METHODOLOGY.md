@@ -151,6 +151,19 @@ mem.mixmatch.summary 正式入口保留共用 Win32_PhysicalMemory 批次的完�
 
 本段只描述已核對來源的行為與限制；測試、入口實跑、硬體矩陣及完成率須另附當次證據。
 
+## 治理摘要的來源缺口（R391）
+
+mem.ras.summary、pv.uwp.summary、gd.vrr.summary 保留原鍵與提供者介面，
+預設未接完整採集器時為 NotSupported／Unknown trust／null NumericValue，不再用常數四個零冒充採集。
+SMBIOS Type16／17 既有解碼沒有完整的 patrol scrub／欄位配對定義；AppX 簽章摘要不提供 manifest 權限分類，
+顯示卡列舉、EDID 或遊戲登錄設定也不能代填同一顯示路徑的 VRR 能力與目前啟用狀態。
+這些實際採集器、欄位範圍、來源時間及平台驗收仍未完成；本輪沒有新增硬體讀取。
+
+已提供探針回傳 null 維持 ReadError；明確拒絕存取為 InsufficientPrivilege，其他例外及任一負計數為 ReadError。
+有提供者且四欄均有效的零值保持 Present／Reported；各欄不假設是互斥分區，不以總和自造無效限制。
+成功的來源文字明示提供者摘要與未驗證的採集通路／路徑綁定及來源更新時間；MeasuredAtUtc 仍只是投影時刻。
+公開 API、十把治理鍵、既有 SMBIOS／顯示採集能力均保留。注入發布及快照回歸不等於原生或完整 CLI 驗收。
+
 ## 驅動記錄盤點與失敗保留（R390）
 
 ws.driver.summary 的正式來源只讀 Win32_PnPSignedDriver.IsSigned；數值是目前權限可見的 WMI 記錄數，

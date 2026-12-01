@@ -1,6 +1,10 @@
 # XinSpect Agent Instructions
 
-## 目前入口：R390（2026-12-01）
+## 目前入口：R391（2026-12-01）
+
+先讀docs/ULTIMATE-10000/HANDOFF-2026-12-01.md及ROUND-391-GOVERNANCE-SOURCES-2026-12-01.md。R391 fresh full01實跑10,863/10,863、0失敗／略過，2,553輸入及8 DLL零漂移；測試／CLI建置exit0、警告43／6。定向401/401，原API最終52案負控制18通過／34預期失敗，原來源逐bytes還原。三個治理常數reader移除；缺提供者NotSupported，真零保留，null／拒權／負值分清。ledger167筆，恰好三舊指紋移除、零新增，其餘metadata不變；驅動工廠by-design保留。full後更新baseline與公開文件，fresh postdocs01另實跑401/401、0失敗／略過，2,553輸入及8 DLL零漂移，兩官方generator checks皆0，不回寫full freeze。三個實際採集器／原生矩陣未完成。R390已推送77ade8e5；本輪只精確提交推送驗過的任務檔，不stage其他檔。版號3.36、不發版；R364仍blocked。MCFG下一批候選待驗，實體別名缺口另記。以下各段依其歷史輪次解讀。
+
+## R390 歷史入口（2026-12-01）
 
 先讀 docs/ULTIMATE-10000/HANDOFF-2026-12-01.md 及 ROUND-390-DRIVER-INVENTORY-2026-12-01.md。R390 fresh full02 實跑10,811/10,811、0失敗／略過，2,551輸入及8DLL零漂移；前置227/227與342/342另記。full01兩項文件計數失敗保留，已同步貢獻／PR／CI現在式數字；full02後依真實結果更新baseline；fresh postdocs01實跑349/349、0失敗／略過，2,551輸入及8DLL零漂移，含CommunityDocs。收口文字已由r390-postdocs02 fresh 349/349確認。原生單次smoke為12筆確認後ReadError、numeric null、快照八欄保留，不是完整盤點成功或生命週期矩陣。驅動完整性、權限、主錯誤與清理失敗分開保留；五秒WMI預算為協作式。scanner ledger170筆，只新增已覆核的延遲列舉器工廠by-design語法命中，原169列未改。版本3.36、不發版；可精確提交推送通過驗證的任務變更，不得stage無關檔案。R364仍blocked。以下各段依其當時輪次解讀。
 

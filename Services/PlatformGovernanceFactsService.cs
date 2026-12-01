@@ -283,12 +283,33 @@ public static class PlatformGovernanceFactsService
 
     public static HardwareFact RasFact(DateTimeOffset at, RasProbe? probe = null)
     {
-        RasState? s; try { s = (probe ?? new RasProbe(ReadRas))(); } catch { s = null; }
-        if (s is null) return Unavailable(at, RasKey, CatMemory, "SMBIOS RAS 全欄位", FactAvailability.ReadError, "SMBIOS Type 16／17 讀取失敗——不猜 RAS");
-        return new HardwareFact(RasKey, CatMemory, "SMBIOS RAS 全欄位", $"Type17 記憶體裝置 {s.MemoryDevices}、patrol scrub 能力 {s.PatrolScrubCapable}、延伸速度 {s.ExtendedSpeedSupported}、兩欄不一致 {s.InconsistentPairs}。不一致並列不自動裁決。", "項", "SMBIOS Type 16／17（唯讀）", FactTrustLevel.Reported, false, at, s.MemoryDevices);
-    }
+        if (probe is null)
+            return Unavailable(at, RasKey, CatMemory, "SMBIOS RAS 全欄位", FactAvailability.NotSupported,
+                "本版未接入具完整欄位定義的 SMBIOS RAS 提供者；既有 Type 16／17 解碼不能代填 patrol scrub 或一致性計數。");
 
-    private static RasState ReadRas() => new(0, 0, 0, 0);
+        RasState? s;
+        try { s = probe(); }
+        catch (Exception error) when (error is UnauthorizedAccessException or System.Security.SecurityException
+            || error is ManagementException { ErrorCode: ManagementStatus.AccessDenied }
+            || error is System.ComponentModel.Win32Exception { NativeErrorCode: 5 }
+            || error.HResult == unchecked((int)0x80070005))
+        {
+            return Unavailable(at, RasKey, CatMemory, "SMBIOS RAS 全欄位", FactAvailability.InsufficientPrivilege,
+                "提供者明確拒絕存取；未發布零值或部分摘要。");
+        }
+        catch
+        {
+            return Unavailable(at, RasKey, CatMemory, "SMBIOS RAS 全欄位", FactAvailability.ReadError,
+                "提供者讀取失敗；未發布零值或部分摘要。");
+        }
+        if (s is null)
+            return Unavailable(at, RasKey, CatMemory, "SMBIOS RAS 全欄位", FactAvailability.ReadError,
+                "提供者未回傳摘要；無法確認計數，不以零值填補。");
+        if (s.MemoryDevices < 0 || s.PatrolScrubCapable < 0 || s.ExtendedSpeedSupported < 0 || s.InconsistentPairs < 0)
+            return Unavailable(at, RasKey, CatMemory, "SMBIOS RAS 全欄位", FactAvailability.ReadError,
+                "提供者回報負計數；未發布無效摘要。");
+        return new HardwareFact(RasKey, CatMemory, "SMBIOS RAS 全欄位", $"Type17 記憶體裝置 {s.MemoryDevices}、patrol scrub 能力 {s.PatrolScrubCapable}、延伸速度 {s.ExtendedSpeedSupported}、兩欄不一致 {s.InconsistentPairs}。不一致並列不自動裁決。", "項", "提供者 SMBIOS RAS 摘要（採集通路與來源更新時間未驗證）", FactTrustLevel.Reported, false, at, s.MemoryDevices);
+    }
 
     public static HardwareFact DriverListFact(DateTimeOffset at, DriverListProbe? probe = null)
     {
@@ -607,12 +628,33 @@ public static class PlatformGovernanceFactsService
 
     public static HardwareFact UwpFact(DateTimeOffset at, UwpProbe? probe = null)
     {
-        UwpState? s; try { s = (probe ?? new UwpProbe(ReadUwp))(); } catch { s = null; }
-        if (s is null) return Unavailable(at, UwpKey, CatPrivacy, "UWP 權限概覽", FactAvailability.ReadError, "AppX 權限讀取失敗——不猜權限");
-        return new HardwareFact(UwpKey, CatPrivacy, "UWP 權限概覽", $"套件 {s.Packages}、廣權限 {s.WithBroadCapabilities}、系統 {s.SystemCapabilities}、使用者 {s.UserCapabilities}。只報權限計數，不列套件名稱。", "個", "AppxManifest capabilities（唯讀）", FactTrustLevel.Reported, false, at, s.Packages);
-    }
+        if (probe is null)
+            return Unavailable(at, UwpKey, CatPrivacy, "UWP 權限概覽", FactAvailability.NotSupported,
+                "本版未接入 AppX manifest 權限列舉與分類提供者；未列舉不等於套件或權限為零。");
 
-    private static UwpState ReadUwp() => new(0, 0, 0, 0);
+        UwpState? s;
+        try { s = probe(); }
+        catch (Exception error) when (error is UnauthorizedAccessException or System.Security.SecurityException
+            || error is ManagementException { ErrorCode: ManagementStatus.AccessDenied }
+            || error is System.ComponentModel.Win32Exception { NativeErrorCode: 5 }
+            || error.HResult == unchecked((int)0x80070005))
+        {
+            return Unavailable(at, UwpKey, CatPrivacy, "UWP 權限概覽", FactAvailability.InsufficientPrivilege,
+                "提供者明確拒絕存取；未發布零值或部分摘要。");
+        }
+        catch
+        {
+            return Unavailable(at, UwpKey, CatPrivacy, "UWP 權限概覽", FactAvailability.ReadError,
+                "提供者讀取失敗；未發布零值或部分摘要。");
+        }
+        if (s is null)
+            return Unavailable(at, UwpKey, CatPrivacy, "UWP 權限概覽", FactAvailability.ReadError,
+                "提供者未回傳摘要；無法確認計數，不以零值填補。");
+        if (s.Packages < 0 || s.WithBroadCapabilities < 0 || s.SystemCapabilities < 0 || s.UserCapabilities < 0)
+            return Unavailable(at, UwpKey, CatPrivacy, "UWP 權限概覽", FactAvailability.ReadError,
+                "提供者回報負計數；未發布無效摘要。");
+        return new HardwareFact(UwpKey, CatPrivacy, "UWP 權限概覽", $"套件 {s.Packages}、廣權限 {s.WithBroadCapabilities}、系統 {s.SystemCapabilities}、使用者 {s.UserCapabilities}。只報權限計數，不列套件名稱。", "個", "提供者 AppX manifest 權限摘要（採集通路與來源更新時間未驗證）", FactTrustLevel.Reported, false, at, s.Packages);
+    }
 
     public static HardwareFact SdkFact(DateTimeOffset at, SdkProbe? probe = null)
     {
@@ -639,12 +681,33 @@ public static class PlatformGovernanceFactsService
 
     public static HardwareFact VrrFact(DateTimeOffset at, VrrProbe? probe = null)
     {
-        VrrState? s; try { s = (probe ?? new VrrProbe(ReadVrr))(); } catch { s = null; }
-        if (s is null) return Unavailable(at, VrrKey, CatDisplay, "VRR 交叉", FactAvailability.ReadError, "VRR 能力讀取失敗——不猜交叉");
-        return new HardwareFact(VrrKey, CatDisplay, "VRR 交叉", $"顯示卡 {s.Adapters}、能力 {s.VrrCapable}、啟用 {s.VrrEnabled}、不一致 {s.Mismatches}。能力 vs 啟用並列，不代為判定。", "張", "顯示驅動／DisplayConfig（唯讀）", FactTrustLevel.Reported, false, at, s.Adapters);
-    }
+        if (probe is null)
+            return Unavailable(at, VrrKey, CatDisplay, "VRR 交叉", FactAvailability.NotSupported,
+                "本版未接入同一顯示路徑的 VRR 能力與啟用狀態提供者；顯示卡列舉或遊戲登錄設定不能代填。");
 
-    private static VrrState ReadVrr() => new(0, 0, 0, 0);
+        VrrState? s;
+        try { s = probe(); }
+        catch (Exception error) when (error is UnauthorizedAccessException or System.Security.SecurityException
+            || error is ManagementException { ErrorCode: ManagementStatus.AccessDenied }
+            || error is System.ComponentModel.Win32Exception { NativeErrorCode: 5 }
+            || error.HResult == unchecked((int)0x80070005))
+        {
+            return Unavailable(at, VrrKey, CatDisplay, "VRR 交叉", FactAvailability.InsufficientPrivilege,
+                "提供者明確拒絕存取；未發布零值或部分摘要。");
+        }
+        catch
+        {
+            return Unavailable(at, VrrKey, CatDisplay, "VRR 交叉", FactAvailability.ReadError,
+                "提供者讀取失敗；未發布零值或部分摘要。");
+        }
+        if (s is null)
+            return Unavailable(at, VrrKey, CatDisplay, "VRR 交叉", FactAvailability.ReadError,
+                "提供者未回傳摘要；無法確認計數，不以零值填補。");
+        if (s.Adapters < 0 || s.VrrCapable < 0 || s.VrrEnabled < 0 || s.Mismatches < 0)
+            return Unavailable(at, VrrKey, CatDisplay, "VRR 交叉", FactAvailability.ReadError,
+                "提供者回報負計數；未發布無效摘要。");
+        return new HardwareFact(VrrKey, CatDisplay, "VRR 交叉", $"顯示卡 {s.Adapters}、能力 {s.VrrCapable}、啟用 {s.VrrEnabled}、不一致 {s.Mismatches}。能力 vs 啟用並列，不代為判定。", "張", "提供者 VRR 能力／啟用摘要（路徑綁定與來源更新時間未驗證）", FactTrustLevel.Reported, false, at, s.Adapters);
+    }
 
     public static HardwareFact BatteryFact(DateTimeOffset at, BatteryProbe? probe = null)
     {

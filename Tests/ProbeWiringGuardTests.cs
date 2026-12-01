@@ -231,9 +231,9 @@ public class ProbeWiringGuardTests
         // candidates when the guard correctly fails. The caller selects a fresh local path.
         if (Environment.GetEnvironmentVariable("XINSPECT_PROBE_FINDINGS_EXPORT") is { Length: > 0 } export)
             File.WriteAllText(export, JsonSerializer.Serialize(findings, new JsonSerializerOptions { WriteIndented = true }));
-        // R389 repaired-family gate. PlatformGovernanceFactsService is intentionally absent:
-        // its three unrelated ReadRas/ReadUwp/ReadVrr candidates remain live debt below,
-        // alongside R390's reviewed lazy WMI enumerator factory syntax finding.
+        // R389 repaired-family gate. Governance has one separately reviewed lazy WMI
+        // enumerator factory finding. R391 removed its three fabricated-zero readers;
+        // require the exact remaining factory identity without allowing silent growth.
         string[] repairedFamilies =
         [
             "Services/FinalInventoryFactsService.cs",
@@ -258,9 +258,6 @@ public class ProbeWiringGuardTests
             new[]
             {
                 ("PlatformGovernanceFactsService.ReadDriverSignatureStates", "constant-reader", "01cd1b661d8242c8f96bc266574ef2dbcf4ad2f21137161d1e0ef6206da24211"),
-                ("PlatformGovernanceFactsService.ReadRas", "constant-reader", "fc4a636fcd3f9aab53b265d8bb5d5f79ce6b772156678512d7071d81a8bd4cde"),
-                ("PlatformGovernanceFactsService.ReadUwp", "constant-reader", "a667b35bfcf96c0f18119f668fced9db1cbb1681e1a3855fbd1d51116dc9da71"),
-                ("PlatformGovernanceFactsService.ReadVrr", "constant-reader", "c44e75d706af918300aa3817dd1452e96b503e2a8d3ee2f770c2a7fe90c3da00"),
             },
             findings.Where(f => f.File == "Services/PlatformGovernanceFactsService.cs")
                 .Select(f => (f.Member, f.Rule, f.Fingerprint)));
