@@ -1,9 +1,12 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Management;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics.X86;
 using System.Security.Cryptography;
+using System.Security;
 using System.Text;
 using System.Text.Json;
 using System.Xml.Linq;
@@ -421,40 +424,161 @@ public static class AdvancedSupplementFactsService
 
     public static HardwareFact DiskIoFact(DateTimeOffset at, DiskIoProbe? probe = null)
     {
-        IReadOnlyList<DiskIoSource>? sources;
-        try { sources = (probe ?? new DiskIoProbe(ReadDiskIoSources))(); }
-        catch { sources = null; }
-        if (sources is null)
-            return Unavailable(at, DiskIoKey, CatStorage, "誰在動硬碟", FactAvailability.ReadError,
-                "PerformanceData 程序 I/O 計數讀取失敗——不猜哪個程序造成磁碟活動");
-
-        long totalRead = sources.Sum(s => Math.Max(0, s.ReadBytes));
-        long totalWrite = sources.Sum(s => Math.Max(0, s.WriteBytes));
-        string top = string.Join("、", sources.OrderByDescending(s => s.ReadBytes + s.WriteBytes)
-            .ThenBy(s => s.Name, StringComparer.Ordinal).Take(5)
-            .Select(s => $"{Clean(s.Name)} {FormatBytes(Math.Max(0, s.ReadBytes) + Math.Max(0, s.WriteBytes))}"));
-        return new HardwareFact(DiskIoKey, CatStorage, "誰在動硬碟",
-            $"程序 I/O 樣本 {sources.Count} 筆；累計讀 {FormatBytes(totalRead)}、寫 {FormatBytes(totalWrite)}" +
-            (top.Length > 0 ? $"；前五大：{top}" : "；目前沒有可列出程序") +
-            "。界線：這是 since-boot 的計數器聚合，不是即時磁碟佔用率，也不把單一程序當根因。",
-            "bytes", "Win32_PerfFormattedData_PerfProc_Process（唯讀）", FactTrustLevel.Reported, false, at,
-            sources.Count);
+        try
+        {
+            var sources = (probe ?? new DiskIoProbe(ReadDiskIoSources))();
+            if (sources is null)
+                return Unavailable(at, DiskIoKey, CatStorage, "誰在動硬碟", FactAvailability.ReadError,
+                    "程序 I/O 提供者未回傳樣本清單；不以成功零值或部分結果代填");
+            int reportedCount = sources.Count;
+            if (reportedCount < 0 || reportedCount > ProcessIoRowLimit) throw new InvalidDataException();
+            var elapsed = Stopwatch.StartNew();
+            var snapshot = WithProcessIoResourceAndBudget(sources.GetEnumerator,
+                cursor => ReadProcessIoRows(cursor.MoveNext, () => cursor.Current, () => elapsed.Elapsed),
+                () => elapsed.Elapsed);
+            if (snapshot.Count != reportedCount) throw new InvalidDataException();
+            EnsureProcessIoWithinBudget(() => elapsed.Elapsed);
+            long totalRead = 0, totalWrite = 0;
+            var ranked = new List<(string Name, long Total)>(snapshot.Count);
+            foreach (var row in snapshot)
+            {
+                if (row is null || string.IsNullOrWhiteSpace(row.Name) || row.ReadBytes < 0 || row.WriteBytes < 0)
+                    throw new InvalidDataException();
+                totalRead = checked(totalRead + row.ReadBytes);
+                totalWrite = checked(totalWrite + row.WriteBytes);
+                ranked.Add((row.Name, checked(row.ReadBytes + row.WriteBytes)));
+                EnsureProcessIoWithinBudget(() => elapsed.Elapsed);
+            }
+            string top = string.Join("、", ranked.OrderByDescending(s => s.Total)
+                .ThenBy(s => s.Name, StringComparer.Ordinal).Take(5)
+                .Select(s => $"{Clean(s.Name)} {FormatBytes(s.Total)}"));
+            string source = probe is null
+                ? "Win32_Process.Name／ReadTransferCount／WriteTransferCount（唯讀）"
+                : "提供的程序累計 I/O 樣本（提供者及來源時間未驗證）";
+            var fact = new HardwareFact(DiskIoKey, CatStorage, "誰在動硬碟",
+                $"程序 I/O 樣本 {snapshot.Count} 筆；累計讀 {FormatBytes(totalRead)}、寫 {FormatBytes(totalWrite)}" +
+                (top.Length > 0 ? $"；前五大：{top}" : "；目前沒有可列出程序") +
+                "。界線：這是列舉到的目前程序各自生命週期累計，包含檔案、網路與裝置 I/O；不是開機以來全機總量或磁碟專屬流量，也不是即時磁碟佔用率，不把單一程序當根因。" +
+                "列舉非原子，已結束／不可見程序不在範圍；來源更新時間未知，MeasuredAtUtc 為本次投影時間。",
+                "筆", source, FactTrustLevel.Reported, false, at, snapshot.Count);
+            EnsureProcessIoWithinBudget(() => elapsed.Elapsed);
+            return fact;
+        }
+        catch (Exception ex)
+        {
+            FactAvailability availability = ProcessIoFailureAvailability(ex);
+            string reason = availability switch
+            {
+                FactAvailability.InsufficientPrivilege => "程序 I/O 主讀取遭明確拒絕存取；不發布部分結果",
+                FactAvailability.NotSupported => "本平台未提供所需的 Win32_Process 程序 I/O 來源",
+                _ => "程序 I/O 讀取、格式、計數或協作式預算檢查失敗；不發布部分結果或成功零值",
+            };
+            if (ProcessIoHasCleanupFailure(ex)) reason += "；另有資源清理失敗，主讀取與清理錯誤分開保留";
+            return Unavailable(at, DiskIoKey, CatStorage, "誰在動硬碟", availability, reason);
+        }
     }
+
+    internal const string ProcessIoQuery = "SELECT Name, ReadTransferCount, WriteTransferCount FROM Win32_Process";
+    internal const int ProcessIoRowLimit = 65_536;
+    internal static readonly TimeSpan ProcessIoTimeBudget = TimeSpan.FromSeconds(5);
 
     private static IReadOnlyList<DiskIoSource> ReadDiskIoSources()
     {
-        var rows = new List<DiskIoSource>();
-        using var searcher = new ManagementObjectSearcher(
-            "SELECT Name, ReadTransferCount, WriteTransferCount FROM Win32_PerfFormattedData_PerfProc_Process");
-        foreach (ManagementObject o in searcher.Get())
-            using (o)
-            {
-                string name = o["Name"]?.ToString() ?? "";
-                if (string.IsNullOrWhiteSpace(name) || name is "_Total" or "Idle") continue;
-                rows.Add(new DiskIoSource(name, ToLong(o["ReadTransferCount"]), ToLong(o["WriteTransferCount"])));
-            }
-        return rows;
+        var elapsed = Stopwatch.StartNew();
+        // WMI Timeout and the stopwatch are cooperative; a native call or Dispose can still block.
+        var options = CreateProcessIoEnumerationOptions();
+        return WithProcessIoResourceAndBudget(
+            () => new ManagementObjectSearcher("root\\CIMV2", ProcessIoQuery, options),
+            searcher => WithProcessIoResource(searcher.Get,
+                collection => WithProcessIoResource(collection.GetEnumerator,
+                    cursor => ReadProcessIoRows(cursor.MoveNext,
+                        () => WithProcessIoResource(() => cursor.Current,
+                            row => ParseProcessIoRow(row["Name"], row["ReadTransferCount"], row["WriteTransferCount"])),
+                        () => elapsed.Elapsed))),
+            () => elapsed.Elapsed);
     }
+
+    internal static System.Management.EnumerationOptions CreateProcessIoEnumerationOptions() => new()
+    { ReturnImmediately = true, Rewindable = false, Timeout = ProcessIoTimeBudget };
+
+    internal static IReadOnlyList<DiskIoSource> ReadProcessIoRows(Func<bool> moveNext, Func<DiskIoSource> current, Func<TimeSpan> elapsed)
+    {
+        var rows = new List<DiskIoSource>();
+        while (true)
+        {
+            if (elapsed() >= ProcessIoTimeBudget) throw new TimeoutException();
+            bool hasRow = moveNext();
+            if (elapsed() >= ProcessIoTimeBudget) throw new TimeoutException();
+            if (!hasRow) return rows;
+            if (rows.Count == ProcessIoRowLimit) throw new InvalidDataException();
+            rows.Add(current());
+            if (elapsed() >= ProcessIoTimeBudget) throw new TimeoutException();
+        }
+    }
+
+    internal static DiskIoSource ParseProcessIoRow(object? name, object? read, object? write)
+    {
+        // System.Management maps CIM uint64 to UInt64. Other types/missing data are not zero.
+        if (name is not string text || string.IsNullOrWhiteSpace(text)
+            || read is not ulong readBytes || readBytes > long.MaxValue
+            || write is not ulong writeBytes || writeBytes > long.MaxValue)
+            throw new InvalidDataException();
+        return new DiskIoSource(text, (long)readBytes, (long)writeBytes);
+    }
+
+    internal sealed class ProcessIoReadFailure(Exception? primary, Exception? cleanup) : Exception("Process I/O acquisition or cleanup failed", primary)
+    {
+        internal Exception? Primary { get; } = primary;
+        internal Exception? Cleanup { get; } = cleanup;
+    }
+
+    internal static TResult WithProcessIoResource<TResource, TResult>(Func<TResource> acquire, Func<TResource, TResult> read)
+        where TResource : class, IDisposable
+    {
+        TResource? resource = null;
+        TResult result = default!;
+        Exception? primary = null, cleanup = null;
+        try { resource = acquire(); result = read(resource); }
+        catch (Exception ex) { primary = ex; }
+        try { resource?.Dispose(); }
+        catch (Exception ex) { cleanup = ex; }
+        if (primary is not null || cleanup is not null) throw new ProcessIoReadFailure(primary, cleanup);
+        return result;
+    }
+
+    internal static TResult WithProcessIoResourceAndBudget<TResource, TResult>(
+        Func<TResource> acquire, Func<TResource, TResult> read, Func<TimeSpan> elapsed)
+        where TResource : class, IDisposable
+    {
+        TResult result = WithProcessIoResource(acquire, read);
+        EnsureProcessIoWithinBudget(elapsed);
+        return result;
+    }
+
+    internal static void EnsureProcessIoWithinBudget(Func<TimeSpan> elapsed)
+    {
+        if (elapsed() >= ProcessIoTimeBudget) throw new TimeoutException();
+    }
+
+    private static FactAvailability ProcessIoFailureAvailability(Exception error)
+    {
+        // Cleanup-only denial is a cleanup failure, not evidence that acquisition needs elevation.
+        if (error is ProcessIoReadFailure failure)
+            return failure.Primary is null ? FactAvailability.ReadError : ProcessIoFailureAvailability(failure.Primary);
+        if (error is UnauthorizedAccessException or SecurityException
+            || error is Win32Exception { NativeErrorCode: 5 }
+            || error is ManagementException { ErrorCode: ManagementStatus.AccessDenied }
+            || error.HResult == unchecked((int)0x80070005))
+            return FactAvailability.InsufficientPrivilege;
+        if (error is PlatformNotSupportedException
+            || error is ManagementException { ErrorCode: ManagementStatus.InvalidClass or ManagementStatus.InvalidNamespace or ManagementStatus.ProviderNotFound or ManagementStatus.NotSupported })
+            return FactAvailability.NotSupported;
+        return FactAvailability.ReadError;
+    }
+
+    private static bool ProcessIoHasCleanupFailure(Exception error)
+        => error is ProcessIoReadFailure failure
+            && (failure.Cleanup is not null || (failure.Primary is not null && ProcessIoHasCleanupFailure(failure.Primary)));
 
     // ── MU-003 DRM 就讀 ───────────────────────────────────────────────────
 
@@ -546,12 +670,6 @@ public static class AdvancedSupplementFactsService
     }
 
     // ── 共用工具 ──────────────────────────────────────────────────────────
-
-    private static long ToLong(object? value)
-    {
-        try { return value is null ? 0L : Convert.ToInt64(value, CultureInfo.InvariantCulture); }
-        catch { return 0L; }
-    }
 
     private static string FormatBytes(long bytes)
     {

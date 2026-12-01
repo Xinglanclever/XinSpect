@@ -1,6 +1,10 @@
 # XinSpect Agent Instructions
 
-## 目前入口：R396（2026-12-01）
+## 目前入口：R397（2026-12-01）
+
+先讀 docs/ULTIMATE-10000/HANDOFF-2026-12-01.md 及 docs/ULTIMATE-10000/ROUND-397-ADVANCED-PROCESS-IO-2026-12-01.md。R397（SC-004）改查 Win32_Process 的 Name／ReadTransferCount／WriteTransferCount，嚴格驗證 UInt64 與 signed-long 邊界，保留主讀取／清理錯誤及兩個獨立五秒協作式視窗，最多 65,536 列；不是硬取消或全機開機總量。sc004-full03 完整實跑 11,242/11,242、0 失敗／略過；測試／CLI 建置 exit 0，2,566 項來源輸入與 8 DLL 前後 SHA-256 零漂移。scanner export／ledger 159/159 身份相等、metadata 不變；原 API 負控 3 通過／19 預期失敗，正控 90/90。 fresh sc004-postdocs01 已實跑 317/317、0 失敗／略過；測試／CLI 建置 exit 0，2,567 項輸入及 8 DLL 前後 SHA-256 零漂移，TRX 為 2026-12-01T17:04:40.5102841+08:00 至 2026-12-01T17:05:20.2586388+08:00。證據見 work/u10000-20261201-night/evidence/sc004-postdocs01/；此後補 gate 與 full03 分帳，不改寫 full03 freeze。 來源維持 3.36、不發版；R364 持續 blocked、DWPD 暫緩。電池 TU-006 另有工作目錄候選，未納本批。只精確提交推送已驗證的任務變更。
+
+## R396 歷史入口（2026-12-01）
 
 先讀docs/ULTIMATE-10000/HANDOFF-2026-12-01.md及ROUND-396-RECOVERY-PROCESS-IO-2026-12-01.md，再參照R395紀錄。R396已修正RecoveryInventoryFactsService.ReadProcessIo的WMI欄位配對、錯誤／零樣本語義、主錯誤／cleanup錯誤保留，以及65,536列／5秒單調鐘協作式預算；同步WMI呼叫仍可能阻塞，沒有宣稱硬取消。Recovery scanner由160精確對帳為159筆，fresh guard 1/1，export與ledger 159/159身份相等，無新增／缺失；focused build exit0、113/113 focused tests通過。R396 full01已實跑11,182/11,182、0失敗／略過，2,564項輸入與8 DLL前後零漂移；fresh postdocs-final01再跑1,096/1,096、0失敗／略過，測試／CLI建置exit0，2,564項輸入與8 DLL零漂移。來源3.36、不發版；R364仍blocked、DWPD暫緩，Advanced I/O候選另批。以下各段依歷史輪次解讀。
 

@@ -1,6 +1,6 @@
 # ULTIMATE-10000 候選能力目錄
 
-**目前入口（2026-12-01）：[最新交接](HANDOFF-2026-12-01.md)／[R396 行程 I/O 真值與協作式預算](ROUND-396-RECOVERY-PROCESS-IO-2026-12-01.md)。** R396已修正Win32_Process讀寫計數的假零／錯誤投影，加入65,536列與5秒協作式預算，scanner ledger由160精確對帳為159筆；fresh scanner guard 1/1，export與ledger 159/159身份相等，Recovery focused tests 113/113；fresh full01為11,182/11,182、0失敗／略過；fresh postdocs-final01為1,096/1,096、0失敗／略過，測試／CLI建置exit0，2,564項輸入與8 DLL零漂移。這些是本輪範圍證據，不是U10000完成數；R395 full04與postdocs07證據保留於歷史輪次。
+**目前入口（2026-12-01）：[最新交接](HANDOFF-2026-12-01.md)／[R397 Advanced 程序 I/O](ROUND-397-ADVANCED-PROCESS-IO-2026-12-01.md)。** R397（SC-004）改查 Win32_Process 的 Name／ReadTransferCount／WriteTransferCount，嚴格驗證 UInt64 與 signed-long 邊界，保留主讀取／清理錯誤及兩個獨立五秒協作式視窗，最多 65,536 列；不是硬取消或全機開機總量。sc004-full03 完整實跑 11,242/11,242、0 失敗／略過；測試／CLI 建置 exit 0，2,566 項來源輸入與 8 DLL 前後 SHA-256 零漂移。scanner export／ledger 159/159 身份相等、metadata 不變；原 API 負控 3 通過／19 預期失敗，正控 90/90。 fresh sc004-postdocs01 已實跑 317/317、0 失敗／略過；測試／CLI 建置 exit 0，2,567 項輸入及 8 DLL 前後 SHA-256 零漂移，TRX 為 2026-12-01T17:04:40.5102841+08:00 至 2026-12-01T17:05:20.2586388+08:00。證據見 work/u10000-20261201-night/evidence/sc004-postdocs01/；此後補 gate 與 full03 分帳，不改寫 full03 freeze。 這些是本批範圍證據，不是 U10000 完成數。來源 3.36，不發版。
 
 本目錄收納 XinSpect 的 10,000 級候選能力規格庫。
 

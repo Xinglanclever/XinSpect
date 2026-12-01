@@ -536,7 +536,7 @@ public static class FactCoverageReport
         ["hist.mon.summary"] = "多螢幕拓撲快照（GD-004）：EnumDisplayMonitors 排列與 DPI 單一來源；不記序號或 EDID。",
         ["dk.anon.stability"] = "匿名 ID 穩定性（DK-005）：正規化硬體描述的 SHA-256；不讀序號或 UUID，不保跨機唯一性。",
         ["dk.roundtrip"] = "匯出／匯入往返（DK-009）：記憶體 JSON 往返測試；驗序列化一致性，不驗外部媒體。",
-        ["sc.io.summary"] = "I/O 來源聚合（SC-004）：PerformanceData 程序計數器 since-boot 聚合；不是即時佔用也不判根因。",
+        ["sc.io.summary"] = "I/O 來源聚合（SC-004）：Win32_Process 目前列舉程序各自生命週期累計（檔案／網路／裝置）；不是開機總量、磁碟專屬或即時佔用，不判根因。",
         ["st.wear.summary"] = "儲存磨損／TBW（ST-003）：裝置自報 PercentageUsed 與寫入量；明標估計，不是本工具量測。",
         ["st.powerloss"] = "SMART 掉電計數（ST-004）：裝置自報累計值；不推論掉電頻率。",
         ["st.sanitize.cap"] = "NVMe sanitize 能力（ST-005）：只讀能力位，永不發 sanitize 命令。",

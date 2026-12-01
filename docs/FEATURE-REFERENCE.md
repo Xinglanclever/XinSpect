@@ -1845,7 +1845,7 @@ R394：po.proctree、po.ws、po.syscall.lat 與 pl.uiquality、pl.shotbaseline�
 
 - **`sc.slow.summary`**：整體變慢的證據。校準：多項彙整。研究：分流。
 - **`sc.swap`**：換頁壓力。校準：計數器。研究：記憶體不足。
-- **`sc.io.summary`**：I/O 壓力。校準：佇列與延遲。研究：儲存。
+- **`sc.io.summary`**：目前列舉程序的生命週期累計讀寫摘要；不是磁碟佇列、延遲、即時速率或磁碟專屬流量。研究：儲存。
 - **`sc.netdrop.summary`**：網路掉包。校準：計數器。研究：連線。
 - **`sc.fanbearing`**：風扇軸承異音的線索（轉速不穩）。校準：需音訊或振動；本項為推論。研究：維護。
 - **`sc.pcurve.summary`**：風扇曲線的形狀。校準：逐點。研究：噪音。

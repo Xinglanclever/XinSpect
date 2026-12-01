@@ -245,3 +245,15 @@ RecoveryInventoryFactsService.ProcessIoFact 的預設讀取器只查詢 Win32_Pr
 提供者回傳 null、任一負摘要計數、非法／缺失／浮點／布林／越界計數、checked 加總溢位、列數超限或協作式預算超限，均為 ReadError，不發布成功數值或部分前綴。Samples=0 為 Unknown，保留非空狀態文字、具體原因及空 NumericValue；已確認非空批次的總 bytes 為零時才可呈現 Reported／Present 零值。明確主讀取拒絕（UnauthorizedAccessException、SecurityException、Win32 error 5、E_ACCESSDENIED HRESULT、ManagementException.AccessDenied）為 InsufficientPrivilege；其他取得、列舉、讀取、轉換或清理錯誤為 ReadError。僅清理失敗一律為 ReadError，且不得重分類先前主讀取錯誤；主錯誤與清理錯誤各自保留其角色。
 
 原生計數只接受非負 long／int、uint 及不超過 long.MaxValue 的 ulong；顯示文字保留 Int64 整數表示，Int64→double 的 NumericValue 投影在 binary64 無法精確表示的大值範圍可能捨入，不應宣稱所有大整數仍數值精確。注入列舉與純函式回歸只支持所測邏輯；不等於真 WMI 權限、資源生命週期、硬取消或硬體矩陣驗收。
+
+## Advanced 補充的程序 I/O 摘要（SC-004）
+
+`AdvancedSupplementFactsService.DiskIoFact` 是另一個事實入口，與上方 Recovery 行程 I/O 摘要各自保留來源、名稱與輸出契約。預設查詢 `Win32_Process.Name`、`ReadTransferCount`、`WriteTransferCount`；只描述本次可見且成功列舉的目前程序執行個體，各自自該執行個體建立以來累計的讀／寫 bytes，包含檔案、網路及裝置 I/O。程序名稱不是唯一身份；同名列不合併，也不做跨來源關聯。程序退出或不可見可能使該程序未被列舉；已列舉列若讀取或驗證失敗，整批拒絕發布。列舉不保證原子快照。
+
+此摘要不是全機開機以來總量、實體磁碟專屬流量、bytes/s、即時佔用率或單一根因判定。NumericValue 與單位「筆」表示完整列舉的程序樣本數；讀寫總 bytes 與依讀寫合計排序的最多五筆名稱／數值只呈現在人讀文字。來源更新時間未知；`MeasuredAtUtc` 是本程式投影時間，不代表同時取樣或 provider 更新時刻。
+
+WMI CIM `uint64` 計數必須以 `UInt64` 取得且不超過 `Int64.MaxValue` 才能映射到既有公開 signed-long record。缺失／錯型欄位、超出可表示範圍、非法名稱、負的注入值、列數不一致、部分列舉、加總／排行溢位及預算超限，均拒絕整個結果為 `ReadError`，不保留看似完整的部分排行；明確主讀取拒絕存取為 `InsufficientPrivilege`，清理失敗本身維持 `ReadError`，且不覆蓋主讀取分類。完整空列舉及有效零計數依本入口原契約仍是 `Present` 零樣本／零 bytes；這與 Recovery 入口的零樣本語義不同。
+
+預設 WMI 讀取最多處理 65,536 列，並有一個從 searcher 建立前起算的五秒單調鐘協作式視窗；`EnumerationOptions` 設 `ReturnImmediately=true`、`Rewindable=false` 與五秒 timeout。資料物化後，`DiskIoFact` 再以另一個獨立五秒單調鐘界定列表列舉、資源清理、資料驗證、checked 加總、排行及投影；供應委派執行與 `Count` 取得發生在第二個視窗之前。達列數上限後額外呼叫一次 `MoveNext` 僅確認是否超額，不讀取多出的 `Current`。兩個期限均為合作式：同步建構、Get、MoveNext、欄位 getter 或 Dispose 若阻塞，呼叫端不能在期限內強制中止；操作返回後發現超時會拒絕發布，不代表原生硬取消或完整端到端五秒保證。
+
+測試確認查詢／選項設定與純函式、注入列舉和失敗分類契約；未執行真實 WMI 全生命週期、原生 provider 權限／超時矩陣或跨 Windows 平台驗證，不能據此宣稱 provider 完整性或硬體支援。
