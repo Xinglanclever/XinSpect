@@ -19,6 +19,10 @@ public static class AcpiTable
 {
     public const int HeaderLength = 36;
     private const uint MaxHestSourceCount = 4096; // Bound allocation/work on malformed firmware tables.
+    // Local authorization budgets, not ACPI/PCI limits. Match the existing HEST
+    // 4096-descriptor work ceiling; aggregate checks also bound empty/non-MCFG input.
+    private const int MaxMcfgTableCount = 4096;
+    private const int MaxMcfgAllocationCount = 4096;
 
     [SpecRef("ACPI Spec, 表頭通用格式（36 bytes）：Signature@0、Length@4、Revision@8、OEMID@10、OEM Table ID@16、Checksum@9，全表位元組和 mod 256 = 0")]
     public static bool TryParseHeader(ReadOnlySpan<byte> table, out AcpiTableHeader header)
@@ -201,6 +205,12 @@ public static class AcpiTable
             issue = "IncompleteAllocationEntry";
             return [];
         }
+        int count = (length - 44) / 16;
+        if (count > MaxMcfgAllocationCount)
+        {
+            issue = "McfgAllocationLimitExceeded";
+            return [];
+        }
         var declaredTable = table[..length];
         if (Checksum(declaredTable) != 0)
         {
@@ -208,7 +218,6 @@ public static class AcpiTable
             return [];
         }
 
-        int count = (length - 44) / 16;
         var entries = new List<McfgEntry>(count);
         for (int i = 0; i < count; i++)
         {
@@ -236,26 +245,48 @@ public static class AcpiTable
             issue = "ConflictingEcamAllocation";
             return [];
         }
+        if (HasAliasedMcfgAllocations(entries))
+        {
+            issue = "AliasedEcamAllocation";
+            return [];
+        }
         return entries;
     }
 
     /// <summary>Parse a complete ACPI enumeration before authorizing an ECAM address.
     /// Conflicting nonzero bases for the same segment/bus are rejected across table boundaries.
-    /// Identical mappings, including duplicate descriptors, and disjoint ranges remain valid.</summary>
-    [SpecRef("PCI Firmware Spec §4.1.2 Tables 4-2/4-3: segment and inclusive bus range per MCFG allocation; PCIe Base Spec §7.2.2: Base + bus/device/function/register ECAM addressing; conflicting mappings rejected by XinSpect safety policy")]
+    /// Equal (segment, base) overlaps/duplicates remain valid; distinct logical maps
+    /// may not intersect physically. Work is limited to 4096 tables/allocations.</summary>
+    [SpecRef("PCI Firmware Spec §4.1.2 Tables 4-2/4-3: MCFG layout (inherited attribution); Linux v6.18 Documentation/PCI/acpi-info.rst and arch/x86/pci/mmconfig-shared.c: bus-0-based inclusive physical windows; conflict/alias rejection and 4096-table/allocation budgets are XinSpect policy, not normative PCI limits")]
     public static IReadOnlyList<McfgEntry> McfgEntries(IEnumerable<byte[]> tables, out string issue)
     {
         var entries = new List<McfgEntry>();
+        int tableCount = 0;
         foreach (var table in tables)
         {
+            if (++tableCount > MaxMcfgTableCount)
+            {
+                issue = "McfgTableLimitExceeded";
+                return [];
+            }
             var parsed = McfgEntries(table, out issue);
             if (issue == "NotMcfg") continue;
             if (issue != string.Empty) return [];
+            if (parsed.Count > MaxMcfgAllocationCount - entries.Count)
+            {
+                issue = "McfgAllocationLimitExceeded";
+                return [];
+            }
             entries.AddRange(parsed);
         }
         if (HasConflictingMcfgAllocations(entries))
         {
             issue = "ConflictingEcamAllocation";
+            return [];
+        }
+        if (HasAliasedMcfgAllocations(entries))
+        {
+            issue = "AliasedEcamAllocation";
             return [];
         }
         issue = string.Empty;
@@ -277,6 +308,47 @@ public static class AcpiTable
             // name different physical addresses for one logical function.
             if (entry.Base != window.Base) return true;
             if (entry.EndBus > window.EndBus) window = entry;
+        }
+        return false;
+    }
+
+    private static bool HasAliasedMcfgAllocations(IReadOnlyList<McfgEntry> entries)
+    {
+        // Duplicate/overlapping descriptors of one affine logical mapping are
+        // legitimate evidence. Normalize only equal (segment, base) groups and
+        // retain original descriptors in the public result. Never merge segments.
+        var physical = new List<(ulong Start, ulong End)>();
+        McfgEntry? window = null;
+        void FlushWindow()
+        {
+            if (window is null) return;
+            // Every entry already passed the full-window overflow check. Keep
+            // inclusive endpoints, including ulong.MaxValue; never form End + 1.
+            physical.Add((window.Base + ((ulong)window.StartBus << 20),
+                window.Base + ((((ulong)window.EndBus + 1) << 20) - 1)));
+        }
+        foreach (var entry in entries.Where(e => e.Base != 0)
+            .OrderBy(e => e.SegmentGroup).ThenBy(e => e.Base)
+            .ThenBy(e => e.StartBus).ThenBy(e => e.EndBus))
+        {
+            if (window is not null && entry.SegmentGroup == window.SegmentGroup
+                && entry.Base == window.Base && entry.StartBus <= window.EndBus)
+            {
+                if (entry.EndBus > window.EndBus) window = window with { EndBus = entry.EndBus };
+                continue;
+            }
+            FlushWindow();
+            window = entry;
+        }
+        FlushWindow();
+
+        ulong? previousEnd = null;
+        foreach (var interval in physical.OrderBy(w => w.Start).ThenBy(w => w.End))
+        {
+            // After same-map normalization, any inclusive physical intersection
+            // joins distinct logical maps. Reject by local authorization policy.
+            if (previousEnd is { } end && interval.Start <= end) return true;
+            previousEnd = interval.End;
         }
         return false;
     }

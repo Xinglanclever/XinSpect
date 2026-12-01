@@ -198,3 +198,23 @@ ACPI count/list 對無效 MCFG 回報 ReadError／null numeric，不把拒解變
 
 此輪沒有擴大 bus／segment 掃描範圍、增加硬體讀取或取得實機證據；原生來源、資源所有權、平台保留區、
 實體地址別名、來源原子性及完整硬取消仍未驗證。此處邏輯衝突檢查不等於完整 MMIO 安全保證。
+
+## MCFG 實體別名與授權預算（R393）
+
+在 R392 邏輯衝突檢查之上，非零基底的授權視窗為含首尾的
+`[Base + (StartBus << 20), Base + (((EndBus + 1) << 20) - 1)]`。
+只在相同 segment／base 內合併相交 bus 範圍作內部驗證；原始描述、順序及計數不變。
+不同邏輯映射的實體視窗相交便以 AliasedEcamAllocation 拒絕整批，即使 segment 不同或 bus 範圍相離；
+實體相鄰而不相交仍可接受，Base=0 仍不授權。這是 XinSpect 保守政策，不是 PCI／Linux 強制整批拒絕規則。
+
+本地授權上限為 4,096 份 supplied tables，以及單表／整批各 4,096 份原始 allocation 描述，
+重複描述也計入。超額分別回報 McfgTableLimitExceeded／McfgAllocationLimitExceeded，不靜默截斷。
+單表數量在 checksum／配置描述集合前檢查；整批取得第 4,097 個元素後拒絕，不解析該元素。
+這些不是規格最大值或完整平台相容性證據；大型合法韌體可能被保守拒絕。
+
+三個既有 ECAM 消費端仍先驗後讀；ACPI count/list 拒解為 ReadError／null numeric，
+config-access 的獨立 legacy DWORD 保留。沒有新增硬體讀取、後端或擴大掃描範圍。
+此預算只限制每次 decoder 授權工作，不涵蓋 source ReadAll／MoveNext／Current／Dispose、
+一般 ACPI header/checksum 前置流程、來源配置／阻塞／原子性或整條採集管線；沒有原生硬取消保證。
+實體別名拒絕也不證明資源保留／所有權、host-bridge 語意、alignment、MAXPHYADDR、_CBA、
+副作用、端點存在、完整多 segment 掃描或 MMIO 後端安全，實機／平台矩陣仍未驗證。

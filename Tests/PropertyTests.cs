@@ -62,11 +62,12 @@ public class PropertyTests
         table[0] = (byte)'M'; table[1] = (byte)'C'; table[2] = (byte)'F'; table[3] = (byte)'G';
         BitConverter.GetBytes((uint)declaredLength).CopyTo(table, 4);
         table[8] = 1;
-        // Independently encode distinct valid segment/bus ranges and their checksum.
+        // Each segment has a distinct 256 MiB physical window; the property checks
+        // descriptor count/trailing bytes, not acceptance of physical aliases.
         for (int i = 0; i < entryCount; i++)
         {
             int offset = 44 + 16 * i;
-            BitConverter.GetBytes(0xE000_0000UL).CopyTo(table, offset);
+            BitConverter.GetBytes(0xE000_0000UL + ((ulong)i << 28)).CopyTo(table, offset);
             BitConverter.GetBytes((ushort)i).CopyTo(table, offset + 8);
             table[offset + 10] = 0; table[offset + 11] = 255;
         }
