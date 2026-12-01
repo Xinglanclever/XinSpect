@@ -292,7 +292,7 @@ public static class FactCoverageReport
         ["ev.xinsig"] = "密封格式（EV-018）：spec 公開可獨立驗證；完整≠正確。",
         ["ev.import"] = "統一匯入（EV-020）：Unknown 起步、不覆蓋本機值；衝突保留兩者。",
         ["ux.age"] = "資料年齡（UX-002）：快照/快取非即時；如實標年齡不美化。",
-        ["ux.crashreport"] = "崩潰報告（UX-009）：如實不粉飾，不美化為已修復。",
+        ["ux.crashreport"] = "崩潰摘要（UX-009）：未接提供者為 NotSupported；只投影提供者的次數／如實性回報，來源與期間未驗證；不代表已讀 crash.log、完整跨啟動歷史或下次啟動呈現，不美化為已修復。",
         ["ev.pdf"] = "PDF 報告（EV-001）：中文字型嵌入是主要成本；只產生不落檔。",
         ["ev.pack"] = "證據包（EV-002）：manifest 可獨立驗證；只產生不上傳。",
         ["ev.diff"] = "報告差分（EV-003）：時間膠囊之上的呈現層；0 是值。",

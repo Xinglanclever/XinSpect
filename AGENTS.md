@@ -1,6 +1,10 @@
 # XinSpect Agent Instructions
 
-## 目前入口：R399（2026-12-01）
+## 目前入口：R400（2026-12-01）
+
+先讀 docs/ULTIMATE-10000/HANDOFF-2026-12-01.md 及 docs/ULTIMATE-10000/ROUND-400-CRASH-REPORT-2026-12-01.md。R400（UX-009）修正缺崩潰摘要提供者卻發布零次數／如實成功的假成功。省略或明確null委派為NotSupported／Unknown trust／null numeric；supplied delegate回傳null沿用ReadError。負次數為ReadError；有效非負且Honest=true保留Present／Reported與真正零，Honest=false（含零）採新Unknown政策，保留非空警示／次數文字與原因、null numeric。crashreport-full01完整實跑11,398/11,398、0失敗／略過，測試／CLI建置exit0，2,573輸入及8 DLL前後SHA-256零漂移。原API負控47案8通過／39預期失敗；正控47/47、前置345/345。scanner／ledger由157精確移除CrashReportFact唯一舊指紋至156，零新增、其餘metadata／順序不變，fresh guard1/1。 只改CrashReportFact，保留公開nullable tuple delegate、Collect十鍵及其他九個producer；舊false-Honest事實原本結構有效，不宣稱舊快照拒絕缺陷。只投影提供者回報，來源／期間／收集方法／跨啟動完整性未驗證，MeasuredAtUtc是投影時間。既有CrashLog.Write與例外處理器／測試exact bytes保留；Count在I/O前遞增，是本行程Write／例外回報調用數，可含已處理／非致命例外，不能當成功落地筆數、歷史或致命崩潰總數。未新增crash.log讀取／解析、下次啟動UI、硬取消或原生矩陣驗收；特定loader／離線注入CLI證據不等於完整可執行collector。 fresh crashreport-postdocs01 已實跑 345/345、0 失敗／略過；測試／CLI 建置 exit0，2,574 項輸入及8 DLL前後SHA-256零漂移。TRX為2026-12-01T19:53:48.8234468+08:00至2026-12-01T19:54:39.3671340+08:00；證據見 evidence/crashreport-postdocs01/。此後補 gate 與full01分帳，不改寫full01 freeze；最終收口文字仍須另由fresh crashreport-postdocs02驗證，不能預填通過。 hygiene的54宣告案例候選仍另批未整合；R364仍blocked、DWPD暫緩。來源3.36，不發版／tag；只精確提交推送已驗任務檔。
+
+## R399 歷史入口（2026-12-01）
 
 先讀 docs/ULTIMATE-10000/HANDOFF-2026-12-01.md 及 docs/ULTIMATE-10000/ROUND-399-VARSTORE-PROVIDER-2026-12-01.md。R399（FW-017）修正未提供VarStore採集器卻發布零計數／完整性通過的假成功。缺提供者為NotSupported，supplied null沿用ReadError；有效true零／正計數保留Present／Reported，false異常保留Unknown文字／原因及null numeric。負計數、拒權及一般讀取失敗分開；來源範圍、檢查方法與更新時間未驗證。varstore-full01完整實跑11,351/11,351、0失敗／略過，測試／CLI建置exit0，2,571輸入及8 DLL前後SHA-256零漂移。原API負控44案為10通過／34預期失敗；正控44/44、前置338/338。scanner／ledger由158精確移除VarStoreFact唯一舊指紋至157，零新增、其餘metadata及順序不變，fresh guard1/1。 只改VarStoreFact，保留公開API、16鍵與其他15個producer；未新增UEFI讀取／寫入、修復、解析往返或安全認證。舊false anomaly本已snapshot-valid，不能另算快照拒絕缺陷。特定loader及離線注入CLI測試不等於完整可執行CLI或原生硬體矩陣。 fresh varstore-postdocs01 已實跑 338/338、0 失敗／略過；測試／CLI 建置 exit0，2,572 項輸入及8 DLL前後SHA-256零漂移。TRX為2026-12-01T18:45:01.7796684+08:00至2026-12-01T18:45:45.9306928+08:00；證據見 evidence/varstore-postdocs01/。此後補 gate 與full01分帳，不改寫full01 freeze；最終收口文字另由fresh gate驗證。 來源3.36，不發版；R364仍blocked、DWPD暫緩。UX-009另有未整合候選，只精確提交推送已驗任務檔。
 

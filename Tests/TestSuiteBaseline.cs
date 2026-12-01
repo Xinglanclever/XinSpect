@@ -32,5 +32,5 @@ internal static class TestSuiteBaseline
     /// 而 5476→5505 實際只加了 29 條（見 docs/PROGRESS-PLAN-2026-10-11.md 第 550 項的更正註記）。
     /// </para>
     /// </summary>
-    public const int ProjectTests = 11351;  // R399 開發樹完整回歸實跑；0 失敗／略過（2026-12-01）
+    public const int ProjectTests = 11398;  // R400 開發樹完整回歸實跑；0 失敗／略過（2026-12-01）
 }

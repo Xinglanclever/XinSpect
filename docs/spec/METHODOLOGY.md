@@ -284,3 +284,18 @@ WMI CIM `uint64` 計數必須以 `UInt64` 取得且不超過 `Int64.MaxValue` �
 提供者的採集範圍、檢查方法與來源更新時間均未驗證；MeasuredAtUtc 仍是呼叫端傳入的投影時間。count／bool 不能承載或證明變數類型、儲存區大小／容量、NVRAM 磨損、認證／一般變數分類、完整列舉、格式解析或解析後往返驗證。這些 FW-017 規劃能力尚未由此入口實作。完整性回報不是安全判決，不刪不改、不修復。
 
 既有 EvidenceLab 的特定韌體 loader 以無提供者的 `Collect` 產生 `FirmwareDeepFacts`，再由 AllFacts 發布；共用 CLI collection 的來源可達性不等於可執行入口或原生韌體採集驗收。Unknown 的文字／原因與 null numeric，以及其他狀態、來源、信任、單位與投影時間，須由既有 HardwareSnapshotService.Create／ToJson 與 CLI 既有各自 schema 保留，不放寬驗證器。managed provider、特定 loader 和離線注入 CLI 的驗證範圍，不是完整 collector、原生 provider、平台矩陣或韌體安全驗收。
+
+
+## 異常結束摘要的提供者回報與既有例外紀錄（UX-009）
+
+`ExportUxFactsService.CrashReportFact` 的 `ux.crashreport` 預設未接入崩潰摘要提供者。省略委派或明確傳入 null 委派均為 NotSupported、Unknown 信任與 null numeric，原因明示本次沒有執行異常結束檢查；不以零次數冒充沒有異常或已完成啟動偵測。`Collect` 的十把鍵及其餘九個 producer 保留原契約，本節只界定此摘要入口。
+
+原公開 `CrashReportProbe` 的 `(int Crashes, bool Honest)?` 介面保留。供應委派只調用一次：回傳 null 沿用此入口的 ReadError；負次數無論 Honest 旗標為何均為 ReadError、null numeric。有效非負次數且 Honest=true 時，保留真正的零與正次數為 Present／Reported，單位為次，文字明示這只是提供者回報範圍內的次數與如實聲明。Honest=false（含零次數）是本入口明定的 Unknown 政策：非空文字保留回報次數與警示、具體原因、Unknown 信任及 null numeric，供人工核對，不改稱讀取失敗。舊有 false 回報原本亦是結構有效的 Present 快照；本次不是修正舊快照被拒絕的問題，也不放寬驗證器。
+
+主委派調用直接拋出的 UnauthorizedAccessException、SecurityException、WMI AccessDenied、Win32 native code 5 或精確 E_ACCESSDENIED HRESULT 0x80070005 為 InsufficientPrivilege；其他錯誤（包括逾時及 unsupported-operation 例外）為 ReadError。輸出只保留例外類型名，不複製可能包含私人訊息、堆疊或路徑的 Message，不因任意 inner exception 改判。這個 scalar 投影不建立提供者內部的資源所有權或 cleanup 層；同步委派仍可能阻塞，沒有新增硬取消或時間保證。
+
+來源身份、統計期間與收集方法未驗證，既有 tuple 不能承載或證明來源時效、完整覆蓋、先前行程身份、成功持久化、異常發生時間／版本或下次啟動呈現。MeasuredAtUtc 仍是呼叫端的事實投影時間，不是已知的異常發生或來源更新時間。如實不粉飾、不美化為「已修復」；提供者聲明如實也不是獨立核對紀錄。原 UX-009 目錄的「下次啟動呈現異常」仍是尚未由此摘要入口實作／驗證的目標，不能由狀態投影宣稱完成。
+
+專案保留真正的 `CrashLog.Write`：本行程例外處理器調用後，在鎖內嘗試建立目錄、裁剪及追加格式化紀錄，並以 bool 回報本次 I/O 成敗；UI 提示使用該結果分辨是否存下紀錄。其 `Count` 在嘗試 I/O 前增加，只是本行程調用 Write 的例外回報次數，可含已處理／非致命例外；它不是成功落地筆數、跨啟動／前次行程計數、完整崩潰歷史或致命終止總數。紀錄可被裁剪，亦不是無限歷史。這些現有寫入、回傳及處理器能力保留；此摘要投影不把 Count 接成採集、不讀／解析 crash.log、不觸發真正崩潰，也不發布原始例外紀錄。
+
+既有特定 `LoadExportUx` 以無提供者的 Collect 產生 ExportUxFacts 並發布至 AllFacts；共用 CLI collection 的來源可達性不等於可執行入口、完整 collector 或啟動流程驗收。HardwareSnapshotService.Create／ToJson 與離線注入 CliService 各自既有 schema 須保留狀態、文字、原因、來源、信任、單位、投影時間與 numeric，Unknown 維持非空文字／原因和 null numeric，不靠 rejected-fact 替代。managed fixture、特定 loader 與離線 CLI 投影的範圍，不是實際歷史紀錄採集、跨啟動完整性、下次啟動 UI 或原生生命週期矩陣證據；未來 collector 仍需定義安全紀錄範圍、隱私遮蔽、期間／身份、完整性、寫入成敗與呈現契約。

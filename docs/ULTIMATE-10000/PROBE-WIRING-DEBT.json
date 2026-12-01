@@ -441,14 +441,6 @@
   },
   {
     "File": "Services/ExportUxFactsService.cs",
-    "Member": "ExportUxFactsService.CrashReportFact",
-    "Rule": "constant-default-probe",
-    "Fingerprint": "24a51b5b77136b5b8d7b7f94f9250b936f598e7230b18b3e54c52a4580a275bd",
-    "Status": "pending-review",
-    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
-  },
-  {
-    "File": "Services/ExportUxFactsService.cs",
     "Member": "ExportUxFactsService.I18nReportFact",
     "Rule": "constant-default-probe",
     "Fingerprint": "61fbd5b336e1b8e4e57c781e6c2ef378ca26afc91bcc6c65e8de50747dc7d95b",

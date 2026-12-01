@@ -1657,7 +1657,7 @@ R394：po.proctree、po.ws、po.syscall.lat 與 pl.uiquality、pl.shotbaseline�
 | `ux.age` | 資料新鮮度 | 以時刻計算 | 快照與現況 |
 | `ux.copy` | 複製格式 | 靜態 | 交付 |
 | `ux.errors` | 錯誤訊息的品質 | 逐則檢查 | 可理解性 |
-| `ux.crashreport` | 崩潰回報路徑 | 靜態 | 維護 |
+| `ux.crashreport` | 提供者回報的異常結束次數與如實性旗標 | 預設未接提供者為 NotSupported；回報來源／期間／收集方法未驗證 | 保留如實性存疑的 Unknown 證據；不讀 crash.log、不代表完整歷史或下次啟動呈現；既有 CrashLog 寫入與例外處理器保留 |
 | `ux.eco` | 省電模式對介面的影響 | 讀設定 | 效能 |
 
 **盲點。** 這一域的分數是**主觀的規則**，不是量測；它的用途是防止「功能存在但沒人找得到」，不是宣稱介面好用。

@@ -234,21 +234,47 @@ public static class ExportUxFactsService
 
     public static HardwareFact CrashReportFact(DateTimeOffset at, CrashReportProbe? probe = null)
     {
+        const string source = "呼叫端崩潰摘要提供者（來源／期間／收集方法未驗證）";
+        const string name = "崩潰報告頁";
+        if (probe is null)
+            return new HardwareFact(CrashReportKey, CatUx, name, "", "次", "崩潰摘要提供者（未接入）",
+                FactTrustLevel.Unknown, false, at, null, FactAvailability.NotSupported,
+                "未接入崩潰摘要提供者；本輪未執行異常結束檢查");
+
         (int Crashes, bool Honest)? s;
-        try { s = (probe ?? (() => (0, true)))(); }
-        catch { s = null; }
+        try { s = probe(); }
+        catch (Exception error)
+        {
+            bool denied = error is UnauthorizedAccessException or System.Security.SecurityException
+                || error is System.Management.ManagementException { ErrorCode: System.Management.ManagementStatus.AccessDenied }
+                || error is System.ComponentModel.Win32Exception { NativeErrorCode: 5 }
+                || error.HResult == unchecked((int)0x80070005);
+            return new HardwareFact(CrashReportKey, CatUx, name, "", "次", source,
+                FactTrustLevel.Unknown, false, at, null,
+                denied ? FactAvailability.InsufficientPrivilege : FactAvailability.ReadError,
+                $"崩潰摘要提供者{(denied ? "拒絕存取" : "讀取失敗")}（{error.GetType().Name}）；未取得可確認的崩潰摘要");
+        }
 
         if (s is null)
-            return Unavailable(at, CrashReportKey, CatUx, "崩潰報告頁", FactAvailability.ReadError, "崩潰報告不可讀");
+            return new HardwareFact(CrashReportKey, CatUx, name, "", "次", source,
+                FactTrustLevel.Unknown, false, at, null, FactAvailability.ReadError,
+                "崩潰摘要提供者未回傳結果；崩潰報告不可讀");
 
         var (crashes, honest) = s.Value;
-        return new HardwareFact(CrashReportKey, CatUx, "崩潰報告頁",
-            crashes == 0
-                ? "沒有偵測到本工具的異常結束（0 是值）。"
-                : $"偵測到 {crashes} 次異常結束，下次啟動呈現。<b>如實不粉飾</b>：" +
-                  (honest ? "報告含發生時間與版本，不美化為「已修復」。" : "報告可能未如實——需人工核對。"),
-            "次", "啟動異常偵測（唯讀）", FactTrustLevel.Reported, false, at, crashes,
-            FactAvailability.Present, null);
+        if (crashes < 0)
+            return new HardwareFact(CrashReportKey, CatUx, name, "", "次", source,
+                FactTrustLevel.Unknown, false, at, null, FactAvailability.ReadError,
+                "崩潰摘要提供者回報負的異常結束次數；拒絕發布計數");
+
+        return new HardwareFact(CrashReportKey, CatUx, name,
+            $"提供者回報異常結束 {crashes} 次{(crashes == 0 ? "（0 是值，僅限提供者回報範圍）" : "")}。" +
+            $"報告如實性={(honest ? "提供者聲明如實" : "提供者標示可能未如實")}。" +
+            "<b>如實不粉飾</b>：只呈現提供者回報，不美化為「已修復」。" +
+            "來源、統計期間與收集方法未驗證；未獨立核對紀錄、發生時間或版本，" +
+            "未驗證跨啟動完整性或下次啟動呈現。",
+            "次", source, honest ? FactTrustLevel.Reported : FactTrustLevel.Unknown,
+            false, at, honest ? crashes : null, honest ? FactAvailability.Present : FactAvailability.Unknown,
+            honest ? null : "提供者標示崩潰報告可能未如實；次數僅保留於文字，需人工核對");
     }
 
     // ──────────────────────────── helper ────────────────────────────
