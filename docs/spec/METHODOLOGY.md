@@ -271,3 +271,16 @@ WMI CIM `uint64` 計數必須以 `UInt64` 取得且不超過 `Int64.MaxValue` �
 來源更新時間均未知，MeasuredAtUtc 是本程式投影時間。只有兩個端點也不構成完整放電曲線，不據此推算設計容量、健康度或續航。Unknown 文字／原因與 null numeric 必須經既有 HardwareSnapshotService.Create／ToJson 原樣保留，不能靠放寬快照驗證補救 producer。此輪不新增高負載、供電切換、驅動寫入或完整 CLI／跨平台硬體驗收。
 
 來源：Microsoft Learn 的 Win32_Battery／EstimatedChargeRemaining 定義；下載原 HTML、SHA-256、HTTP 收據與欄位摘錄保存於 `work/u10000-20261201-night/next-defects/battery-observation/v3/sources-root/`。
+
+
+## UEFI 變數空間的提供者回報（FW-017）
+
+`FirmwareDeepFactsService.VarStoreFact` 的 `fw.varstore` 預設沒有接入變數讀取或完整性檢查提供者；未提供委派或明確傳入 null 委派均為 NotSupported、Unknown 信任與 null numeric，原因明示沒有執行完整性檢查。這條預設路徑沒有讀取 UEFI varstore，不以零計數或通過旗標代填。`Collect` 的十六把鍵及其餘十五個韌體 producer 保留原契約；本節只界定 FW-017。
+
+原公開 `VarStoreProbe` 的 `(int Vars, bool IntegrityOk)?` 介面保留。供應委派只調用一次：回傳 null 沿用此入口的 ReadError；負計數無論旗標為何均是 ReadError、null numeric。有效非負計數且旗標為 true 時，保留真正的零與正計數為 Present／Reported，單位為個；這是提供者的回報，不是本工具完成的獨立讀取或完整性驗證。旗標為 false 時，保留非空異常文字、具體原因、Unknown 狀態／信任與 null numeric，供人工核對，不自動修復。既有 false 旗標分支原本已符合快照驗證，這不是另一項快照拒絕缺陷。
+
+委派調用直接拋出的 UnauthorizedAccessException、SecurityException、WMI AccessDenied、Win32 native code 5 或精確 E_ACCESSDENIED HRESULT 0x80070005 為 InsufficientPrivilege；其他主錯誤為 ReadError。輸出只保留例外類型名，不發布可能包含私人資料的 Message；不因任意 inner exception 改判。這個 scalar 投影沒有提供者內部的資源所有權／清理層，也不新增取消或時間保證；同步委派仍可能阻塞。
+
+提供者的採集範圍、檢查方法與來源更新時間均未驗證；MeasuredAtUtc 仍是呼叫端傳入的投影時間。count／bool 不能承載或證明變數類型、儲存區大小／容量、NVRAM 磨損、認證／一般變數分類、完整列舉、格式解析或解析後往返驗證。這些 FW-017 規劃能力尚未由此入口實作。完整性回報不是安全判決，不刪不改、不修復。
+
+既有 EvidenceLab 的特定韌體 loader 以無提供者的 `Collect` 產生 `FirmwareDeepFacts`，再由 AllFacts 發布；共用 CLI collection 的來源可達性不等於可執行入口或原生韌體採集驗收。Unknown 的文字／原因與 null numeric，以及其他狀態、來源、信任、單位與投影時間，須由既有 HardwareSnapshotService.Create／ToJson 與 CLI 既有各自 schema 保留，不放寬驗證器。managed provider、特定 loader 和離線注入 CLI 的驗證範圍，不是完整 collector、原生 provider、平台矩陣或韌體安全驗收。

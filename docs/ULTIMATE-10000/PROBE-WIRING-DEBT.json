@@ -657,14 +657,6 @@
   },
   {
     "File": "Services/FirmwareDeepFactsService.cs",
-    "Member": "FirmwareDeepFactsService.VarStoreFact",
-    "Rule": "constant-default-probe",
-    "Fingerprint": "571f115db36eb744048de160279bce96fd968f6638aa8d858bcc79901bb0cf32",
-    "Status": "pending-review",
-    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
-  },
-  {
-    "File": "Services/FirmwareDeepFactsService.cs",
     "Member": "FirmwareDeepFactsService.WdacLayerFact",
     "Rule": "constant-default-probe",
     "Fingerprint": "29551a3bd37bbd5e473ccba549d513f298a756f812d33351ac701dffb7db5d35",

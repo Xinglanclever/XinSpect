@@ -168,21 +168,45 @@ public static class FirmwareDeepFactsService
 
     public static HardwareFact VarStoreFact(DateTimeOffset at, VarStoreProbe? probe = null)
     {
+        const string source = "呼叫端 varstore 提供者（採集範圍／方法／來源更新時間未驗證）";
+        const string name = "UEFI 變數空間健全性";
+        if (probe is null)
+            return new HardwareFact(VarStoreKey, Cat, name, "", "個", "varstore 提供者（未接入）",
+                FactTrustLevel.Unknown, false, at, null, FactAvailability.NotSupported,
+                "未接入 varstore 讀取／完整性驗證提供者；本輪未執行完整性檢查");
+
         (int Vars, bool IntegrityOk)? s;
-        try { s = (probe ?? (() => (0, true)))(); }
-        catch { s = null; }
+        try { s = probe(); }
+        catch (Exception error)
+        {
+            bool denied = error is UnauthorizedAccessException or System.Security.SecurityException
+                || error is System.Management.ManagementException { ErrorCode: System.Management.ManagementStatus.AccessDenied }
+                || error is System.ComponentModel.Win32Exception { NativeErrorCode: 5 }
+                || error.HResult == unchecked((int)0x80070005);
+            return new HardwareFact(VarStoreKey, Cat, name, "", "個", source,
+                FactTrustLevel.Unknown, false, at, null,
+                denied ? FactAvailability.InsufficientPrivilege : FactAvailability.ReadError,
+                $"varstore 提供者{(denied ? "拒絕存取" : "讀取失敗")}（{error.GetType().Name}）；未取得可確認的完整性結果");
+        }
 
         if (s is null)
-            return Unavailable(at, VarStoreKey, Cat, "UEFI 變數空間健全性", FactAvailability.ReadError, "變數空間不可讀");
+            return new HardwareFact(VarStoreKey, Cat, name, "", "個", source,
+                FactTrustLevel.Unknown, false, at, null, FactAvailability.ReadError,
+                "varstore 提供者未回傳結果；變數空間不可讀，未取得完整性結果");
 
         var (vars, ok) = s.Value;
-        return new HardwareFact(VarStoreKey, Cat, "UEFI 變數空間健全性",
-            $"變數 {vars} 個、varstore 完整性={(ok ? "通過" : "有異常")}。" +
-            "<b>不刪不改</b>：本項只讀取變數空間結構並檢查完整性——" +
-            "完整性異常可能是變數損毀或硬體問題，需人工判讀，本工具不修復。",
-            "個", "UEFI varstore（唯讀）", ok ? FactTrustLevel.Reported : FactTrustLevel.Unknown,
-            false, at, vars, ok ? FactAvailability.Present : FactAvailability.Unknown,
-            ok ? null : "varstore 完整性異常，需人工核對，不自動修復");
+        if (vars < 0)
+            return new HardwareFact(VarStoreKey, Cat, name, "", "個", source,
+                FactTrustLevel.Unknown, false, at, null, FactAvailability.ReadError,
+                "varstore 提供者回報負的變數計數；拒絕發布完整性結果");
+
+        return new HardwareFact(VarStoreKey, Cat, name,
+            $"提供者回報變數 {vars} 個、varstore 完整性={(ok ? "通過" : "有異常")}。" +
+            "<b>不刪不改</b>：本項只呈現提供者回報，未獨立讀取或核對變數空間；" +
+            "採集範圍、檢查方法與來源更新時間未驗證。完整性異常需人工判讀，本工具不修復；結果不是安全判決。",
+            "個", source, ok ? FactTrustLevel.Reported : FactTrustLevel.Unknown,
+            false, at, ok ? vars : null, ok ? FactAvailability.Present : FactAvailability.Unknown,
+            ok ? null : "提供者回報 varstore 完整性異常，需人工核對，不自動修復");
     }
 
     // ── FW-018 Runtime Services 表列舉 ────────────────────────────────

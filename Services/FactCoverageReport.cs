@@ -248,7 +248,7 @@ public static class FactCoverageReport
         ["fw.psp"] = "AMD PSP 足跡（FW-009）：與 CPUID/MSR 面互補；非 AMD N/A。",
         ["fw.me.manifest"] = "CSME manifest（FW-015）：SVN 防降級；未對準欄位留白。",
         ["fw.psp.dir"] = "PSP Directory（FW-016）：entry 標未施測，不以推測填位址。",
-        ["fw.varstore"] = "UEFI 變數空間（FW-017）：完整性異常需人判讀，不修復。",
+        ["fw.varstore"] = "UEFI 變數空間（FW-017）：未接提供者為 NotSupported；只投影提供者的計數／完整性回報，不代表實讀、類型／容量或獨立驗證；異常保留 Unknown，不修復。",
         ["fw.rt"] = "Runtime Services（FW-018）：指標落點異常是訊號；只陳述位置大小。",
         ["fw.tcgl.phase"] = "TCG log 階段（FW-019）：邊界誤判率聲明，分類是近似。",
         ["fw.fv"] = "FV 空間統計（FW-020）：統計非安全值。",

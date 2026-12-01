@@ -1060,7 +1060,7 @@ CLI 有 12 個旗標，全部離線：
 | `fw.spiperm.summary` | SPI 區域的讀寫權限（BIOS 區、ME 區、GbE 區） | 讀 SPI 控制器暫存器 | 韌體寫入保護 |
 | `fw.settings.readable` | 可讀的韌體設定變數數量 | 以 Setup 變數的存在計數 | 設定可稽核性 |
 | `fw.settings.blocked` | 存在但讀不到的設定變數 | 以權限錯誤計數 | 鎖定策略的證據 |
-| `fw.varstore` | 韌體變數儲存區的類型與大小 | 由變數列舉與屬性推導 | NVRAM 容量與磨損 |
+| `fw.varstore` | 提供者回報的變數計數與完整性旗標 | 預設未接提供者為 NotSupported；供應的 count／bool 只作狀態投影，來源範圍／方法／更新時間未驗證 | 不代表類型／容量／磨損、認證／一般變數分類、解析或往返驗證；異常需人工核對，不修復 |
 | `fw.var.attr` | 變數的屬性（NV、BS、RT、認證） | 逐變數讀屬性 | 變數安全模型 |
 | `fw.acpi.missing` | 預期存在但缺失的 ACPI 表 | 以平台類型比對必要表 | 韌體缺陷線索 |
 | `fw.bcd.summary` | 開機設定資料（BCD）的摘要 | 讀 BCD 存放區；不解析所有元素 | 開機設定研究 |
