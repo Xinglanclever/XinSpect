@@ -257,3 +257,17 @@ WMI CIM `uint64` 計數必須以 `UInt64` 取得且不超過 `Int64.MaxValue` �
 預設 WMI 讀取最多處理 65,536 列，並有一個從 searcher 建立前起算的五秒單調鐘協作式視窗；`EnumerationOptions` 設 `ReturnImmediately=true`、`Rewindable=false` 與五秒 timeout。資料物化後，`DiskIoFact` 再以另一個獨立五秒單調鐘界定列表列舉、資源清理、資料驗證、checked 加總、排行及投影；供應委派執行與 `Count` 取得發生在第二個視窗之前。達列數上限後額外呼叫一次 `MoveNext` 僅確認是否超額，不讀取多出的 `Current`。兩個期限均為合作式：同步建構、Get、MoveNext、欄位 getter 或 Dispose 若阻塞，呼叫端不能在期限內強制中止；操作返回後發現超時會拒絕發布，不代表原生硬取消或完整端到端五秒保證。
 
 測試確認查詢／選項設定與純函式、注入列舉和失敗分類契約；未執行真實 WMI 全生命週期、原生 provider 權限／超時矩陣或跨 Windows 平台驗證，不能據此宣稱 provider 完整性或硬體支援。
+
+## 電池單次電量與區間觀察（TU-006）
+
+`DeepBenchSecondWaveFactsService.BatteryFact` 預設仍執行唯讀 `Win32_Battery.EstimatedChargeRemaining` 查詢，最多觀察本次權限可見且依 provider 順序的首筆，不做全電池聚合、身份綁定、輪詢或自動放電。Microsoft Win32_Battery 文件將該欄位定義為唯讀 `uint16`、剩餘滿電百分比估計；它本身不是已經過的放電分鐘數、兩端電量序列或電池健康度。
+
+首筆有合法 0–100 整數回報時，文字保留真實百分比、信任為 Reported，但區間狀態為 Unknown、NumericValue 為 null；合法 0% 不丟失。首筆欄位為 null 是 Unknown，不補 0%。成功完成且可見列舉為空才是查詢範圍內 NotApplicable，不能推論所有電池硬體不存在。無效型別／範圍、查詢／欄位／清理或預算失敗為 ReadError；明確主讀取拒權為 InsufficientPrivilege，cleanup-only 拒權仍是 ReadError，不覆蓋先前主錯誤。
+
+預設原生路徑從取得 reader 前起算單一兩秒單調鐘協作式預算，WMI 設 ReturnImmediately=true、Rewindable=false、BlockSize=1 及兩秒 timeout。所有已取得的 row、enumerator、collection、searcher 均嘗試清理，單一清理失敗不跳過後續資源；成功清理後再檢查時間。同步建構、Get、MoveNext、Current、欄位 getter 或 Dispose 仍可阻塞超時，這不是硬取消、端到端兩秒保證或原生生命週期矩陣驗收。
+
+原公開 BatteryProbe 的 `(int DischargeMinutes, double StartPct, double EndPct)` 介面保留。缺區間樣本或經驗證的零分鐘為 Unknown，有非空狀態文字、具體原因與 null numeric；負期間、非有限／超出 0–100 的端點或結束高於起始為 ReadError。正期間且端點有效時保留 Reported／Present 的分鐘數；電量未下降仍可為有效回報，不推論沒有耗電。提供者須確認同一電池、放電狀態與單調鐘實際期間，這個 legacy tuple 不能自行證明或承載端點時刻。提供者委派不是本地兩秒 WMI 預算的一部分。
+
+來源更新時間均未知，MeasuredAtUtc 是本程式投影時間。只有兩個端點也不構成完整放電曲線，不據此推算設計容量、健康度或續航。Unknown 文字／原因與 null numeric 必須經既有 HardwareSnapshotService.Create／ToJson 原樣保留，不能靠放寬快照驗證補救 producer。此輪不新增高負載、供電切換、驅動寫入或完整 CLI／跨平台硬體驗收。
+
+來源：Microsoft Learn 的 Win32_Battery／EstimatedChargeRemaining 定義；下載原 HTML、SHA-256、HTTP 收據與欄位摘錄保存於 `work/u10000-20261201-night/next-defects/battery-observation/v3/sources-root/`。

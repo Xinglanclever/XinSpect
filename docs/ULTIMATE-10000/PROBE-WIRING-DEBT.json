@@ -249,14 +249,6 @@
   },
   {
     "File": "Services/DeepBenchSecondWaveFactsService.cs",
-    "Member": "DeepBenchSecondWaveFactsService.ReadBattery",
-    "Rule": "zero-measurement-with-metadata",
-    "Fingerprint": "69511dd36cf13572aa8ea334baf4827db0470ab8dc401f50bccfdf2a30381037",
-    "Status": "pending-review",
-    "Reason": "回傳 tuple 首欄為 0，其餘欄含動態資訊；尚須核實數值定義及來源。不是已完成能力或核准豁免。"
-  },
-  {
-    "File": "Services/DeepBenchSecondWaveFactsService.cs",
     "Member": "DeepBenchSecondWaveFactsService.ThermRespFact",
     "Rule": "constant-default-probe",
     "Fingerprint": "69f1670e6b189c1abef7a84311a5a282e91409d0c42b2781cfcfef2885fa7d68",

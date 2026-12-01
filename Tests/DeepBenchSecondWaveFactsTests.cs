@@ -85,11 +85,11 @@ public class DeepBenchSecondWaveFactsTests
 
     // TU-006 電池
     [Fact]
-    public void 電池_無電池不適用()
+    public void 電池_缺樣本不是沒有電池()
     {
         var f = DeepBenchSecondWaveFactsService.BatteryFact(At, () => null);
-        Assert.Equal(FactAvailability.NotApplicable, f.Availability);
-        Assert.Contains("沒有電池", f.UnavailableReason);
+        Assert.Equal(FactAvailability.Unknown, f.Availability);
+        Assert.Contains("缺樣本不能證明", f.UnavailableReason);
     }
 
     [Fact]

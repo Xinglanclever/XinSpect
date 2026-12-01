@@ -1,6 +1,10 @@
 # XinSpect Agent Instructions
 
-## 目前入口：R397（2026-12-01）
+## 目前入口：R398（2026-12-01）
+
+先讀 docs/ULTIMATE-10000/HANDOFF-2026-12-01.md 及 docs/ULTIMATE-10000/ROUND-398-BATTERY-OBSERVATION-2026-12-01.md。R398（TU-006）保留 Win32_Battery.EstimatedChargeRemaining 的唯讀首筆電量，單次 0–100% 回報為 Reported／Unknown／null numeric，不再捏造零分鐘放電成功。成功空列舉只支持查詢範圍的 NotApplicable；缺樣本、非法值、主拒權與清理錯誤分開。兩秒單調鐘預算為協作式，沒有硬取消或完整曲線。battery-full01 完整實跑 11,307/11,307、0 失敗／略過，測試／CLI 建置 exit0，2,569 項輸入與 8 DLL 前後 SHA-256 零漂移。原 API 負控30案為6通過／24預期失敗，正控65/65，前置312/312。scanner／ledger由159精確移除ReadBattery唯一舊指紋至158，其餘metadata不變，fresh guard1/1。 battery-runtime02 單機唯讀 smoke 的 default BatteryFact 回報查詢範圍 NotApplicable／null numeric，Create／ToJson 十欄保留、零拒絕；另一次相同 Win32_Battery provider 查詢亦為可見空列舉。這是同源觀察，不是獨立驗證、完整 CLI 或硬體矩陣。runtime01 因 harness 缺 System.IO 編譯失敗、原生啟動0次，原失敗保留；v2只補引用後用新目錄執行。 fresh battery-postdocs01 已實跑 312/312、0 失敗／略過；測試／CLI 建置 exit 0，2,570 項輸入及 8 DLL 前後 SHA-256 零漂移。TRX 為 2026-12-01T18:03:20.6253159+08:00 至 2026-12-01T18:04:01.4579890+08:00；證據見 evidence/battery-postdocs01/。後補 gate 與 full01 分帳，不改寫 full01 freeze；最終收口文字另由 fresh gate 驗證。 來源3.36，不發版；R364仍blocked、DWPD暫緩。FW-017 VarStore候選尚未整合／執行，下一批分帳；只精確提交推送驗證過的任務檔。
+
+## R397 歷史入口（2026-12-01）
 
 先讀 docs/ULTIMATE-10000/HANDOFF-2026-12-01.md 及 docs/ULTIMATE-10000/ROUND-397-ADVANCED-PROCESS-IO-2026-12-01.md。R397（SC-004）改查 Win32_Process 的 Name／ReadTransferCount／WriteTransferCount，嚴格驗證 UInt64 與 signed-long 邊界，保留主讀取／清理錯誤及兩個獨立五秒協作式視窗，最多 65,536 列；不是硬取消或全機開機總量。sc004-full03 完整實跑 11,242/11,242、0 失敗／略過；測試／CLI 建置 exit 0，2,566 項來源輸入與 8 DLL 前後 SHA-256 零漂移。scanner export／ledger 159/159 身份相等、metadata 不變；原 API 負控 3 通過／19 預期失敗，正控 90/90。 fresh sc004-postdocs01 已實跑 317/317、0 失敗／略過；測試／CLI 建置 exit 0，2,567 項輸入及 8 DLL 前後 SHA-256 零漂移，TRX 為 2026-12-01T17:04:40.5102841+08:00 至 2026-12-01T17:05:20.2586388+08:00。證據見 work/u10000-20261201-night/evidence/sc004-postdocs01/；此後補 gate 與 full03 分帳，不改寫 full03 freeze。 來源維持 3.36、不發版；R364 持續 blocked、DWPD 暫緩。電池 TU-006 另有工作目錄候選，未納本批。只精確提交推送已驗證的任務變更。
 

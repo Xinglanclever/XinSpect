@@ -1,11 +1,14 @@
 using System.Management;
+using System.Security;
+using System.Diagnostics;
+using System.IO;
 
 namespace XinSpect;
 
 /// <summary>
 /// 深度測試第二波（Vol2 第 333–342 項）：TU-002 溫度響應矩陣（<c>tu.thermresp</c>）、
 /// TU-003 功率-頻率擬合（<c>tu.pfreq</c>）、TU-004 Vdroop（<c>tu.vdroop</c>，推測級）、
-/// TU-005 記憶體保持（<c>tu.memhold</c>，同意閘門）、TU-006 電池放電曲線（<c>tu.battery</c>）、
+/// TU-005 記憶體保持（<c>tu.memhold</c>，同意閘門）、TU-006 電池放電區間觀察（<c>tu.battery</c>）、
 /// TU-007 UPS 轉換（<c>tu.ups</c>，同意閘門）、TU-009 封包損失趨勢（<c>hist.pktloss</c>）、
 /// TU-011 原始資料包（<c>tu.rawpack</c>，匿名化）、TU-012 多機對照矩陣（<c>tu.matrix</c>）、
 /// TU-010 夜間自跑（<c>tu.nightly</c>，產品方向待決）。
@@ -18,7 +21,7 @@ namespace XinSpect;
 /// <para>
 /// <b>紅線：</b>① 需主動量測／捕獲的項（噪音頻譜、記憶體保持、UPS 轉換、抖動）一律<b>同意閘門</b>，
 /// 未注入探針＝回 NotApplicable，絕不自動執行；② 擬合＝<b>模型聲明</b>不是事實；
-/// ③ Vdroop 標<b>推測級</b>；④ 原始資料包<b>只建構不落檔、只遮蔽版</b>；⑤ 無電池／無 UPS／單機一律 N/A；
+/// ③ Vdroop 標<b>推測級</b>；④ 原始資料包<b>只建構不落檔、只遮蔽版</b>；⑤ 電池缺採集器／樣本不推定無電池；無 UPS／單機 N/A；
 /// ⑥ 不列序號、路徑、程式名稱。
 /// </para>
 /// </remarks>
@@ -46,6 +49,9 @@ public static class DeepBenchSecondWaveFactsService
     public delegate (IReadOnlyList<double> FreqMhz, IReadOnlyList<double> Watts)? PFreqProbe();
     public delegate (IReadOnlyList<double> Vcore, IReadOnlyList<double> Load)? VdroopProbe();
     public delegate (double RetainedMb, double TotalMb)? MemHoldProbe();
+    /// <summary>同一電池、同一已確認放電區間的整數分鐘及兩端電量百分比（0–100）；
+    /// 期間須以單調鐘取得。零分鐘代表尚無足夠期間；null 是缺樣本，不表示無電池。
+    /// 本介面不攜帶電池身份、供電狀態或來源更新時間，呼叫端須先確認，不可由此推定。</summary>
     public delegate (int DischargeMinutes, double StartPct, double EndPct)? BatteryProbe();
     public delegate (int Transfers, double OnBatteryMinutes)? UpsProbe();
     public delegate IReadOnlyList<double>? PktLossProbe();
@@ -167,37 +173,224 @@ public static class DeepBenchSecondWaveFactsService
             "MB", "記憶體寫入／讀回（同意閘門）", FactTrustLevel.Measured, false, at, retained);
     }
 
-    // ── TU-006 電池放電曲線 ────────────────────────────────────────────
+    // ── TU-006 電池放電區間觀察 ────────────────────────────────────────
 
     public static HardwareFact BatteryFact(DateTimeOffset at, BatteryProbe? probe = null)
     {
+        const string name = "電池放電區間觀察";
+        const string source = "電池區間提供者（唯讀投影；來源更新時間未知）";
+        if (probe is null)
+            return BatteryChargeFact(at, checkBudget => new WmiBatteryChargeReader(checkBudget));
+
         (int DischargeMinutes, double StartPct, double EndPct)? s;
-        try { s = (probe ?? ReadBattery)(); }
-        catch { s = null; }
+        try { s = probe(); }
+        catch (Exception ex)
+        {
+            return new HardwareFact(BatteryKey, Cat, name, "", "", source,
+                FactTrustLevel.Unknown, false, at, null, BatteryReadAvailability(ex), BatteryFailureReason(ex));
+        }
 
         if (s is null)
-            return new HardwareFact(BatteryKey, Cat, "電池放電曲線", "", "", "Win32_Battery（唯讀）",
-                FactTrustLevel.Unknown, false, at, null, FactAvailability.NotApplicable,
-                "本機沒有電池（桌機／伺服器）——電池分析不適用，未使用不代表有問題");
+            return new HardwareFact(BatteryKey, Cat, name, "尚未確認：採集器未提供電池區間樣本", "", source,
+                FactTrustLevel.Unknown, false, at, null, FactAvailability.Unknown,
+                "採集器未提供電池區間樣本；缺樣本不能證明本機沒有電池");
 
         var (minutes, start, end) = s.Value;
-        return new HardwareFact(BatteryKey, Cat, "電池放電曲線",
+        if (minutes < 0 || !double.IsFinite(start) || !double.IsFinite(end) ||
+            start < 0 || start > 100 || end < 0 || end > 100 || end > start)
+            return new HardwareFact(BatteryKey, Cat, name, "", "", source,
+                FactTrustLevel.Unknown, false, at, null, FactAvailability.ReadError,
+                "電池區間樣本無效：需非負期間及 0–100% 有限電量，結束電量不得高於起始電量");
+        if (minutes == 0)
+            return new HardwareFact(BatteryKey, Cat, name,
+                $"未確認的零分鐘區間（{start:0}%→{end:0}%）；保留提供者端點回報，但沒有可用的正期間", "", source,
+                FactTrustLevel.Unknown, false, at, null, FactAvailability.Unknown,
+                "零分鐘未建立可用的放電觀察期間；瞬時電量或不足一分鐘的樣本不發布成功分鐘數");
+
+        return new HardwareFact(BatteryKey, Cat, name,
             $"放電 {minutes} 分鐘（{start:0}%→{end:0}%）。" +
-            "這是時間窗內的觀察，不是電池設計容量；放電速率隨負載變化，單段曲線不足以推算健康度。",
-            "分鐘", "Win32_Battery（唯讀）", FactTrustLevel.Reported, false, at, minutes);
+            "僅為提供者回報的區間及兩端電量，不是完整放電曲線，不是電池設計容量，也不推算健康度或續航。" +
+            "正期間內電量未下降仍是有效觀察，不代表沒有耗電；百分比解析度及來源更新時間未提供。" +
+            "提供者須確認同一電池與放電狀態；本程式採集時刻不是端點樣本時間。",
+            "分鐘", source, FactTrustLevel.Reported, false, at, minutes);
     }
 
-    private static (int, double, double)? ReadBattery()
+    internal const string BatteryChargeQuery = "SELECT EstimatedChargeRemaining FROM Win32_Battery";
+    internal static readonly TimeSpan BatteryChargeBudget = TimeSpan.FromSeconds(2);
+
+    // One visible row only. This boundary owns the reader even when its lazy WMI acquisition fails.
+    internal interface IBatteryChargeReader : IDisposable
     {
+        bool MoveNext();
+        object? ReadCharge();
+    }
+
+    internal static HardwareFact BatteryChargeFact(DateTimeOffset at, Func<Action, IBatteryChargeReader> openReader,
+        Func<TimeSpan>? elapsed = null)
+    {
+        const string name = "電池放電區間觀察";
+        const string source = "Win32_Battery.EstimatedChargeRemaining（唯讀；本次權限可見首筆，來源更新時間未知）";
+        var watch = elapsed is null ? Stopwatch.StartNew() : null;
+        TimeSpan Elapsed() => elapsed?.Invoke() ?? watch!.Elapsed;
+        void CheckBudget()
+        {
+            if (Elapsed() >= BatteryChargeBudget) throw new BatteryChargeBudgetExceededException();
+        }
+        IBatteryChargeReader? reader = null;
+        bool hasRow = false;
+        double? charge = null;
+        Exception? primary = null;
+        Exception? cleanup = null;
         try
         {
-            using var s = new ManagementObjectSearcher("SELECT EstimatedChargeRemaining FROM Win32_Battery");
-            var o = s.Get().Cast<ManagementObject>().FirstOrDefault();
-            if (o is null) return null;   // 無電池 → N/A
-            double pct = Convert.ToDouble(o["EstimatedChargeRemaining"] ?? 0.0);
-            return (0, pct, pct);          // 單次讀值沒有放電區間
+            CheckBudget();
+            reader = openReader(CheckBudget) ?? throw new InvalidDataException("Battery reader was not created.");
+            CheckBudget();
+            hasRow = reader.MoveNext();
+            CheckBudget();
+            if (hasRow)
+            {
+                charge = BatteryChargePercent(reader.ReadCharge());
+                CheckBudget();
+            }
         }
-        catch { return null; }
+        catch (Exception error) { primary = error; }
+        finally
+        {
+            if (reader is not null)
+            {
+                try { reader.Dispose(); }
+                catch (Exception error) { cleanup = error; }
+            }
+            if (primary is null)
+            {
+                try { CheckBudget(); }
+                catch (Exception error) { primary = error; }
+            }
+        }
+        if (primary is not null || cleanup is not null)
+        {
+            var error = new BatteryChargeFailureException(primary, cleanup);
+            return new HardwareFact(BatteryKey, Cat, name, "", "", source, FactTrustLevel.Unknown, false, at, null,
+                BatteryReadAvailability(error), BatteryFailureReason(error));
+        }
+        if (!hasRow)
+            return new HardwareFact(BatteryKey, Cat, name, "", "", source, FactTrustLevel.Unknown, false, at, null,
+                FactAvailability.NotApplicable, "本次權限可見的 Win32_Battery 列舉為空；僅限這次查詢範圍，不證明所有電池硬體皆不存在");
+        if (charge is null)
+            return new HardwareFact(BatteryKey, Cat, name, "本次權限可見首筆電池存在，但尚未回報可用電量或放電區間", "", source, FactTrustLevel.Unknown, false, at, null,
+                FactAvailability.Unknown, "本次可見首筆電池未回報電量；不以 0% 代填，也沒有放電區間樣本");
+        return new HardwareFact(BatteryKey, Cat, name,
+            $"本次可見首筆電池的單次回報電量 {charge:0}%。僅為瞬時電量，不是放電區間或完整曲線；" +
+            "未取得電池身份連續性、放電狀態、正期間或來源更新時間，不推算健康度或續航。" +
+            "不自動放電或執行高負載測試；本程式採集時刻不是來源更新時間。",
+            "", source, FactTrustLevel.Reported, false, at, null, FactAvailability.Unknown,
+            "保留單次電量回報，但沒有可確認的放電觀察期間");
+    }
+
+    private sealed class WmiBatteryChargeReader(Action checkBudget) : IBatteryChargeReader
+    {
+        private ManagementObjectSearcher? _searcher;
+        private ManagementObjectCollection? _rows;
+        private System.Collections.IEnumerator? _enumerator;
+        private IDisposable? _row;
+        private bool _opened, _disposed;
+
+        public bool MoveNext()
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_opened) throw new InvalidOperationException("Battery first-row reader is single-use.");
+            _opened = true;
+            checkBudget();
+            _searcher = new ManagementObjectSearcher("root\\CIMV2", BatteryChargeQuery, new System.Management.EnumerationOptions
+            { ReturnImmediately = true, Rewindable = false, BlockSize = 1, Timeout = BatteryChargeBudget });
+            checkBudget();
+            _rows = _searcher.Get();
+            checkBudget();
+            _enumerator = _rows.GetEnumerator();
+            checkBudget();
+            bool hasRow = _enumerator.MoveNext();
+            checkBudget();
+            return hasRow;
+        }
+
+        public object? ReadCharge()
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            checkBudget();
+            object? current = _enumerator!.Current;
+            _row = current as IDisposable;
+            if (current is not ManagementObject row) throw new InvalidDataException("Battery row was not a ManagementObject.");
+            checkBudget();
+            object? charge = row["EstimatedChargeRemaining"];
+            checkBudget();
+            return charge;
+        }
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            DisposeBatteryChargeResources(_row, _enumerator as IDisposable, _rows, _searcher);
+        }
+    }
+
+    internal static void DisposeBatteryChargeResources(params IDisposable?[] resources)
+    {
+        List<Exception>? failures = null;
+        foreach (var resource in resources)
+        {
+            if (resource is null) continue;
+            try { resource.Dispose(); }
+            catch (Exception error) { (failures ??= []).Add(error); }
+        }
+        if (failures is not null) throw new AggregateException("Battery resource cleanup failed.", failures);
+    }
+
+    private static double? BatteryChargePercent(object? value) => value switch
+    {
+        null => null,
+        byte number when number <= 100 => number,
+        ushort number when number <= 100 => number,
+        uint number when number <= 100 => number,
+        int number when number is >= 0 and <= 100 => number,
+        _ => throw new InvalidDataException("Battery percentage is malformed or outside 0–100."),
+    };
+
+    private sealed class BatteryChargeBudgetExceededException() : TimeoutException("Battery cooperative time budget exceeded.");
+    private sealed class BatteryChargeFailureException(Exception? primary, Exception? cleanup)
+        : Exception("Battery read or cleanup failed.", primary ?? cleanup)
+    {
+        public Exception? Primary { get; } = primary;
+        public Exception? Cleanup { get; } = cleanup;
+    }
+
+    private static FactAvailability BatteryReadAvailability(Exception error)
+    {
+        if (error is BatteryChargeFailureException failure)
+            return failure.Primary is null ? FactAvailability.ReadError : BatteryReadAvailability(failure.Primary);
+        return error is UnauthorizedAccessException or SecurityException
+            || error is ManagementException { ErrorCode: ManagementStatus.AccessDenied }
+            || error is System.ComponentModel.Win32Exception { NativeErrorCode: 5 }
+            || error.HResult == unchecked((int)0x80070005)
+            ? FactAvailability.InsufficientPrivilege : FactAvailability.ReadError;
+    }
+
+    private static string BatteryFailureReason(Exception error)
+    {
+        bool cleanupFailed = false;
+        if (error is BatteryChargeFailureException failure)
+        {
+            cleanupFailed = failure.Cleanup is not null;
+            if (failure.Primary is null) return "電池來源資源清理失敗；不發布成功值或推定沒有電池";
+            error = failure.Primary;
+        }
+        string reason = error is BatteryChargeBudgetExceededException
+            ? "電池來源協作式兩秒預算超出；不是原生硬取消，不發布部分值"
+            : BatteryReadAvailability(error) == FactAvailability.InsufficientPrivilege
+                ? "電池來源明確拒絕存取；不推定沒有電池"
+                : "電池來源列舉或讀取失敗；不以零值或沒有電池替代";
+        return cleanupFailed ? reason + "；資源清理亦失敗，保留原讀取失敗分類" : reason;
     }
 
     // ── TU-007 UPS 轉換（同意閘門）────────────────────────────────────
