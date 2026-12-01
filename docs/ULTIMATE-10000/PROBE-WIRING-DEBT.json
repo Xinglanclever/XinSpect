@@ -321,14 +321,6 @@
   },
   {
     "File": "Services/EngineeringGovernanceFactsService.cs",
-    "Member": "EngineeringGovernanceFactsService.DocSingleFact",
-    "Rule": "constant-default-probe",
-    "Fingerprint": "d1ce282b25d4479375a2e29f2851843e3afa3f5bcc95dcce82bb5bbf52c87cf7",
-    "Status": "pending-review",
-    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
-  },
-  {
-    "File": "Services/EngineeringGovernanceFactsService.cs",
     "Member": "EngineeringGovernanceFactsService.KnowledgeFact",
     "Rule": "constant-default-probe",
     "Fingerprint": "3be955ac6fd4f915765e53fb70039cb152bb295accaedfc815e0aaa78f841b98",
@@ -404,62 +396,6 @@
     "Member": "EvidenceExportFactsService.WatchFact",
     "Rule": "constant-default-probe",
     "Fingerprint": "d3bd4bf50d5fae6ee01d69508cf02b3103c577f3db3e4a86ad76353b99dd3f2f",
-    "Status": "pending-review",
-    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
-  },
-  {
-    "File": "Services/ExportUxFactsService.cs",
-    "Member": "ExportUxFactsService.AuditTimelineFact",
-    "Rule": "constant-default-probe",
-    "Fingerprint": "5e8802f8c8cad78a2ab2fedad6168d079f53c0eec8e773cffa7ea609383bb7bd",
-    "Status": "pending-review",
-    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
-  },
-  {
-    "File": "Services/ExportUxFactsService.cs",
-    "Member": "ExportUxFactsService.I18nReportFact",
-    "Rule": "constant-default-probe",
-    "Fingerprint": "61fbd5b336e1b8e4e57c781e6c2ef378ca26afc91bcc6c65e8de50747dc7d95b",
-    "Status": "pending-review",
-    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
-  },
-  {
-    "File": "Services/ExportUxFactsService.cs",
-    "Member": "ExportUxFactsService.ImportFact",
-    "Rule": "constant-default-probe",
-    "Fingerprint": "1b667e2f0e4acdaac5e2c6990af154d727968d8c2d16eff850b31c3800dc290f",
-    "Status": "pending-review",
-    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
-  },
-  {
-    "File": "Services/ExportUxFactsService.cs",
-    "Member": "ExportUxFactsService.MigrateFact",
-    "Rule": "constant-default-probe",
-    "Fingerprint": "929ad5978497a677cfe023bef379acd28bffd3c6ed9131ecf72efa5e1a6d147a",
-    "Status": "pending-review",
-    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
-  },
-  {
-    "File": "Services/ExportUxFactsService.cs",
-    "Member": "ExportUxFactsService.NamedQueryFact",
-    "Rule": "constant-default-probe",
-    "Fingerprint": "a8a770356a89cf5d0ae0461f69e3f25594cd5c769938cfa18d2378559276be31",
-    "Status": "pending-review",
-    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
-  },
-  {
-    "File": "Services/ExportUxFactsService.cs",
-    "Member": "ExportUxFactsService.WatermarkFact",
-    "Rule": "constant-default-probe",
-    "Fingerprint": "09d6cccdf885e723c521b2e63617b234c04a60070b83e4ea20349cebdec32eb1",
-    "Status": "pending-review",
-    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
-  },
-  {
-    "File": "Services/ExportUxFactsService.cs",
-    "Member": "ExportUxFactsService.XinSigFact",
-    "Rule": "constant-default-probe",
-    "Fingerprint": "d9cb5ee6e8e916f52b59547b268276fa96b5aa48306bd35fa0dbb1ed9a035926",
     "Status": "pending-review",
     "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
   },
@@ -961,14 +897,6 @@
   },
   {
     "File": "Services/RecoveryDisplayFactsService.cs",
-    "Member": "RecoveryDisplayFactsService.ReadDirectX",
-    "Rule": "zero-on-error",
-    "Fingerprint": "3d2377efa69a9c8655847106a17b3773aa0998e21fa6f895a8c5e42ccc8beb09",
-    "Status": "pending-review",
-    "Reason": "catch 回零值 aggregate；尚須核實是否有可見錯誤狀態及部分結果處理。不是已完成能力或核准豁免。"
-  },
-  {
-    "File": "Services/RecoveryDisplayFactsService.cs",
     "Member": "RecoveryDisplayFactsService.ReadModernStandby",
     "Rule": "constant-reader",
     "Fingerprint": "8f4cf6e269985e6b26e8953d8d34533c45e7c679794f969ad06b324cbbfe50d9",
@@ -990,14 +918,6 @@
     "Fingerprint": "60a87560e460599ae015c586fa3e273d326cc7648ade01f3e2c92acdebf0a2c9",
     "Status": "pending-review",
     "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
-  },
-  {
-    "File": "Services/RecoveryInventoryFactsService.cs",
-    "Member": "RecoveryInventoryFactsService.ReadExhaust",
-    "Rule": "zero-on-error",
-    "Fingerprint": "048e565c0cbceca634c0c92941f47cdb4ed62cf14102b6e2d9bee1a41e51b1c4",
-    "Status": "pending-review",
-    "Reason": "catch 回零值 aggregate；尚須核實是否有可見錯誤狀態及部分結果處理。不是已完成能力或核准豁免。"
   },
   {
     "File": "Services/ScenarioSecondWaveFactsService.cs",

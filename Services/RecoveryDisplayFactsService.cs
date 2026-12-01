@@ -201,26 +201,199 @@ public static class RecoveryDisplayFactsService
 
     public static HardwareFact DirectXFact(DateTimeOffset at, DirectXProbe? probe = null)
     {
-        DirectXState? s; try { s = (probe ?? new DirectXProbe(ReadDirectX))(); } catch { s = null; }
-        if (s is null) return Unavailable(at, DirectXKey, CatDisplay, "DirectX 矩陣", FactAvailability.ReadError, "顯示卡矩陣讀取失敗——不猜 feature level");
-        return new HardwareFact(DirectXKey, CatDisplay, "DirectX 矩陣", $"顯示卡 {s.Adapters}、硬體 feature level {s.HardwareFeatureLevel}、WDDM 3.0 {s.Wddm30Adapters}。只讀驅動回報，不跑渲染測試。", "張", "Win32_VideoController（唯讀）", FactTrustLevel.Reported, false, at, s.Adapters);
-    }
-
-    private static DirectXState ReadDirectX()
-    {
-        int adapters = 0, hardware = 0, wddm = 0;
+        if (probe is null) return ReadDirectX(at);
         try
         {
-            using var s = new ManagementObjectSearcher("SELECT Name, DriverVersion, AdapterCompatibility FROM Win32_VideoController");
-            foreach (ManagementObject o in s.Get()) using (o)
+            DirectXState? state = probe();
+            if (state is null)
+                return DirectXUnavailable(at, FactAvailability.ReadError, DirectXProviderSource, "提供者未回傳摘要；不猜 feature level 或 WDDM。");
+            if (state.Adapters < 0 || state.Wddm30Adapters < 0)
+                return DirectXUnavailable(at, FactAvailability.ReadError, DirectXProviderSource, "提供者的顯示卡或 WDDM 卡數為負；不以無效計數代填能力。");
+            // The legacy HardwareFeatureLevel int has no defined enum/units. Preserve it as opaque provider data.
+            return new HardwareFact(DirectXKey, CatDisplay, "DirectX 矩陣",
+                $"提供者回報：顯示卡 {state.Adapters}、HardwareFeatureLevel 摘要欄位 {state.HardwareFeatureLevel}、WDDM 3.0 卡數 {state.Wddm30Adapters}。"
+                + "舊摘要欄位語意未定義，未轉換為 D3D feature level；逐卡能力與來源均未驗證。不跑渲染測試。",
+                "張", DirectXProviderSource, FactTrustLevel.Reported, false, at, state.Adapters);
+        }
+        catch (Exception error) { return DirectXFailure(at, DirectXProviderSource, error); }
+    }
+
+    private const string DirectXProviderSource = "呼叫端 DirectX 摘要提供者（逐卡身份／功能級別／WDDM／來源更新時間未驗證）";
+    private const string DirectXInventorySource = "Win32_VideoController 可見控制器清單（唯讀；能力未量測；來源更新時間未知）";
+    internal const string DirectXInventoryQuery = "SELECT Name FROM Win32_VideoController";
+    internal const int DirectXRowLimit = 4096;
+    internal static readonly TimeSpan DirectXTimeBudget = TimeSpan.FromSeconds(5);
+
+    private static HardwareFact ReadDirectX(DateTimeOffset at) => DirectXInventoryFact(at, () => new WmiDirectXSource());
+
+    // These typed managed seams model the real ownership chain. Inventory rows expose no capability fields.
+    internal interface IDirectXInventorySource : IDisposable { IDirectXInventoryCollection GetRows(); }
+    internal interface IDirectXInventoryCollection : IDisposable { IDirectXInventoryEnumerator GetEnumerator(); }
+    internal interface IDirectXInventoryEnumerator : IDisposable
+    {
+        bool MoveNext();
+        IDirectXInventoryRow Current { get; }
+    }
+    internal interface IDirectXInventoryRow : IDisposable { }
+    internal sealed record DirectXInventoryState(int VisibleControllers);
+
+    internal static HardwareFact DirectXInventoryFact(DateTimeOffset at,
+        Func<IDirectXInventorySource> openSource, Func<TimeSpan>? elapsed = null)
+    {
+        try
+        {
+            var inventory = ReadDirectXInventory(openSource, elapsed);
+            string scope = $"本次 Win32_VideoController 查詢可見控制器 {inventory.VisibleControllers}；"
+                + "此清單未量測逐卡 feature level／WDDM；空清單不代表全機沒有 GPU。";
+            return new HardwareFact(DirectXKey, CatDisplay, "DirectX 矩陣", scope + "不跑渲染測試。",
+                "張", DirectXInventorySource, FactTrustLevel.Unknown, false, at, null, FactAvailability.Unknown, scope);
+        }
+        catch (Exception error) { return DirectXFailure(at, DirectXInventorySource, error); }
+    }
+
+    // One monotonic cooperative budget covers acquisition, iteration and cleanup. It cannot interrupt blocked calls.
+    // No partial result is returned when any acquisition, budget or cleanup step fails.
+    internal static DirectXInventoryState ReadDirectXInventory(
+        Func<IDirectXInventorySource> openSource, Func<TimeSpan>? elapsed = null)
+    {
+        ArgumentNullException.ThrowIfNull(openSource);
+        Stopwatch? stopwatch = elapsed is null ? Stopwatch.StartNew() : null;
+        TimeSpan last = TimeSpan.Zero;
+        void CheckBudget()
+        {
+            TimeSpan now;
+            try { now = elapsed?.Invoke() ?? stopwatch!.Elapsed; }
+            catch (Exception error) { throw new InvalidDataException("DirectX inventory clock could not be read.", error); }
+            if (now < TimeSpan.Zero || now < last)
+                throw new InvalidDataException("DirectX inventory clock must be monotonic and nonnegative.");
+            last = now;
+            if (now >= DirectXTimeBudget) throw new DirectXBudgetExceededException();
+        }
+
+        IDirectXInventorySource? source = null;
+        IDirectXInventoryCollection? collection = null;
+        IDirectXInventoryEnumerator? enumerator = null;
+        IDirectXInventoryRow? row = null;
+        Exception? operationError = null;
+        List<Exception> cleanupErrors = [];
+        int count = 0;
+        void DisposeOwner(IDisposable? owner)
+        {
+            if (owner is null) return;
+            try { owner.Dispose(); }
+            catch (Exception error) { cleanupErrors.Add(error); }
+            // Always attempt the remaining owners even when disposal or the time check fails.
+            try { CheckBudget(); }
+            catch (Exception error) { cleanupErrors.Add(error); }
+        }
+        try
+        {
+            CheckBudget();
+            source = openSource() ?? throw new InvalidDataException("DirectX inventory source was not created.");
+            CheckBudget();
+            collection = source.GetRows() ?? throw new InvalidDataException("DirectX inventory collection was not created.");
+            CheckBudget();
+            enumerator = collection.GetEnumerator() ?? throw new InvalidDataException("DirectX inventory enumerator was not created.");
+            CheckBudget();
+            while (true)
             {
-                adapters++; hardware++;
-                if (o["DriverVersion"] is string v && v.StartsWith("3", StringComparison.Ordinal)) wddm++;
-                _ = o["AdapterCompatibility"];
+                CheckBudget();
+                bool hasRow = enumerator.MoveNext();
+                CheckBudget();
+                if (!hasRow) break;
+                if (count == DirectXRowLimit) throw new DirectXRowLimitExceededException();
+                row = enumerator.Current ?? throw new InvalidDataException("DirectX inventory row was not created.");
+                CheckBudget();
+                DisposeOwner(row);
+                row = null;
+                if (cleanupErrors.Count > 0) break;
+                count++;
             }
         }
-        catch { return new(0, 0, 0); }
-        return new(adapters, hardware, wddm);
+        catch (Exception error) { operationError = error; }
+        finally
+        {
+            DisposeOwner(row);
+            DisposeOwner(enumerator);
+            DisposeOwner(collection);
+            DisposeOwner(source);
+        }
+        Exception? cleanupError = cleanupErrors.Count switch
+        {
+            0 => null,
+            1 => cleanupErrors[0],
+            _ => new AggregateException(cleanupErrors),
+        };
+        if (cleanupError is not null) throw new DirectXLifecycleException(operationError, cleanupError);
+        if (operationError is not null)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(operationError).Throw();
+        return new(count);
+    }
+
+    internal sealed class DirectXBudgetExceededException() : TimeoutException("DirectX inventory cooperative time budget exceeded.");
+    internal sealed class DirectXRowLimitExceededException() : IOException("DirectX inventory row limit exceeded.");
+    internal sealed class DirectXLifecycleException(Exception? operationError, Exception cleanupError)
+        : Exception("DirectX inventory resource cleanup failed.", operationError ?? cleanupError)
+    {
+        public Exception? OperationError { get; } = operationError;
+        public Exception CleanupError { get; } = cleanupError;
+    }
+
+    private static FactAvailability DirectXReadAvailability(Exception error)
+    {
+        // Only our ownership wrapper is unwrapped. Arbitrary wrappers/aggregates do not prove direct denial.
+        if (error is DirectXLifecycleException failure)
+            return failure.OperationError is null ? FactAvailability.ReadError : DirectXReadAvailability(failure.OperationError);
+        return error is UnauthorizedAccessException or System.Security.SecurityException
+            || error is ManagementException { ErrorCode: ManagementStatus.AccessDenied }
+            || error is System.ComponentModel.Win32Exception { NativeErrorCode: 5 }
+            || error.HResult == unchecked((int)0x80070005)
+            ? FactAvailability.InsufficientPrivilege : FactAvailability.ReadError;
+    }
+
+    private static string DirectXFailureTypes(Exception error) => error is AggregateException aggregate
+        ? string.Join("、", aggregate.InnerExceptions.Select(e => e.GetType().Name)) : error.GetType().Name;
+
+    private static HardwareFact DirectXFailure(DateTimeOffset at, string source, Exception error)
+    {
+        string reason = error is DirectXLifecycleException failure
+            ? failure.OperationError is null
+                ? $"DirectX 清單資源清理失敗（{DirectXFailureTypes(failure.CleanupError)}）；本批未完整確認。"
+                : $"DirectX 清單讀取失敗（{failure.OperationError.GetType().Name}）；資源清理亦失敗（{DirectXFailureTypes(failure.CleanupError)}）。"
+            : $"DirectX 摘要／清單讀取失敗（{error.GetType().Name}）。";
+        if (source == DirectXInventorySource)
+            reason += "五秒與列數限制是協作式檢查，不能中止已阻塞的同步呼叫。";
+        return DirectXUnavailable(at, DirectXReadAvailability(error), source,
+            reason + "不以零值或部分清單代填 feature level／WDDM。");
+    }
+
+    private static HardwareFact DirectXUnavailable(DateTimeOffset at, FactAvailability availability, string source, string reason)
+        => new(DirectXKey, CatDisplay, "DirectX 矩陣", "", "張", source, FactTrustLevel.Unknown, false, at, null, availability, reason);
+
+    private sealed class WmiDirectXSource : IDirectXInventorySource
+    {
+        private readonly ManagementObjectSearcher _searcher = new("root\\CIMV2", DirectXInventoryQuery,
+            new System.Management.EnumerationOptions { ReturnImmediately = true, Rewindable = false, Timeout = DirectXTimeBudget });
+        public IDirectXInventoryCollection GetRows() => new WmiDirectXCollection(_searcher.Get());
+        public void Dispose() => _searcher.Dispose();
+    }
+
+    private sealed class WmiDirectXCollection(ManagementObjectCollection rows) : IDirectXInventoryCollection
+    {
+        public IDirectXInventoryEnumerator GetEnumerator() => new WmiDirectXEnumerator(rows.GetEnumerator());
+        public void Dispose() => rows.Dispose();
+    }
+
+    private sealed class WmiDirectXEnumerator(ManagementObjectCollection.ManagementObjectEnumerator enumerator) : IDirectXInventoryEnumerator
+    {
+        public bool MoveNext() => enumerator.MoveNext();
+        public IDirectXInventoryRow Current => new WmiDirectXRow(enumerator.Current);
+        public void Dispose() => enumerator.Dispose();
+    }
+
+    private sealed class WmiDirectXRow(ManagementBaseObject row) : IDirectXInventoryRow
+    {
+        public void Dispose() => row.Dispose();
     }
 
     public static HardwareFact HotPlugFact(DateTimeOffset at, HotPlugProbe? probe = null)

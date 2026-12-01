@@ -363,3 +363,16 @@ ExportUxFactsService.VerifyFact 的 ev.verify 是呼叫端 schema 結果摘要�
 原 false 的 numeric0 早已由 HardwareFact 正規化為 null，附模型修復警示；原 false 因而結構有效，正常 snapshot 保留與 singleton CLI 的 allPresent=false／exit2 原本就成立。這次直接傳 null 以移除不必要的模型修復警示，不宣稱修好 raw／CLI 零洩漏、snapshot 拒絕或 false exit0 缺陷。true 的既有 exit0 亦保留。Present availability 與 null reason 的 snapshot 省略 schema 仍依原契約；CLI JSON 另有明示 state／reason 的既有契約。
 
 特定 managed LoadExportUx 及其 ExportUxFacts／AllFacts／UI row、HardwareSnapshotService.Create／ToJson 與注入 singleton CliService.Run，各自只支持實際執行到的限定邏輯，不能外推完整 executable collector、桌面、原生硬體矩陣、逐檔重算或完整 EV-012 schema-check CLI。原需求的真 bundle/schema 子命令仍未因 scalar 結果摘要而完成；R364 持久化仍 blocked，DWPD 仍暫緩。保留真實 scoped freshness／保存快照期限政策及已驗 Semver，來源版本維持3.36，不發版或 tag。
+
+## 十項來源摘要與有界盤點（R405–414）
+
+匯出 I18n、審計、遷移、命名查詢、浮水印、密封格式、匯入與治理 DocSingle 只投影呼叫端提供者摘要。
+缺提供者為 NotSupported，供應 null 或無效負計數為 ReadError；直接拒權獨立保留。
+有效摘要為 Reported，真零及旗標依原各項契約保留；不以投影時間冒充來源更新時間。
+I18n 覆蓋率僅接受有限 0–100 百分比，單位 %，未重新執行翻譯、驗簽、匯入、遷移或文件掃描。
+
+DirectX 預設保留 Win32_VideoController 盤點，4096 列／五秒單調鐘協作式預算；
+列數不是 feature level，驅動版本前綴不是 WDDM。完整／空盤點的能力均 Unknown、numeric null。
+Exhaust 預設只盤點 System 中指定 provider 的保留事件，以 at 的 UTC 截止時間查詢，最多 500 筆及一筆已驗證釋放的 lookahead，
+兩秒單調鐘協作式預算。ID 2004 只作低虛擬記憶體警告，不推論實體 RAM、控制代碼耗盡或根因；預設摘要 Unknown、numeric null。
+兩路徑保留操作及清理錯誤，不保證同步原生呼叫可硬取消；未完成逐卡能力或完整資源分類矩陣。

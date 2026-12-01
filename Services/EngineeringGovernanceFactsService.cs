@@ -304,19 +304,45 @@ public static class EngineeringGovernanceFactsService
 
     public static HardwareFact DocSingleFact(DateTimeOffset at, DocSingleProbe? probe = null)
     {
+        const string source = "呼叫端文件摘要提供者（文件範圍／檔案類型／去重規則／來源更新時間未驗證）";
+        const string name = "文件單一來源";
+        if (probe is null)
+            return new HardwareFact(DocSingleKey, Cat, name, "", "份", "文件摘要提供者（未接入）",
+                FactTrustLevel.Unknown, false, at, null, FactAvailability.NotSupported,
+                "未接入文件摘要提供者；本次未盤點指定範圍文件或檢查 HANDOFF 過期狀態，不能確認文件數或殘留數為零");
+
         (int DocFiles, int HandoffLeftovers)? s;
-        try { s = (probe ?? (() => (0, 0)))(); }
-        catch { s = null; }
+        try { s = probe(); }
+        catch (Exception error)
+        {
+            bool denied = error is UnauthorizedAccessException or System.Security.SecurityException
+                || error is System.Management.ManagementException { ErrorCode: System.Management.ManagementStatus.AccessDenied }
+                || error is System.ComponentModel.Win32Exception { NativeErrorCode: 5 }
+                || error.HResult == unchecked((int)0x80070005);
+            return new HardwareFact(DocSingleKey, Cat, name, "", "份", source,
+                FactTrustLevel.Unknown, false, at, null,
+                denied ? FactAvailability.InsufficientPrivilege : FactAvailability.ReadError,
+                $"文件摘要提供者{(denied ? "拒絕存取" : "讀取失敗")}（{error.GetType().Name}）；文件狀態不可讀");
+        }
 
         if (s is null)
-            return Unavailable(at, DocSingleKey, Cat, "文件單一來源", FactAvailability.ReadError, "文件狀態不可讀");
+            return new HardwareFact(DocSingleKey, Cat, name, "", "份", source,
+                FactTrustLevel.Unknown, false, at, null, FactAvailability.ReadError,
+                "文件摘要提供者未回傳結果；文件狀態不可讀");
 
         var (docs, handoffs) = s.Value;
-        return new HardwareFact(DocSingleKey, Cat, "文件單一來源",
-            $"docs 文件 {docs} 份、殘留 HANDOFF {handoffs} 份。" +
+        if (docs < 0 || handoffs < 0)
+            return new HardwareFact(DocSingleKey, Cat, name, "", "份", source,
+                FactTrustLevel.Unknown, false, at, null, FactAvailability.ReadError,
+                "文件摘要提供者回報負的文件數或 HANDOFF 殘留數；拒絕發布計數");
+
+        return new HardwareFact(DocSingleKey, Cat, name,
+            $"提供者回報：docs 文件 {docs} 份、殘留 HANDOFF {handoffs} 份。" +
             "文件單一來源的意義是「同一件事只有一處說」——殘留的交接檔若與 docs 不一致，" +
-            "讀者會拿到舊資訊；本項只陳述計數，不自動合併文件。",
-            "份", "文件清單（唯讀）", FactTrustLevel.Reported, false, at, docs);
+            "讀者會拿到舊資訊；本項只陳述計數，不自動合併文件。" +
+            "倉庫／文件集合身份、docs／HANDOFF 範圍、檔案類型、納入排除與去重規則、殘留／過期判準及來源更新時間未獨立驗證；" +
+            "MeasuredAtUtc 為本次投影時間，不代表來源更新時間。",
+            "份", source, FactTrustLevel.Reported, false, at, docs);
     }
 
     // ── EG-004 corpus 貢獻包 v2 ────────────────────────────────────────

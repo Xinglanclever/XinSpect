@@ -208,31 +208,323 @@ public static class RecoveryInventoryFactsService
 
     public static HardwareFact ExhaustFact(DateTimeOffset at, ExhaustProbe? probe = null)
     {
-        ExhaustState? s; try { s = (probe ?? new ExhaustProbe(ReadExhaust))(); } catch { s = null; }
-        if (s is null) return Unavailable(at, ExhaustKey, CatRecovery, "資源耗盡事件", FactAvailability.ReadError, "資源耗盡事件讀取失敗——不猜耗盡");
-        return new HardwareFact(ExhaustKey, CatRecovery, "資源耗盡事件", $"Resource-Exhaustion 事件 {s.ResourceExhaustionEvents}：記憶體 {s.MemoryEvents}、控制代碼 {s.HandleEvents}。事件是痕跡不是根因。", "筆", "System Resource-Exhaustion-Detector（只讀計數）", FactTrustLevel.Reported, false, at, s.ResourceExhaustionEvents);
+        if (probe is null) return ReadExhaustFact(at);
+        ExhaustState? state;
+        try { state = probe(); }
+        catch (Exception error)
+        {
+            return ExhaustUnavailable(at, ExhaustDirectAvailability(error), ExhaustFailureReason(error));
+        }
+        if (state is null)
+            return ExhaustUnavailable(at, FactAvailability.ReadError, "資源耗盡事件供應摘要未回傳資料；不以零值代填。");
+        if (state.ResourceExhaustionEvents < 0 || state.MemoryEvents < 0 || state.HandleEvents < 0)
+            return ExhaustUnavailable(at, FactAvailability.ReadError, "資源耗盡事件供應摘要有負計數；未發布成功數值。");
+        return new HardwareFact(ExhaustKey, CatRecovery, "資源耗盡事件",
+            $"Resource-Exhaustion 事件 {state.ResourceExhaustionEvents}：記憶體 {state.MemoryEvents}、控制代碼 {state.HandleEvents}。" +
+            "供應摘要的 provider、期間、分類方法與來源更新時間未驗證；事件是痕跡不是根因，筆數不是獨立事故數。",
+            "筆", "呼叫端供應摘要（來源／期間／分類方法未驗證）", FactTrustLevel.Reported, false, at, state.ResourceExhaustionEvents);
     }
 
-    private static ExhaustState ReadExhaust()
+    internal const int ExhaustEventLimit = 500;
+    internal static readonly TimeSpan ExhaustReadTimeout = TimeSpan.FromMilliseconds(250);
+    internal static readonly TimeSpan ExhaustReadBudget = TimeSpan.FromSeconds(2);
+    internal const string ExhaustEventProvider = "Microsoft-Windows-Resource-Exhaustion-Detector";
+    internal sealed record ExhaustInventory(int Events, int LowVirtualMemoryWarnings, DateTimeOffset CutoffUtc, bool HasMore);
+
+    internal interface IExhaustEventReader : IDisposable
     {
-        int total = 0, mem = 0, handle = 0;
+        // null is EOF only. A read timeout or failure must throw, never return a clean empty result.
+        IExhaustEventRecord? ReadEvent(TimeSpan timeout);
+    }
+
+    internal interface IExhaustEventRecord : IDisposable
+    {
+        string? ProviderName { get; }
+        int Id { get; }
+        DateTimeOffset? TimeCreated { get; }
+    }
+
+    internal static string ExhaustEventQuery(DateTimeOffset cutoff)
+        => "*[System[Provider[@Name='" + ExhaustEventProvider + "'] and TimeCreated[@SystemTime <= '" +
+            cutoff.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffffffZ", System.Globalization.CultureInfo.InvariantCulture) + "']]]";
+
+    internal static HardwareFact ReadExhaustFact(DateTimeOffset at,
+        Func<string, IExhaustEventReader>? readerFactory = null, Func<TimeSpan>? elapsed = null)
+    {
+        ExhaustInventory inventory;
+        try { inventory = ReadExhaustEvents(at, readerFactory, elapsed); }
+        catch (Exception error)
+        {
+            return ExhaustUnavailable(at, ExhaustReadAvailability(error), ExhaustFailureReason(error));
+        }
+        string text = $"Resource-Exhaustion provider 事件 {inventory.Events} 筆；其中 ID 2004 低虛擬記憶體警告 {inventory.LowVirtualMemoryWarnings} 筆。" +
+            $"範圍：System 目前保留記錄，事件時間截至 {inventory.CutoffUtc.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss.fffffff", System.Globalization.CultureInfo.InvariantCulture)} UTC；按記錄逆序最多 {ExhaustEventLimit} 筆。" +
+            (inventory.HasMore ? "另有符合記錄未計入（已截斷）。" : "查詢已到尾端；不保證歷史完整。") +
+            "列舉不是原子快照；已清除／覆寫記錄不在範圍。控制代碼事件分類未建立，不以零值代填分類。" +
+            "事件是痕跡不是根因，筆數不是獨立事故數；來源更新時間未知。";
+        // The bounded inventory is real, but this legacy summary's complete handle classification is not implemented.
+        // Both fields keep the counts/scope because EvidenceFactRow displays the reason for Unknown facts.
+        return new HardwareFact(ExhaustKey, CatRecovery, "資源耗盡事件", text, "筆",
+            "System／Microsoft-Windows-Resource-Exhaustion-Detector（EventLogReader 唯讀盤點；來源更新時間未知）",
+            FactTrustLevel.Reported, false, at, null, FactAvailability.Unknown, text);
+    }
+
+    /// <summary>Reads at most 500 retained provider records plus one owned lookahead record.
+    /// ID 2004 means a low-virtual-memory warning, not physical RAM exhaustion or a root cause.
+    /// See the Microsoft memory-leak troubleshooting specification sealed with the R408 candidate.
+    /// The single monotonic two-second budget is cooperative: no native call is hard-cancelled,
+    /// no worker/retry is created, and acquired resources are cleaned even after expiry.</summary>
+    internal static ExhaustInventory ReadExhaustEvents(DateTimeOffset cutoff,
+        Func<string, IExhaustEventReader>? readerFactory = null, Func<TimeSpan>? elapsed = null)
+    {
+        var budget = new ExhaustElapsedBudget(elapsed);
+        IExhaustEventReader? reader = null;
+        ExhaustFailure? primary = null;
+        List<ExhaustFailure> cleanup = [];
+        List<ExhaustFailure> supervision = [];
+        int count = 0, warnings = 0;
+        bool hasMore = false;
+        string stage = "QueryBefore";
+
+        void CheckCleanupBudget(string boundary)
+        {
+            try { budget.Check(); }
+            catch (Exception error) { supervision.Add(new(boundary, error)); }
+        }
+        void CloseOwned(IDisposable resource, string owner)
+        {
+            CheckCleanupBudget(owner + "DisposeBefore");
+            try { resource.Dispose(); }
+            catch (Exception error) { cleanup.Add(new(owner + "Dispose", error)); }
+            CheckCleanupBudget(owner + "DisposeAfter");
+        }
+        void CapturePrimary(Exception error)
+        {
+            if (error is ExhaustReadException ownedFailure)
+            {
+                primary = ownedFailure.Primary;
+                cleanup.AddRange(ownedFailure.CleanupFailures);
+                supervision.AddRange(ownedFailure.SupervisionFailures);
+            }
+            else primary = new(stage, error); // Never unwrap an ordinary exception's InnerException.
+        }
+
         try
         {
-            var q = new System.Diagnostics.Eventing.Reader.EventLogQuery("System", System.Diagnostics.Eventing.Reader.PathType.LogName,
-                "*[System[Provider[@Name='Microsoft-Windows-Resource-Exhaustion-Detector']]]") { ReverseDirection = true };
-            using var r = new System.Diagnostics.Eventing.Reader.EventLogReader(q);
-            for (int i = 0; i < 500; i++)
+            budget.Check();
+            string query = ExhaustEventQuery(cutoff);
+            stage = "QueryAfter"; budget.Check();
+            stage = "OpenBefore"; budget.Check();
+            stage = "Open";
+            reader = (readerFactory ?? (queryText => new SystemExhaustEventReader(queryText)))(query);
+            if (reader is null) throw new InvalidDataException("Resource-exhaustion reader was not provided.");
+            stage = "OpenAfter"; budget.Check();
+            for (int index = 0; index <= ExhaustEventLimit; index++)
             {
-                using var e = r.ReadEvent(); if (e is null) break;
-                total++;
-                string? msg = e.Properties.Count > 0 ? e.Properties[0].Value?.ToString() : null;
-                if (msg?.Contains("memory", StringComparison.OrdinalIgnoreCase) == true) mem++;
-                else if (msg?.Contains("handle", StringComparison.OrdinalIgnoreCase) == true) handle++;
+                IExhaustEventRecord? record = null;
+                try
+                {
+                    stage = "ReadBefore";
+                    TimeSpan timeout = budget.NextReadTimeout();
+                    stage = "Read"; record = reader.ReadEvent(timeout);
+                    stage = "ReadAfter"; budget.Check();
+                    if (record is null)
+                    {
+                        stage = "Eof"; budget.Check();
+                        break;
+                    }
+                    stage = "ProviderBefore"; budget.Check();
+                    stage = "Provider"; string? provider = record.ProviderName;
+                    stage = "ProviderAfter"; budget.Check();
+                    if (!string.Equals(provider, ExhaustEventProvider, StringComparison.Ordinal))
+                        throw new InvalidDataException("Resource-exhaustion provider metadata does not match the query.");
+                    stage = "IdBefore"; budget.Check();
+                    stage = "Id"; int id = record.Id;
+                    stage = "IdAfter"; budget.Check();
+                    // EventLog's system EventID is a UInt16 (upstream NativeWrapper.EvtRender system properties).
+                    if ((uint)id > ushort.MaxValue)
+                        throw new InvalidDataException("Resource-exhaustion event identifier is outside the native UInt16 range.");
+                    stage = "TimeBefore"; budget.Check();
+                    stage = "Time"; DateTimeOffset? created = record.TimeCreated;
+                    stage = "TimeAfter"; budget.Check();
+                    if (created is null || created.Value > cutoff)
+                        throw new InvalidDataException("Resource-exhaustion event time is missing or beyond the query cutoff.");
+                    if (index == ExhaustEventLimit) hasMore = true;
+                    else
+                    {
+                        count++;
+                        if (id == 2004) warnings++;
+                    }
+                    stage = "CountAfter"; budget.Check();
+                }
+                finally
+                {
+                    // Includes the 501st record and a record returned just before the budget expires.
+                    if (record is not null) CloseOwned(record, "Record");
+                }
+                if (hasMore || cleanup.Count != 0 || supervision.Count != 0) break;
             }
         }
-        catch { return new(0, 0, 0); }
-        return new(total, mem, handle);
+        catch (Exception error) { CapturePrimary(error); }
+        finally
+        {
+            if (reader is not null) CloseOwned(reader, "Reader");
+        }
+        // Also observe failure paths where Open threw before returning an owned reader.
+        CheckCleanupBudget("CompletionAfter");
+        if (primary is not null || cleanup.Count != 0 || supervision.Count != 0)
+            throw new ExhaustReadException(primary, cleanup.ToArray(), supervision.ToArray());
+        return new(count, warnings, cutoff.ToUniversalTime(), hasMore);
     }
+
+    private sealed class ExhaustElapsedBudget
+    {
+        private readonly Func<TimeSpan> _elapsed;
+        private TimeSpan? _previous;
+        internal ExhaustElapsedBudget(Func<TimeSpan>? elapsed)
+        {
+            long start = Stopwatch.GetTimestamp();
+            _elapsed = elapsed ?? (() => Stopwatch.GetElapsedTime(start));
+        }
+        private TimeSpan Remaining()
+        {
+            TimeSpan now;
+            try { now = _elapsed(); }
+            catch (Exception error) { throw new ExhaustClockPolicyException(error); }
+            if (now < TimeSpan.Zero || _previous is { } previous && now < previous)
+                throw new ExhaustClockPolicyException(null);
+            _previous = now;
+            if (now >= ExhaustReadBudget) throw new ExhaustBudgetExceededException();
+            return ExhaustReadBudget - now;
+        }
+        internal void Check() => _ = Remaining();
+        internal TimeSpan NextReadTimeout()
+        {
+            TimeSpan remaining = Remaining();
+            return remaining < ExhaustReadTimeout ? remaining : ExhaustReadTimeout;
+        }
+    }
+
+    internal sealed class ExhaustBudgetExceededException() : TimeoutException("Resource-exhaustion cooperative read budget exceeded.");
+    internal sealed class ExhaustClockPolicyException(Exception? clockError)
+        : Exception("Resource-exhaustion elapsed clock failed its policy.")
+    {
+        public Exception? ClockError { get; } = clockError;
+    }
+    internal sealed record ExhaustFailure(string Stage, Exception Error);
+    internal sealed class ExhaustReadException : Exception
+    {
+        internal ExhaustReadException(ExhaustFailure? primary, ExhaustFailure[] cleanup, ExhaustFailure[] supervision)
+            : base("Resource-exhaustion event read did not complete.")
+        {
+            Primary = primary;
+            CleanupFailures = Array.AsReadOnly(cleanup);
+            SupervisionFailures = Array.AsReadOnly(supervision);
+        }
+        public ExhaustFailure? Primary { get; }
+        public IReadOnlyList<ExhaustFailure> CleanupFailures { get; }
+        public IReadOnlyList<ExhaustFailure> SupervisionFailures { get; }
+    }
+
+    private sealed class SystemExhaustEventReader : IExhaustEventReader
+    {
+        private readonly System.Diagnostics.Eventing.Reader.EventLogReader _reader;
+        internal SystemExhaustEventReader(string query)
+        {
+            var log = new System.Diagnostics.Eventing.Reader.EventLogQuery("System", System.Diagnostics.Eventing.Reader.PathType.LogName, query)
+                { ReverseDirection = true, TolerateQueryErrors = false };
+            _reader = new(log);
+            try { _reader.BatchSize = 1; }
+            catch (Exception error)
+            {
+                List<ExhaustFailure> cleanup = [];
+                try { _reader.Dispose(); }
+                catch (Exception cleanupError) { cleanup.Add(new("ReaderDispose", cleanupError)); }
+                throw new ExhaustReadException(new("ReaderSetup", error), cleanup.ToArray(), []);
+            }
+        }
+        public IExhaustEventRecord? ReadEvent(TimeSpan timeout)
+        {
+            // .NET EvtNext maps only ERROR_NO_MORE_ITEMS to EOF; timeout errors throw.
+            var record = _reader.ReadEvent(timeout);
+            if (record is null) return null;
+            try { return new SystemExhaustEventRecord(record); }
+            catch (Exception error)
+            {
+                List<ExhaustFailure> cleanup = [];
+                try { record.Dispose(); }
+                catch (Exception cleanupError) { cleanup.Add(new("RecordDispose", cleanupError)); }
+                throw new ExhaustReadException(new("RecordWrap", error), cleanup.ToArray(), []);
+            }
+        }
+        public void Dispose() => _reader.Dispose();
+    }
+
+    private sealed class SystemExhaustEventRecord(System.Diagnostics.Eventing.Reader.EventRecord record) : IExhaustEventRecord
+    {
+        public string? ProviderName => record.ProviderName;
+        public int Id => record.Id;
+        public DateTimeOffset? TimeCreated
+        {
+            get
+            {
+                var created = record.TimeCreated;
+                if (created is null) return null;
+                if (created.Value.Kind == DateTimeKind.Unspecified)
+                    throw new InvalidDataException("Resource-exhaustion event time has no UTC/local interpretation.");
+                return new DateTimeOffset(created.Value).ToUniversalTime();
+            }
+        }
+        public void Dispose() => record.Dispose();
+    }
+
+    private static FactAvailability ExhaustDirectAvailability(Exception error)
+        => error is UnauthorizedAccessException or System.Security.SecurityException
+            || error is System.ComponentModel.Win32Exception { NativeErrorCode: 5 }
+            || error.HResult == unchecked((int)0x80070005)
+            ? FactAvailability.InsufficientPrivilege : FactAvailability.ReadError;
+
+    private static FactAvailability ExhaustReadAvailability(Exception error)
+    {
+        if (error is not ExhaustReadException failure) return ExhaustDirectAvailability(error);
+        if (failure.Primary?.Error is ExhaustClockPolicyException
+            || failure.SupervisionFailures.Any(item => item.Error is ExhaustClockPolicyException))
+            return FactAvailability.ReadError;
+        return failure.Primary is { } primary ? ExhaustDirectAvailability(primary.Error) : FactAvailability.ReadError;
+    }
+
+    private static string ExhaustErrorName(Exception error)
+    {
+        string name = error.GetType().Name;
+        return name.Length <= 48 ? name : name[..48];
+    }
+
+    private static string ExhaustFailureReason(Exception error)
+    {
+        const string prefix = "資源耗盡事件未完整確認；不以零值或部分計數代填。";
+        if (error is not ExhaustReadException failure)
+            return prefix + $" 供應摘要失敗：{ExhaustErrorName(error)}。";
+        string reason = prefix;
+        if (failure.Primary is { } primary)
+            reason += $" 主失敗 {primary.Stage}/{ExhaustErrorName(primary.Error)}。";
+        if (failure.CleanupFailures.Count != 0)
+            reason += $" 清理失敗 {failure.CleanupFailures.Count}：" +
+                string.Join("、", failure.CleanupFailures.Select(item => item.Stage + "/" + ExhaustErrorName(item.Error))) + "。";
+        if (failure.SupervisionFailures.Count != 0)
+        {
+            var first = failure.SupervisionFailures.FirstOrDefault(item => item.Error is ExhaustClockPolicyException)
+                ?? failure.SupervisionFailures[0];
+            reason += $" 預算／時鐘檢查失敗 {failure.SupervisionFailures.Count}：{first.Stage}/{ExhaustErrorName(first.Error)}。";
+        }
+        if (failure.Primary?.Error is ExhaustClockPolicyException
+            || failure.SupervisionFailures.Any(item => item.Error is ExhaustClockPolicyException))
+            reason += "elapsed 時鐘為負、倒退或讀取失敗；狀態 ReadError，原失敗與清理資訊仍保留。";
+        return reason + "兩秒為協作式檢查，未硬取消在途操作。";
+    }
+
+    private static HardwareFact ExhaustUnavailable(DateTimeOffset at, FactAvailability availability, string reason)
+        => new(ExhaustKey, CatRecovery, "資源耗盡事件", "", "筆", "資源耗盡事件來源（唯讀；失敗不代填）",
+            FactTrustLevel.Unknown, false, at, null, availability, reason);
 
     public static HardwareFact ProcessIoFact(DateTimeOffset at, ProcessIoProbe? probe = null)
     {

@@ -99,134 +99,241 @@ public static class ExportUxFactsService
 
     public static HardwareFact AuditTimelineFact(DateTimeOffset at, AuditTimelineProbe? probe = null)
     {
-        (int Entries, bool HashChained)? s;
-        try { s = (probe ?? (() => (0, false)))(); }
-        catch { s = null; }
+        const string source = "呼叫端審計鏈摘要提供者（紀錄範圍、鏈驗證方法與來源更新時間未驗證）";
+        const string name = "審計鏈時間軸";
+        if (probe is null)
+            return SummaryUnavailable(at, AuditTimelineKey, name, "筆", source, FactAvailability.NotSupported,
+                "未接入審計鏈摘要提供者；本次未載入日誌或重算鏈雜湊");
 
-        if (s is null || s.Value.Entries == 0)
-            return Unavailable(at, AuditTimelineKey, CatEv, "審計鏈時間軸", FactAvailability.NotApplicable,
-                "沒有審計條目——不畫空時間軸");
+        (int Entries, bool HashChained)? s;
+        try { s = probe(); }
+        catch (Exception error)
+        {
+            return SummaryUnavailable(at, AuditTimelineKey, name, "筆", source, FactAvailability.ReadError, "", error);
+        }
+        if (s is null)
+            return SummaryUnavailable(at, AuditTimelineKey, name, "筆", source, FactAvailability.ReadError,
+                "審計鏈摘要提供者未回傳結果；審計條目與鏈狀態不可讀");
 
         var (entries, chained) = s.Value;
-        return new HardwareFact(AuditTimelineKey, CatEv, "審計鏈時間軸",
-            $"審計條目 {entries} 筆、雜湊鏈={(chained ? "完整" : "斷裂或未啟用")}。" +
-            "<b>與 EvidenceTimeline 並存不重疊</b>：Timeline 是事件呈現，" +
-            "審計鏈是不可否認中繼資料——兩者刻意分開，不互相取代。",
-            "筆", "AuditLogService（唯讀）", FactTrustLevel.Reported, false, at, entries);
+        if (entries < 0)
+            return SummaryUnavailable(at, AuditTimelineKey, name, "筆", source, FactAvailability.ReadError,
+                "審計鏈摘要提供者回報負的審計條目數；拒絕發布計數");
+        if (entries == 0)
+            return SummaryUnavailable(at, AuditTimelineKey, name, "筆", source, FactAvailability.NotApplicable,
+                "提供者回報範圍沒有審計條目——不畫空時間軸；本摘要未驗證該範圍或鏈完整性");
+
+        return new HardwareFact(AuditTimelineKey, CatEv, name,
+            $"提供者回報審計條目 {entries} 筆、雜湊鏈旗標={(chained ? "完整" : "斷裂或未啟用")}。" +
+            "<b>與 EvidenceTimeline 並存不重疊</b>：Timeline 是事件呈現，審計鏈記錄串接關係，" +
+            "兩者刻意分開，不互相取代；雜湊鏈不等於數位簽章或不可否認性認證。" +
+            "本摘要未載入日誌或重算雜湊；紀錄範圍、驗證方法與來源更新時間未獨立驗證，MeasuredAtUtc 為本次投影時間。",
+            "筆", source, FactTrustLevel.Reported, false, at, entries);
     }
 
     // ── EV-014 schema 遷移器 ───────────────────────────────────────────
 
     public static HardwareFact MigrateFact(DateTimeOffset at, MigrateProbe? probe = null)
     {
-        (int FromVersion, int ToVersion, bool Reversible)? s;
-        try { s = (probe ?? (() => (0, 0, false)))(); }
-        catch { s = null; }
+        const string source = "呼叫端 schema 遷移摘要提供者（schema 身份、版本、可逆性、方法與來源更新時間未驗證）";
+        const string name = "schema 遷移器";
+        if (probe is null)
+            return SummaryUnavailable(at, MigrateKey, name, "", source, FactAvailability.NotSupported,
+                "未接入 schema 遷移摘要提供者；本次未讀取 schema 或執行遷移");
 
-        if (s is null || s.Value.ToVersion == 0)
-            return Unavailable(at, MigrateKey, CatEv, "schema 遷移器", FactAvailability.NotApplicable,
-                "沒有可遷移的 schema——不需遷移不代表已是最新");
+        (int FromVersion, int ToVersion, bool Reversible)? s;
+        try { s = probe(); }
+        catch (Exception error)
+        {
+            return SummaryUnavailable(at, MigrateKey, name, "", source, FactAvailability.ReadError, "", error);
+        }
+        if (s is null)
+            return SummaryUnavailable(at, MigrateKey, name, "", source, FactAvailability.ReadError,
+                "schema 遷移摘要提供者未回傳結果；遷移狀態不可讀");
 
         var (from, to, reversible) = s.Value;
-        return new HardwareFact(MigrateKey, CatEv, "schema 遷移器",
-            $"v{from}→v{to}、可逆={(reversible ? "是" : "否")}。" +
+        if (from < 0 || to < 0)
+            return SummaryUnavailable(at, MigrateKey, name, "", source, FactAvailability.ReadError,
+                "schema 遷移摘要提供者回報負的來源或目標版本；拒絕發布版本數值");
+        if (to == 0)
+            return SummaryUnavailable(at, MigrateKey, name, "", source, FactAvailability.NotApplicable,
+                "提供者回報目標版本為零，沿用沒有可遷移的 schema 狀態；不需遷移不代表已是最新，本摘要未驗證實際遷移路徑");
+
+        return new HardwareFact(MigrateKey, CatEv, name,
+            $"提供者回報 v{from}→v{to}、可逆旗標={(reversible ? "是" : "否")}。" +
             "<b>升級不可逆要聲明</b>：schema 升級若丟棄舊欄位，降版會讀不回來——" +
-            "本項明示可逆性，不假裝升級無痛。",
-            "", "schema 遷移（唯讀宣告）", FactTrustLevel.Reported, false, at, to);
+            "本項保留提供者的可逆性聲明，不假裝升級無痛。" +
+            "本摘要未讀取 schema 或執行遷移；schema 身份、版本支援、可逆性、方法與來源更新時間未獨立驗證，MeasuredAtUtc 為本次投影時間。",
+            "", source, FactTrustLevel.Reported, false, at, to);
     }
 
     // ── EV-015 命名查詢視圖 ────────────────────────────────────────────
 
     public static HardwareFact NamedQueryFact(DateTimeOffset at, NamedQueryProbe? probe = null)
     {
-        (int Profiles, bool ViaWriteGate)? s;
-        try { s = (probe ?? (() => (0, false)))(); }
-        catch { s = null; }
+        const string source = "呼叫端命名查詢摘要提供者（查詢範圍、持久化、實際 WriteGate 與來源更新時間未驗證）";
+        const string name = "命名查詢視圖";
+        if (probe is null)
+            return SummaryUnavailable(at, NamedQueryKey, name, "個", source, FactAvailability.NotSupported,
+                "未接入命名查詢摘要提供者；本次未盤點查詢視圖或檢查寫入閘門");
 
+        (int Profiles, bool ViaWriteGate)? s;
+        try { s = probe(); }
+        catch (Exception error)
+        {
+            return SummaryUnavailable(at, NamedQueryKey, name, "個", source, FactAvailability.ReadError, "", error);
+        }
         if (s is null)
-            return Unavailable(at, NamedQueryKey, CatEv, "命名查詢視圖", FactAvailability.ReadError, "查詢視圖不可讀");
+            return SummaryUnavailable(at, NamedQueryKey, name, "個", source, FactAvailability.ReadError,
+                "命名查詢摘要提供者未回傳結果；查詢視圖不可讀");
 
         var (profiles, gate) = s.Value;
-        return new HardwareFact(NamedQueryKey, CatEv, "命名查詢視圖",
-            $"已存查詢視圖 {profiles} 個、寫入經閘門={(gate ? "是" : "否")}。" +
-            "查詢視圖是<b>使用者資產</b>——持久化是寫入，經 WriteGate 留痕；" +
-            "視圖不改變查詢語意，只記住條件。",
-            "個", "查詢視圖（經寫入閘門）", FactTrustLevel.Reported, false, at, profiles);
+        if (profiles < 0)
+            return SummaryUnavailable(at, NamedQueryKey, name, "個", source, FactAvailability.ReadError,
+                "命名查詢摘要提供者回報負的視圖數；拒絕發布計數");
+
+        return new HardwareFact(NamedQueryKey, CatEv, name,
+            $"提供者回報已存查詢視圖 {profiles} 個、寫入經閘門旗標={(gate ? "是" : "否")}。" +
+            "查詢視圖是<b>使用者資產</b>——持久化是寫入，應經 WriteGate 留痕；" +
+            "視圖不改變查詢語意，只記住條件。" +
+            "本摘要未盤點視圖或執行寫入；查詢範圍、持久化、實際閘門與來源更新時間未獨立驗證，MeasuredAtUtc 為本次投影時間。",
+            "個", source, FactTrustLevel.Reported, false, at, profiles);
     }
 
     // ── EV-016 報告浮水印 ──────────────────────────────────────────────
 
     public static HardwareFact WatermarkFact(DateTimeOffset at, WatermarkProbe? probe = null)
     {
-        (bool HasWatermark, string Text)? s;
-        try { s = (probe ?? (() => (false, "")))(); }
-        catch { s = null; }
+        const string source = "呼叫端浮水印摘要提供者（報告身份、設定適用範圍、渲染結果與來源更新時間未驗證）";
+        const string name = "報告浮水印";
+        if (probe is null)
+            return SummaryUnavailable(at, WatermarkKey, name, "", source, FactAvailability.NotSupported,
+                "未接入浮水印摘要提供者；本次未讀取或渲染報告，不能確認未設浮水印");
 
+        (bool HasWatermark, string Text)? s;
+        try { s = probe(); }
+        catch (Exception error)
+        {
+            return SummaryUnavailable(at, WatermarkKey, name, "", source, FactAvailability.ReadError, "", error);
+        }
         if (s is null)
-            return Unavailable(at, WatermarkKey, CatEv, "報告浮水印", FactAvailability.ReadError, "浮水印狀態不可讀");
+            return SummaryUnavailable(at, WatermarkKey, name, "", source, FactAvailability.ReadError,
+                "浮水印摘要提供者未回傳結果；浮水印狀態不可讀");
 
         var (has, text) = s.Value;
-        return new HardwareFact(WatermarkKey, CatEv, "報告浮水印",
-            has ? $"已設浮水印「{text}」（送審正式化）。" : "未設浮水印。",
-            "", "報告渲染（唯讀）", FactTrustLevel.Reported, false, at, has ? 1 : 0);
+        return new HardwareFact(WatermarkKey, CatEv, name,
+            (has ? $"提供者回報已設浮水印「{text}」（設定摘要）。" : "提供者回報未設浮水印。") +
+            "本摘要未讀取或渲染報告；報告身份、設定適用範圍、實際顯示與來源更新時間未獨立驗證，MeasuredAtUtc 為本次投影時間。",
+            "", source, FactTrustLevel.Reported, false, at, has ? 1 : 0);
     }
 
     // ── EV-017 多語系報告 ──────────────────────────────────────────────
 
     public static HardwareFact I18nReportFact(DateTimeOffset at, I18nProbe? probe = null)
     {
+        const string source = "呼叫端多語系報告摘要提供者（可用語言、報告／語言範圍、字串分母、方法與來源更新時間未驗證）";
+        const string name = "多語系報告";
+        if (probe is null)
+            return new HardwareFact(I18nReportKey, CatEv, name, "", "%", "多語系報告摘要提供者（未接入）",
+                FactTrustLevel.Unknown, false, at, null, FactAvailability.NotSupported,
+                "未接入多語系報告摘要提供者；本次未計算指定報告／語言範圍的翻譯覆蓋率，不能確認可用語言數或覆蓋率為零");
+
         (int Languages, double CoveragePercent)? s;
-        try { s = (probe ?? (() => (1, 0)))(); }
-        catch { s = null; }
+        try { s = probe(); }
+        catch (Exception error)
+        {
+            bool denied = error is UnauthorizedAccessException or System.Security.SecurityException
+                || error is System.Management.ManagementException { ErrorCode: System.Management.ManagementStatus.AccessDenied }
+                || error is System.ComponentModel.Win32Exception { NativeErrorCode: 5 }
+                || error.HResult == unchecked((int)0x80070005);
+            return new HardwareFact(I18nReportKey, CatEv, name, "", "%", source,
+                FactTrustLevel.Unknown, false, at, null,
+                denied ? FactAvailability.InsufficientPrivilege : FactAvailability.ReadError,
+                $"多語系報告摘要提供者{(denied ? "拒絕存取" : "讀取失敗")}（{error.GetType().Name}）；報告語言狀態不可讀");
+        }
 
         if (s is null)
-            return Unavailable(at, I18nReportKey, CatEv, "多語系報告", FactAvailability.ReadError, "報告語言狀態不可讀");
+            return new HardwareFact(I18nReportKey, CatEv, name, "", "%", source,
+                FactTrustLevel.Unknown, false, at, null, FactAvailability.ReadError,
+                "多語系報告摘要提供者未回傳結果；報告語言狀態不可讀");
 
         var (langs, cov) = s.Value;
-        return new HardwareFact(I18nReportKey, CatEv, "多語系報告",
-            $"語言 {langs} 種、翻譯覆蓋率 {cov:0.#}%。" +
+        if (langs < 0 || !double.IsFinite(cov) || cov < 0 || cov > 100)
+            return new HardwareFact(I18nReportKey, CatEv, name, "", "%", source,
+                FactTrustLevel.Unknown, false, at, null, FactAvailability.ReadError,
+                "多語系報告摘要提供者回報無效語言數或覆蓋率（語言數須非負、百分比須為 0–100 的有限值）；拒絕發布數值");
+
+        return new HardwareFact(I18nReportKey, CatEv, name,
+            $"提供者回報語言 {langs} 種、翻譯覆蓋率 {cov:0.#}%。" +
             "<b>翻譯覆蓋率守門</b>：未收錄的字串會回退原文（不是顯示空白）——" +
-            "覆蓋率低不代表報告不可用，但要如實標示，不假裝全翻譯。",
-            "種", "報告語言（唯讀）", FactTrustLevel.Reported, false, at, cov);
+            "覆蓋率低不代表報告不可用，但要如實標示，不假裝全翻譯。" +
+            "實際可用語言、指定報告／語言範圍、字串分母與計算方法及來源更新時間未獨立驗證；" +
+            "MeasuredAtUtc 為本次投影時間，不代表來源更新時間。",
+            "%", source, FactTrustLevel.Reported, false, at, cov);
     }
 
     // ── EV-018 .xinsig 密封格式 ────────────────────────────────────────
 
     public static HardwareFact XinSigFact(DateTimeOffset at, XinSigProbe? probe = null)
     {
-        (bool Signed, bool Verifiable)? s;
-        try { s = (probe ?? (() => (false, false)))(); }
-        catch { s = null; }
+        const string source = "呼叫端密封格式摘要提供者（套件身份、格式、簽署者、可驗證性與來源更新時間未驗證）";
+        const string name = ".xinsig 密封格式";
+        if (probe is null)
+            return SummaryUnavailable(at, XinSigKey, name, "", source, FactAvailability.NotSupported,
+                "未接入密封格式摘要提供者；本次未讀取套件或驗證數位簽章");
 
+        (bool Signed, bool Verifiable)? s;
+        try { s = probe(); }
+        catch (Exception error)
+        {
+            return SummaryUnavailable(at, XinSigKey, name, "", source, FactAvailability.ReadError, "", error);
+        }
         if (s is null)
-            return Unavailable(at, XinSigKey, CatEv, ".xinsig 密封格式", FactAvailability.ReadError, "密封狀態不可讀");
+            return SummaryUnavailable(at, XinSigKey, name, "", source, FactAvailability.ReadError,
+                "密封格式摘要提供者未回傳結果；密封狀態不可讀");
 
         var (signed, verifiable) = s.Value;
-        return new HardwareFact(XinSigKey, CatEv, ".xinsig 密封格式",
-            $"密封 zip＋簽章={(signed ? "有" : "無")}、內建驗證={(verifiable ? "有" : "無")}。" +
-            "<b>格式 spec 公開</b>：接收方不需本工具即可驗證；簽章證明內容完整與來源，" +
-            "不證明內容正確。",
-            "", "密封格式（唯讀）", FactTrustLevel.Reported, false, at, signed ? 1 : 0);
+        return new HardwareFact(XinSigKey, CatEv, name,
+            $"提供者回報密封 zip＋簽章旗標={(signed ? "有" : "無")}、內建驗證旗標={(verifiable ? "有" : "無")}。" +
+            "<b>格式 spec 公開</b>、接收方可獨立驗證是設計要求；本摘要未讀取套件、驗簽或確認簽署者。" +
+            "簽章即使有效也不證明內容正確；套件身份、格式、可驗證性與來源更新時間未獨立驗證，MeasuredAtUtc 為本次投影時間。",
+            "", source, FactTrustLevel.Reported, false, at, signed ? 1 : 0);
     }
 
     // ── EV-020 統一匯入框架 ────────────────────────────────────────────
 
     public static HardwareFact ImportFact(DateTimeOffset at, ImportProbe? probe = null)
     {
-        (int Sources, int ImportedFacts)? s;
-        try { s = (probe ?? (() => (0, 0)))(); }
-        catch { s = null; }
+        const string source = "呼叫端外部匯入摘要提供者（來源身份、格式、範圍、完整性與來源更新時間未驗證）";
+        const string name = "統一匯入框架";
+        if (probe is null)
+            return SummaryUnavailable(at, ImportKey, name, "筆", source, FactAvailability.NotSupported,
+                "未接入外部匯入摘要提供者；本次未讀取或解析外部來源");
 
-        if (s is null || s.Value.Sources == 0)
-            return Unavailable(at, ImportKey, CatEv, "統一匯入框架", FactAvailability.NotApplicable,
-                "沒有可匯入的來源（HWiNFO／AIDA64 CSV）——不從缺來源推論");
+        (int Sources, int ImportedFacts)? s;
+        try { s = probe(); }
+        catch (Exception error)
+        {
+            return SummaryUnavailable(at, ImportKey, name, "筆", source, FactAvailability.ReadError, "", error);
+        }
+        if (s is null)
+            return SummaryUnavailable(at, ImportKey, name, "筆", source, FactAvailability.ReadError,
+                "外部匯入摘要提供者未回傳結果；匯入狀態不可讀");
 
         var (sources, facts) = s.Value;
-        return new HardwareFact(ImportKey, CatEv, "統一匯入框架",
-            $"來源 {sources} 個、匯入事實 {facts} 筆。" +
-            "<b>匯入值 Unknown 起步、不覆蓋本機值</b>：外部工具的數字來源可疑，" +
-            "一律標未確認；與本機實測衝突時<b>保留兩者</b>讓人判讀，不靜默覆蓋。",
-            "筆", "外部 CSV 匯入（唯讀）", FactTrustLevel.Reported, false, at, facts);
+        if (sources < 0 || facts < 0)
+            return SummaryUnavailable(at, ImportKey, name, "筆", source, FactAvailability.ReadError,
+                "外部匯入摘要提供者回報負的來源或事實數；拒絕發布計數");
+        if (sources == 0)
+            return SummaryUnavailable(at, ImportKey, name, "筆", source, FactAvailability.NotApplicable,
+                "提供者回報沒有可匯入的來源；不從缺來源推論，本摘要未盤點或解析檔案");
+
+        return new HardwareFact(ImportKey, CatEv, name,
+            $"提供者回報來源 {sources} 個、匯入事實 {facts} 筆。" +
+            "<b>匯入值 Unknown 起步、不覆蓋本機值</b>是匯入政策；與本機實測衝突時應<b>保留兩者</b>供判讀，不靜默覆蓋。" +
+            "本摘要只接收計數，未讀取、解析或評估匯入值，也未驗證該政策已執行；" +
+            "來源身份、格式、範圍、完整性與來源更新時間未獨立驗證，MeasuredAtUtc 為本次投影時間。",
+            "筆", source, FactTrustLevel.Reported, false, at, facts);
     }
 
     // ── UX-002 資料年齡徽章 ────────────────────────────────────────────
@@ -322,7 +429,19 @@ public static class ExportUxFactsService
 
     // ──────────────────────────── helper ────────────────────────────
 
-    private static HardwareFact Unavailable(DateTimeOffset at, string key, string category, string name,
-        FactAvailability availability, string reason)
-        => new(key, category, name, "", "", "本機唯讀探測", FactTrustLevel.Unknown, false, at, null, availability, reason);
+    private static HardwareFact SummaryUnavailable(DateTimeOffset at, string key, string name, string unit, string source,
+        FactAvailability availability, string reason, Exception? error = null)
+    {
+        if (error is not null)
+        {
+            bool denied = error is UnauthorizedAccessException or System.Security.SecurityException
+                || error is System.Management.ManagementException { ErrorCode: System.Management.ManagementStatus.AccessDenied }
+                || error is System.ComponentModel.Win32Exception { NativeErrorCode: 5 }
+                || error.HResult == unchecked((int)0x80070005);
+            availability = denied ? FactAvailability.InsufficientPrivilege : FactAvailability.ReadError;
+            reason = $"{name}摘要提供者{(denied ? "拒絕存取" : "讀取失敗")}（{error.GetType().Name}）；本摘要未取得可確認的結果";
+        }
+        return new HardwareFact(key, CatEv, name, "", unit, source, FactTrustLevel.Unknown, false, at, null, availability, reason);
+    }
+
 }

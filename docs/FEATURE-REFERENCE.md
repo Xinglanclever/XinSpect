@@ -1204,7 +1204,7 @@ CLI 有 12 個旗標，全部離線：
 | `eg.mixarch` | 混合架構的測試覆蓋 | 標記平台 | ARM64／x64 差異 |
 | `eg.arm64` | ARM64 建置與測試狀態 | 讀管線 | 跨架構可攜性 |
 | `eg.winbranch` | Windows 分支的相容性 | 版本清單 | 作業系統覆蓋 |
-| `eg.docsingle` | 文件單一來源檢查 | 比對重複敘述 | 文件漂移 |
+| `eg.docsingle` | 文件計數摘要 | 呼叫端提供者回報；缺提供者 NotSupported | 未執行去重／合併／過期掃描 |
 | `eg.docslinks` | 文件連結檢查 | 逐連結解析 | 斷鏈 |
 | `eg.knowledge` | 知識庫條目的完整性 | 逐條比對 | 決策可追溯 |
 | `eg.keyapi` | 事實鍵 API 的穩定性 | 比對目錄與程式 | 鍵改名 |
@@ -1231,23 +1231,23 @@ CLI 有 12 個旗標，全部離線：
 | `ev.pdf` | PDF 匯出的版面與內容 | 逐頁檢查 | 報告交付 |
 | `ev.pack` | 證據套件的組成與雜湊 | 逐檔計算 | 可攜性 |
 | `ev.manifest` | 套件 manifest | 逐項列出 | 完整性 |
-| `ev.xinsig` | 簽章檔的格式與驗證 | 驗簽 | 來源證明（若啟用） |
+| `ev.xinsig` | 密封格式旗標摘要 | 呼叫端回報 | 未執行驗簽或來源認證 |
 | `ev.verify` | 呼叫端 schema 驗證結果摘要 | 未接提供者為 NotSupported；true 為 Present／Reported，false 保留 Unknown 與 null numeric | 未重讀 bundle；對象／規格版本／方法／來源更新時間未驗證，非本摘要已執行逐檔重算、竄改偵測或完整 schema CLI |
-| `ev.audit.timeline` | 審計時序 | 以紀錄排序 | 事件重建 |
+| `ev.audit.timeline` | 審計條目／雜湊鏈旗標摘要 | 呼叫端回報 | 未獨立驗證鏈或排序事件 |
 | `ev.chain.verify` | 雜湊鏈驗證 | 逐筆重算 | 截斷偵測 |
 | `ev.diff` | 兩份證據的差異 | 逐鍵比對 | 變更分析 |
-| `ev.import` | 匯入外部證據 | 格式與版本檢查 | 跨機器彙整 |
-| `ev.migrate` | 舊格式遷移 | 逐版轉換 | 升級路徑 |
+| `ev.import` | 匯入來源／衝突數摘要 | 呼叫端回報 | 未解析檔案；政策文字不代表已執行 |
+| `ev.migrate` | 遷移版本／備份摘要 | 呼叫端回報 | 未執行逐版轉換 |
 | `ev.query.agg` | 查詢的聚合結果 | 逐欄位計算 | 統計 |
-| `ev.namedquery` | 具名查詢的定義 | 靜態 | 可重現查詢 |
+| `ev.namedquery` | 命名查詢數／旗標摘要 | 呼叫端回報 | 未驗證持久化或 WriteGate 執行 |
 | `ev.fleet` | 多機彙整 | 逐機合併 |  fleet 研究 |
 | `ev.watch` | 監看條件的定義 | 靜態 | 自動化 |
 | `ev.schedule` | 排程匯出 | 讀設定 | 縱向研究 |
 | `ev.rulever` | 規則版本 | 靜態 | 判定可重現 |
 | `ev.dash` | 儀表板設定 | 靜態 | 呈現 |
-| `ev.watermark` | 匯出浮水印 | 靜態 | 來源標示 |
+| `ev.watermark` | 浮水印設定摘要 | 呼叫端回報 | 未驗證報告渲染結果 |
 | `ev.anon` | 匿名化規則 | 逐欄套用 | 對外分享 |
-| `ev.i18n` | 匯出語系 | 靜態 | 交付 |
+| `ev.i18n` | 語言數／百分比摘要 | 呼叫端回報；覆蓋率 0–100% | 未重新計算實際翻譯覆蓋率 |
 | `ev.nvram.usage` | NVRAM 使用量 | 逐變數加總 | 韌體容量 |
 | `ev.var.count` | 變數數量 | 計數 | 變數盤點 |
 | `ev.var.attrs` | 變數屬性（NV／BS／RT／認證）的分布 | 逐變數讀屬性 | 變數安全模型 |
@@ -1417,7 +1417,7 @@ CLI 有 12 個旗標，全部離線：
 | `rc.dump.sample` | dump 樣本清單 | 取前若干筆 | 抽查 |
 | `rc.hang.summary` | 系統無回應事件 | 讀事件日誌 | 凍結 |
 | `rc.lkr.summary` | 核心鎖定頁（LKR）相關 | 讀事件 | 驅動問題 |
-| `rc.exhaust.summary` | 資源耗盡事件 | 讀事件 | 記憶體／句柄 |
+| `rc.exhaust.summary` | System 指定 provider 事件盤點 | 最多 500 筆＋一筆 lookahead；兩秒協作式預算 | ID 2004 為低虛擬記憶體警告；控制代碼分類未知 |
 | `rc.io.summary` | 逐行程 I/O 聚合 | Win32_Process.ReadTransferCount／WriteTransferCount（唯讀） | Reported；零樣本、讀取失敗與預算超限不補零 |
 | `rc.link.summary` | 裝置連結錯誤 | 讀事件 | 硬體 |
 | `rc.msi.orphan.summary` | 孤兒 MSI 安裝 | 比對登錄與檔案 | 解除安裝殘留 |
@@ -2096,7 +2096,7 @@ R394：po.proctree、po.ws、po.syscall.lat 與 pl.uiquality、pl.shotbaseline�
 
 ## 3.52 `gd` — 圖形驅動（7 把）
 
-- **`gd.dx.summary`**：DirectX 版本與功能級別。校準：讀能力。研究：相容。
+- **`gd.dx.summary`**：WMI 顯示控制器有界盤點。預設不從列數或驅動版本推算 feature level／WDDM，能力為 Unknown；供應摘要屬呼叫端回報，逐卡能力矩陣未完成。
 - **`gd.hdr.summary`**：HDR 能力與狀態。校準：讀輸出。研究：顯示。
 - **`gd.vrr.summary`**：可變刷新率。校準：讀能力與設定。研究：遊戲。
 - **`gd.tdr.summary`**：TDR 設定。校準：讀登錄。研究：復原。
