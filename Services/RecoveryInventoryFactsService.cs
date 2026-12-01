@@ -236,27 +236,287 @@ public static class RecoveryInventoryFactsService
 
     public static HardwareFact ProcessIoFact(DateTimeOffset at, ProcessIoProbe? probe = null)
     {
-        ProcessIoState? s; try { s = (probe ?? new ProcessIoProbe(ReadProcessIo))(); } catch { s = null; }
-        if (s is null) return Unavailable(at, ProcessIoKey, CatRecovery, "逐行程 I/O 排行", FactAvailability.ReadError, "行程 I/O 讀取失敗——不猜排行");
-        return new HardwareFact(ProcessIoKey, CatRecovery, "逐行程 I/O 排行", $"樣本 {s.Samples}、程序 {s.ProcessCount}、累計 I/O {s.TotalBytes} bytes。只報聚合，不列程序名稱；這是 since-boot 計數，非即時取樣。", "bytes", "Win32_PerfFormattedData（唯讀）", FactTrustLevel.Reported, false, at, s.TotalBytes);
+        ProcessIoState? s;
+        try { s = (probe ?? new ProcessIoProbe(ReadProcessIo))(); }
+        catch (Exception error)
+        {
+            return ProcessIoUnavailable(at, ProcessIoReadAvailability(error), ProcessIoFailureReason(error));
+        }
+        if (s is null)
+            return ProcessIoUnavailable(at, FactAvailability.ReadError, "行程 I/O 提供者未回傳摘要；不猜排行或累計量。");
+        if (s.Samples < 0 || s.ProcessCount < 0 || s.TotalBytes < 0)
+            return ProcessIoUnavailable(at, FactAvailability.ReadError, "行程 I/O 提供者回報負計數或負累計量；未發布成功數值。");
+        if (s.Samples == 0)
+            return ProcessIoUnavailable(at, FactAvailability.Unknown, "行程 I/O 沒有可確認樣本；不能把未取得樣本解讀為已知零 I/O。");
+        return new HardwareFact(ProcessIoKey, CatRecovery, "逐行程 I/O 排行",
+            $"樣本 {s.Samples}、程序 {s.ProcessCount}、累計讀寫 I/O {s.TotalBytes} bytes。" +
+            "只報聚合，不列程序名稱；來源當下可列舉程序的累計量不包含已退出程序，" +
+            "不是全機 since-boot 總量，也不是 bytes/s。未提供採樣期間，不產生排行，非即時取樣。",
+            "bytes", "Win32_Process.ReadTransferCount／WriteTransferCount（可見程序；來源更新時間未知）",
+            FactTrustLevel.Reported, false, at, s.TotalBytes);
     }
+
+    internal const string ProcessIoQuery = "SELECT ReadTransferCount, WriteTransferCount FROM Win32_Process";
+    internal const int ProcessIoRowLimit = 65_536;
+    internal static readonly TimeSpan ProcessIoTimeBudget = TimeSpan.FromSeconds(5);
 
     private static ProcessIoState ReadProcessIo()
     {
-        int samples = 0, processes = 0; long total = 0;
-        try
+        var elapsed = Stopwatch.StartNew();
+        Func<TimeSpan> readElapsed = () => elapsed.Elapsed;
+        return SummarizeProcessIoRows(new ProcessIoEnumerable(() => CheckProcessIoBudget(readElapsed)), readElapsed);
+    }
+
+    private sealed class ProcessIoEnumerable(Action checkBudget) : IEnumerable<(object? ReadBytes, object? WriteBytes)>
+    {
+        public IEnumerator<(object? ReadBytes, object? WriteBytes)> GetEnumerator() => new ProcessIoEnumerator(checkBudget);
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    // Lazy acquisition leaves each successfully acquired resource owned even if the next step fails.
+    // A row is read and disposed before exposing its scalar counters to the reducer.
+    private sealed class ProcessIoEnumerator(Action checkBudget) : IEnumerator<(object? ReadBytes, object? WriteBytes)>
+    {
+        private ManagementObjectSearcher? _searcher;
+        private ManagementObjectCollection? _rows;
+        private System.Collections.IEnumerator? _rowEnumerator;
+        private bool _opened;
+        private bool _disposed;
+
+        public (object? ReadBytes, object? WriteBytes) Current
         {
-            using var s = new ManagementObjectSearcher("SELECT ReadTransferCount, WriteTransferCount FROM Win32_PerfFormattedData_PerfProc_Process");
-            foreach (ManagementObject o in s.Get()) using (o)
+            get
             {
-                samples++; processes++;
-                long r = ToLong(o["ReadTransferCount"]), w = ToLong(o["WriteTransferCount"]);
-                total += Math.Max(0, r) + Math.Max(0, w);
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                checkBudget();
+                if (_rowEnumerator!.Current is not ManagementObject row)
+                    throw new InvalidDataException("Process I/O row was not a ManagementObject.");
+                return ReadProcessIoRowAndDispose(() =>
+                {
+                    checkBudget();
+                    object? read = row["ReadTransferCount"];
+                    checkBudget();
+                    object? written = row["WriteTransferCount"];
+                    checkBudget();
+                    return (read, written);
+                }, row.Dispose);
             }
         }
-        catch { return new(0, 0, 0); }
-        return new(samples, processes, total);
+
+        object System.Collections.IEnumerator.Current => Current;
+
+        public bool MoveNext()
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            checkBudget();
+            OpenIfNeeded();
+            bool hasRow = _rowEnumerator!.MoveNext();
+            checkBudget();
+            return hasRow;
+        }
+
+        public void Reset() => throw new NotSupportedException();
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+
+            var rowEnumerator = _rowEnumerator as IDisposable;
+            var rows = _rows;
+            var searcher = _searcher;
+            _rowEnumerator = null;
+            _rows = null;
+            _searcher = null;
+
+            DisposeProcessIoResources(rowEnumerator, rows, searcher);
+        }
+
+        private void OpenIfNeeded()
+        {
+            if (_opened) return;
+            _opened = true;
+            checkBudget();
+            var options = new System.Management.EnumerationOptions
+            {
+                ReturnImmediately = true,
+                Rewindable = false,
+                Timeout = ProcessIoTimeBudget,
+            };
+            _searcher = new ManagementObjectSearcher("root\\CIMV2", ProcessIoQuery, options);
+            checkBudget();
+            _rows = _searcher.Get();
+            checkBudget();
+            _rowEnumerator = _rows.GetEnumerator();
+            checkBudget();
+        }
     }
+
+    // Pure seams used by the native reader and deterministic, non-WMI lifecycle fixtures.
+    internal static (object? ReadBytes, object? WriteBytes) ReadProcessIoRowAndDispose(
+        Func<(object? ReadBytes, object? WriteBytes)> read, Action dispose)
+    {
+        (object? ReadBytes, object? WriteBytes) counters = default;
+        Exception? readError = null;
+        Exception? cleanupError = null;
+        try { counters = read(); }
+        catch (Exception error) { readError = error; }
+        try { dispose(); }
+        catch (Exception error) { cleanupError = error; }
+        ThrowProcessIoFailure(readError, cleanupError);
+        return counters;
+    }
+
+    internal static void DisposeProcessIoResources(params IDisposable?[] resources)
+    {
+        List<Exception>? errors = null;
+        foreach (var resource in resources)
+        {
+            if (resource is null) continue;
+            try { resource.Dispose(); }
+            catch (Exception error) { (errors ??= []).Add(error); }
+        }
+        if (errors is not null)
+            throw new ProcessIoCleanupException(null,
+                errors.Count == 1 ? errors[0] : new AggregateException(errors));
+    }
+
+    // No partial summary is returned if row acquisition, conversion, accumulation or disposal fails.
+    // Checks are cooperative and cannot interrupt a blocked provider call.
+    internal static ProcessIoState SummarizeProcessIoRows(
+        IEnumerable<(object? ReadBytes, object? WriteBytes)> rows,
+        Func<TimeSpan>? elapsed = null)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        Stopwatch? localStopwatch = elapsed is null ? Stopwatch.StartNew() : null;
+        TimeSpan Elapsed() => elapsed?.Invoke() ?? localStopwatch!.Elapsed;
+        int count = 0;
+        long total = 0;
+        IEnumerator<(object? ReadBytes, object? WriteBytes)>? enumerator = null;
+        Exception? enumerationError = null;
+        Exception? cleanupError = null;
+        try
+        {
+            CheckProcessIoBudget(Elapsed);
+            enumerator = rows.GetEnumerator();
+            if (enumerator is null)
+                throw new InvalidDataException("Process I/O enumerator was not created.");
+            CheckProcessIoBudget(Elapsed);
+            while (true)
+            {
+                CheckProcessIoBudget(Elapsed);
+                bool hasRow = enumerator.MoveNext();
+                CheckProcessIoBudget(Elapsed);
+                if (!hasRow) break;
+                if (count == ProcessIoRowLimit)
+                    throw new ProcessIoRowLimitExceededException();
+                var row = enumerator.Current;
+                CheckProcessIoBudget(Elapsed);
+                long read = ProcessIoCounter(row.ReadBytes);
+                long written = ProcessIoCounter(row.WriteBytes);
+                CheckProcessIoBudget(Elapsed);
+                total = checked(total + checked(read + written));
+                count = checked(count + 1);
+                CheckProcessIoBudget(Elapsed);
+            }
+        }
+        catch (Exception error) { enumerationError = error; }
+        finally
+        {
+            if (enumerator is not null)
+            {
+                try { enumerator.Dispose(); }
+                catch (Exception error) { cleanupError = error; }
+                if (enumerationError is null && cleanupError is null)
+                {
+                    try { CheckProcessIoBudget(Elapsed); }
+                    catch (Exception error) { enumerationError = error; }
+                }
+            }
+        }
+        ThrowProcessIoFailure(enumerationError, cleanupError);
+        return new(count, count, total);
+    }
+
+    private static void CheckProcessIoBudget(Func<TimeSpan> elapsed)
+    {
+        if (elapsed() >= ProcessIoTimeBudget)
+            throw new ProcessIoBudgetExceededException();
+    }
+
+    internal sealed class ProcessIoBudgetExceededException() : TimeoutException("Process I/O cooperative time budget exceeded.");
+    internal sealed class ProcessIoRowLimitExceededException() : IOException("Process I/O row budget exceeded.");
+
+    private static void ThrowProcessIoFailure(Exception? operationError, Exception? cleanupError)
+    {
+        if (operationError is not null)
+        {
+            if (cleanupError is not null)
+                throw new ProcessIoCleanupException(operationError, cleanupError);
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(operationError).Throw();
+        }
+        if (cleanupError is not null)
+            throw new ProcessIoCleanupException(null, cleanupError);
+    }
+
+    private sealed class ProcessIoCleanupException(Exception? operationError, Exception cleanupError)
+        : Exception(operationError is null
+            ? "Process I/O resource cleanup failed."
+            : "Process I/O operation and resource cleanup both failed.", operationError ?? cleanupError)
+    {
+        public Exception? OperationError { get; } = operationError;
+        public Exception CleanupError { get; } = cleanupError;
+    }
+
+    private static FactAvailability ProcessIoReadAvailability(Exception error)
+    {
+        if (error is ProcessIoCleanupException failure)
+            return failure.OperationError is null
+                ? FactAvailability.ReadError : ProcessIoReadAvailability(failure.OperationError);
+        return error is UnauthorizedAccessException or System.Security.SecurityException
+            || error is ManagementException { ErrorCode: ManagementStatus.AccessDenied }
+            || error is System.ComponentModel.Win32Exception { NativeErrorCode: 5 }
+            || error.HResult == unchecked((int)0x80070005)
+            ? FactAvailability.InsufficientPrivilege : FactAvailability.ReadError;
+    }
+
+    private static string ProcessIoFailureReason(Exception error)
+    {
+        bool cleanupFailed = false;
+        while (error is ProcessIoCleanupException failure)
+        {
+            cleanupFailed = true;
+            if (failure.OperationError is null)
+                return "行程 I/O 資源清理失敗；本批未完整確認，不以零值或部分累計量代填。";
+            error = failure.OperationError;
+        }
+        string reason = error switch
+        {
+            ProcessIoBudgetExceededException => "行程 I/O 協作式五秒時間預算超出；本批未完整確認，不以零值或部分累計量代填。",
+            ProcessIoRowLimitExceededException => $"行程 I/O 超出 {ProcessIoRowLimit} 列協作式上限；本批未完整確認，不以零值或部分累計量代填。",
+            _ when ProcessIoReadAvailability(error) == FactAvailability.InsufficientPrivilege => "行程 I/O 來源明確拒絕存取；本批未完整確認，不以零值或部分累計量代填。",
+            _ => "行程 I/O 列舉或讀取失敗；本批未完整確認，不以零值或部分累計量代填。",
+        };
+        if (cleanupFailed)
+            reason += " 資源清理亦失敗；保留原讀取失敗分類。";
+        return reason;
+    }
+
+    private static long ProcessIoCounter(object? value) => value switch
+    {
+        ulong number when number <= (ulong)long.MaxValue => (long)number,
+        long number when number >= 0 => number,
+        uint number => number,
+        int number when number >= 0 => number,
+        _ => throw new InvalidDataException("Process I/O byte counter is missing, malformed or outside the supported Int64 range."),
+    };
+
+    private static HardwareFact ProcessIoUnavailable(DateTimeOffset at, FactAvailability availability, string reason)
+        => new(ProcessIoKey, CatRecovery, "逐行程 I/O 排行",
+            availability == FactAvailability.Unknown ? HardwareSnapshotService.UnknownStatusValue : "",
+            "", "Win32_Process.ReadTransferCount／WriteTransferCount（只讀聚合）", FactTrustLevel.Unknown,
+            false, at, null, availability, reason);
 
     public static HardwareFact LinkFact(DateTimeOffset at, LinkProbe? probe = null)
     {
@@ -288,7 +548,6 @@ public static class RecoveryInventoryFactsService
         return new(reparse, junctions, symlinks, broken);
     }
 
-    private static long ToLong(object? v) { try { return v is null ? 0 : Convert.ToInt64(v); } catch { return 0; } }
     private static int? ReadInt(string path, string name) { try { using var k = Registry.LocalMachine.OpenSubKey(path); return k?.GetValue(name) is { } v ? Convert.ToInt32(v) : null; } catch { return null; } }
     private static string Raw(int? v) => v?.ToString() ?? "未設定";
     private static HardwareFact Unavailable(DateTimeOffset at, string key, string category, string name, FactAvailability availability, string reason)

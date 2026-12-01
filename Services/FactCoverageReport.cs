@@ -441,7 +441,7 @@ public static class FactCoverageReport
         ["rc.rp.summary"] = "還原點清單（RC-007）：還原點計數與最近時間；不建立或還原。",
         ["rc.backup.summary"] = "備份狀態（RC-008）：開關與 VSS 數量；不執行備份或還原。",
         ["rc.exhaust.summary"] = "資源耗盡（RC-009）：記憶體／控制代碼事件計數；痕跡不是根因。",
-        ["rc.io.summary"] = "逐行程 I/O（RC-010）：聚合計數；不列程序名稱，非即時取樣。",
+        ["rc.io.summary"] = "逐行程 I/O（RC-010）：以 Win32_Process.ReadTransferCount／WriteTransferCount 聚合可見程序；不列程序名稱，不是 since-boot 總量／bytes/s；失敗、零樣本與 65,536 列／5 秒協作式預算超限分開呈現。",
         ["rc.link.summary"] = "連結審計（RC-011）：重解析點分類計數；不列目標路徑。",
         ["rc.acl.summary"] = "系統目錄 ACL（RC-012）：權限計數；不列路徑，弱權限是風險面。",
         ["rc.vss.summary"] = "VSS 供應商（RC-015）：供應商／影子副本計數；不建立或掛載。",

@@ -1,8 +1,8 @@
 # XinSpect Agent Instructions
 
-## 目前入口：R395（2026-12-01）
+## 目前入口：R396（2026-12-01）
 
-先讀docs/ULTIMATE-10000/HANDOFF-2026-12-01.md及ROUND-395-CLI-TRANSLATION-TIMEOUT-2026-12-01.md，再參照ROUND-394-PRODUCT-PLATFORM-2026-12-01.md。R395現行來源使用NonBacktracking模板及16,384字元輸入上限，超長產品文字保持原文。fresh full04已實跑11,090/11,090、0失敗／略過，2,561項來源輸入及8 DLL前後SHA-256零漂移；測試／CLI建置exit0。fresh postdocs07已實跑983/983、0失敗／略過，2,561項來源輸入及8 DLL前後SHA-256零漂移；full03與postdocs06仍只有TRX／日誌，full02、prefull04、postdocs05及scanner02的DLL map為空，不能把其空漂移陣列解作DLL驗證；scanner02的export仍與160列ledger逐鍵相等且1/1通過。歷史失敗均保留；原故障未直接觀測RegexMatchTimeoutException。來源3.36、不發版；R364仍blocked、DWPD暫緩，recovery／Advanced I/O候選各自獨審實跑後再整合。以下各段依歷史輪次解讀。
+先讀docs/ULTIMATE-10000/HANDOFF-2026-12-01.md及ROUND-396-RECOVERY-PROCESS-IO-2026-12-01.md，再參照R395紀錄。R396已修正RecoveryInventoryFactsService.ReadProcessIo的WMI欄位配對、錯誤／零樣本語義、主錯誤／cleanup錯誤保留，以及65,536列／5秒單調鐘協作式預算；同步WMI呼叫仍可能阻塞，沒有宣稱硬取消。Recovery scanner由160精確對帳為159筆，fresh guard 1/1，export與ledger 159/159身份相等，無新增／缺失；focused build exit0、113/113 focused tests通過。R396 full01已實跑11,182/11,182、0失敗／略過，2,564項輸入與8 DLL前後零漂移；fresh postdocs-final01再跑1,096/1,096、0失敗／略過，測試／CLI建置exit0，2,564項輸入與8 DLL零漂移。來源3.36、不發版；R364仍blocked、DWPD暫緩，Advanced I/O候選另批。以下各段依歷史輪次解讀。
 
 ## R393 歷史入口（2026-12-01）
 

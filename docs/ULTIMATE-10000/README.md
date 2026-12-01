@@ -1,6 +1,6 @@
 # ULTIMATE-10000 候選能力目錄
 
-**目前入口（2026-12-01）：[最新交接](HANDOFF-2026-12-01.md)／[R395 CLI摘要翻譯與輸出狀態](ROUND-395-CLI-TRANSLATION-TIMEOUT-2026-12-01.md)。** R395 fresh full04實跑11,090/11,090、0失敗／略過，2,561項來源輸入及8 DLL前後SHA-256零漂移；fresh postdocs07以修正後文件再實跑983/983、0失敗／略過，2,561項來源輸入及8 DLL前後SHA-256零漂移；focused03為34/34、full03為11,090/11,090、postdocs06為983/983，但full03／postdocs06缺同輪前後雜湊。full02／prefull04／postdocs05及scanner02的DLL map為空，不列其空漂移陣列為DLL驗證；scanner02 export仍與160列ledger逐鍵相等。現行翻譯使用NonBacktracking模板及16,384字元輸入上限，超長產品文字保持原文，EDID／ICC摘要有精確英文斷言；這些不是U10000完成數，以下歷史依輪次解讀。
+**目前入口（2026-12-01）：[最新交接](HANDOFF-2026-12-01.md)／[R396 行程 I/O 真值與協作式預算](ROUND-396-RECOVERY-PROCESS-IO-2026-12-01.md)。** R396已修正Win32_Process讀寫計數的假零／錯誤投影，加入65,536列與5秒協作式預算，scanner ledger由160精確對帳為159筆；fresh scanner guard 1/1，export與ledger 159/159身份相等，Recovery focused tests 113/113；fresh full01為11,182/11,182、0失敗／略過；fresh postdocs-final01為1,096/1,096、0失敗／略過，測試／CLI建置exit0，2,564項輸入與8 DLL零漂移。這些是本輪範圍證據，不是U10000完成數；R395 full04與postdocs07證據保留於歷史輪次。
 
 本目錄收納 XinSpect 的 10,000 級候選能力規格庫。
 

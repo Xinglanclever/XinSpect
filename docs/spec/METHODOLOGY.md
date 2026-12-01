@@ -235,3 +235,13 @@ Unknown 具有非空狀態文字、具體原因及 null NumericValue，快照不
 延遲顯示最多六位有效數字，必要時採科學記號，原 NumericValue 不因顯示格式改寫；顯示位數不代表量測準確度。
 延遲量測起訖仍未由 tuple 提供，事實時間是投影時間。產品包裝 tuple 是提供者的方向宣告，未定案是有效宣告，
 不證明本機已安裝、產物已封裝或便攜零寫入。這些修正不新增原生採集器、基準測試、UI 驗收或平台支援。
+
+## 行程 I/O 聚合的範圍與失敗語義（R396）
+
+RecoveryInventoryFactsService.ProcessIoFact 的預設讀取器只查詢 Win32_Process.ReadTransferCount 與 WriteTransferCount，聚合當次可列舉且可讀取程序的讀寫 I/O bytes；不查詢程序名稱、ID、路徑或命令列，不包含已退出程序。這不是磁碟專屬 I/O、全機 since-boot 總量、bytes/s、利用率或根因判定；既有顯示名稱雖含「排行」，目前不產生程序排行。來源更新時間、採集起訖與採樣期間未知，列舉不保證原子快照；單一來源的 Reported 值不是獨立交叉驗證。
+
+讀取路徑有兩層協作式界線：最多處理 65,536 列，並以同一個單調鐘使用 5 秒總預算；預算檢查涵蓋 provider acquisition、MoveNext、Current、欄位讀取、轉換、加總與清理。達到列數上限時會再呼叫一次 MoveNext 以確認超額，但不讀取超出的 Current。EnumerationOptions.Timeout 也設為 5 秒，但同步 WMI Get、列舉、欄位存取與 Dispose 仍可能阻塞；這些檢查不能提供原生硬取消，也不宣稱已放棄卡住的 worker。
+
+提供者回傳 null、任一負摘要計數、非法／缺失／浮點／布林／越界計數、checked 加總溢位、列數超限或協作式預算超限，均為 ReadError，不發布成功數值或部分前綴。Samples=0 為 Unknown，保留非空狀態文字、具體原因及空 NumericValue；已確認非空批次的總 bytes 為零時才可呈現 Reported／Present 零值。明確主讀取拒絕（UnauthorizedAccessException、SecurityException、Win32 error 5、E_ACCESSDENIED HRESULT、ManagementException.AccessDenied）為 InsufficientPrivilege；其他取得、列舉、讀取、轉換或清理錯誤為 ReadError。僅清理失敗一律為 ReadError，且不得重分類先前主讀取錯誤；主錯誤與清理錯誤各自保留其角色。
+
+原生計數只接受非負 long／int、uint 及不超過 long.MaxValue 的 ulong；顯示文字保留 Int64 整數表示，Int64→double 的 NumericValue 投影在 binary64 無法精確表示的大值範圍可能捨入，不應宣稱所有大整數仍數值精確。注入列舉與純函式回歸只支持所測邏輯；不等於真 WMI 權限、資源生命週期、硬取消或硬體矩陣驗收。

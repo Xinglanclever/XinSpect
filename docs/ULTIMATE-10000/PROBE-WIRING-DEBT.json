@@ -1056,14 +1056,6 @@
     "Reason": "catch 回零值 aggregate；尚須核實是否有可見錯誤狀態及部分結果處理。不是已完成能力或核准豁免。"
   },
   {
-    "File": "Services/RecoveryInventoryFactsService.cs",
-    "Member": "RecoveryInventoryFactsService.ReadProcessIo",
-    "Rule": "zero-on-error",
-    "Fingerprint": "dd9b13fb7f5ce35ca89658fe73b445fdc17473f13d0862c33d167ad381f7fcda",
-    "Status": "pending-review",
-    "Reason": "catch 回零值 aggregate；尚須核實是否有可見錯誤狀態及部分結果處理。不是已完成能力或核准豁免。"
-  },
-  {
     "File": "Services/ScenarioSecondWaveFactsService.cs",
     "Member": "ScenarioSecondWaveFactsService.ReadUsbSlow",
     "Rule": "constant-reader",

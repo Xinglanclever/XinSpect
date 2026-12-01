@@ -1418,7 +1418,7 @@ CLI 有 12 個旗標，全部離線：
 | `rc.hang.summary` | 系統無回應事件 | 讀事件日誌 | 凍結 |
 | `rc.lkr.summary` | 核心鎖定頁（LKR）相關 | 讀事件 | 驅動問題 |
 | `rc.exhaust.summary` | 資源耗盡事件 | 讀事件 | 記憶體／句柄 |
-| `rc.io.summary` | I/O 錯誤事件 | 讀事件 | 儲存故障 |
+| `rc.io.summary` | 逐行程 I/O 聚合 | Win32_Process.ReadTransferCount／WriteTransferCount（唯讀） | Reported；零樣本、讀取失敗與預算超限不補零 |
 | `rc.link.summary` | 裝置連結錯誤 | 讀事件 | 硬體 |
 | `rc.msi.orphan.summary` | 孤兒 MSI 安裝 | 比對登錄與檔案 | 解除安裝殘留 |
 | `rc.pending` | 待重開機的操作 | 讀旗標 | 更新狀態 |
