@@ -1,6 +1,6 @@
 # ULTIMATE-10000 候選能力目錄
 
-**目前入口（2026-12-01）：[最新交接](HANDOFF-2026-12-01.md)／[R395 CLI摘要翻譯與輸出狀態](ROUND-395-CLI-TRANSLATION-TIMEOUT-2026-12-01.md)。** R395 full03實跑11,090/11,090、0失敗／略過；focused03為34/34、postdocs06為983/983，scanner02 export與160列ledger逐鍵相等。現行翻譯使用NonBacktracking模板及16,384字元輸入上限，超長產品文字保持原文，EDID／ICC摘要有精確英文斷言；這些不是U10000完成數，以下歷史依輪次解讀。
+**目前入口（2026-12-01）：[最新交接](HANDOFF-2026-12-01.md)／[R395 CLI摘要翻譯與輸出狀態](ROUND-395-CLI-TRANSLATION-TIMEOUT-2026-12-01.md)。** R395 fresh full04實跑11,090/11,090、0失敗／略過，2,561項來源輸入及8 DLL前後SHA-256零漂移；fresh postdocs07以修正後文件再實跑983/983、0失敗／略過，2,561項來源輸入及8 DLL前後SHA-256零漂移；focused03為34/34、full03為11,090/11,090、postdocs06為983/983，但full03／postdocs06缺同輪前後雜湊。full02／prefull04／postdocs05及scanner02的DLL map為空，不列其空漂移陣列為DLL驗證；scanner02 export仍與160列ledger逐鍵相等。現行翻譯使用NonBacktracking模板及16,384字元輸入上限，超長產品文字保持原文，EDID／ICC摘要有精確英文斷言；這些不是U10000完成數，以下歷史依輪次解讀。
 
 本目錄收納 XinSpect 的 10,000 級候選能力規格庫。
 

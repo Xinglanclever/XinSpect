@@ -13,9 +13,14 @@ Services/UiTextTranslation.cs保留有限輸入長度與NonBacktracking比對，
 ## 驗證與證據
 
 - focused03：34/34通過，含XinSpectCliTests與UiTextTranslationTests；輸出為獨立BaseOutputPath，並覆蓋超長且原本可匹配的「來源：{0}」模板文字保持不透明。
-- prefull04：983/983通過，測試／CLI建置成功，2,561項輸入及8 DLL零漂移。
-- full03：11,090/11,090通過、0失敗／略過，測試／CLI建置成功，2,561項輸入及8 DLL零漂移；這是補強超長模板測試後R395現行來源與文件基線的完整回歸。
-- scanner02：獨立scanner export與160列ledger逐鍵相等，1/1通過、0輸入／DLL漂移；7筆R394舊命中已由前輪對帳移除，零新增。
-- postdocs06：983/983通過、0失敗／略過，測試／CLI建置成功，2,561項輸入及8 DLL零漂移。
+- prefull04：983/983通過，測試／CLI建置成功，2,561項輸入 drift 為0；DLL before/after map為空，不宣稱DLL零漂移。
+- full02：11,090/11,090通過、0失敗／略過，測試／CLI建置成功，2,561項輸入 drift 為0；DLL before/after map為空，不宣稱DLL零漂移。
+- full03：補強超長模板測試後11,090/11,090通過、0失敗／略過，測試／CLI建置成功；只保存TRX與日誌，沒有同輪來源／DLL前後雜湊，不宣稱零漂移。
+- scanner02：獨立scanner export與160列ledger逐鍵相等，1/1通過；2,561項輸入 drift 為0，但DLL before/after map為空，不宣稱DLL零漂移。7筆R394舊命中已由前輪對帳移除，零新增。
+- postdocs05：983/983通過、0失敗／略過，測試／CLI建置成功，2,561項輸入 drift 為0；DLL before/after map為空，不宣稱DLL零漂移。
+- postdocs06：983/983通過、0失敗／略過，測試／CLI建置成功；沒有同輪來源／DLL前後雜湊，且早於後續收口文字，不宣稱驗過最終文件或零漂移。
+- postdocs07：修正後文件 gate 以帶尾斜線輸出路徑實跑983/983、0失敗／略過，測試／CLI建置exit0，2,561項來源輸入及8 DLL前後SHA-256零漂移。
+
+196d57d6曾把full03／postdocs06寫成2,561輸入及8 DLL零漂移；這項宣稱缺少同輪證據，於本次接續更正。qualification-r395-final.json只固定其TRX／日誌hash，不能取代未建立的前後凍結。fresh full04現已以帶尾斜線輸出路徑完成凍結：11,090/11,090、0失敗／略過，測試／CLI建置exit0，2,561項來源輸入及8 DLL前後SHA-256零漂移。
 
 R394的11,088/11,088 full01、postdocs02及postdocs03失敗證據保持各自原始凍結狀態。R395不新增採集器，不執行硬體／原生讀取，不修改版號，不發release。R364仍blocked；DWPD期間與精度仍暫緩。

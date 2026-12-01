@@ -2,7 +2,7 @@
 
 ## 目前入口：R395（2026-12-01）
 
-先讀docs/ULTIMATE-10000/HANDOFF-2026-12-01.md及ROUND-395-CLI-TRANSLATION-TIMEOUT-2026-12-01.md，再參照ROUND-394-PRODUCT-PLATFORM-2026-12-01.md。R395現行來源使用NonBacktracking模板及16,384字元輸入上限，超長產品文字保持原文；原R394 full01為11,088/11,088，R395 full03為11,090/11,090、0失敗／略過，2,561輸入及8 DLL零漂移。R395 focused03為34/34、postdocs06為983/983，scanner02 export與160列ledger逐鍵相等。full02／postdocs05及更早R394與R395失敗證據均保留；程序級CLI語言狀態與匹配期限都是可行因素，未直接觀測RegexMatchTimeoutException。來源3.36、不發版；R364仍blocked、DWPD暫緩，recovery／Advanced I/O候選各自獨審實跑後再整合。以下各段依歷史輪次解讀。
+先讀docs/ULTIMATE-10000/HANDOFF-2026-12-01.md及ROUND-395-CLI-TRANSLATION-TIMEOUT-2026-12-01.md，再參照ROUND-394-PRODUCT-PLATFORM-2026-12-01.md。R395現行來源使用NonBacktracking模板及16,384字元輸入上限，超長產品文字保持原文。fresh full04已實跑11,090/11,090、0失敗／略過，2,561項來源輸入及8 DLL前後SHA-256零漂移；測試／CLI建置exit0。fresh postdocs07已實跑983/983、0失敗／略過，2,561項來源輸入及8 DLL前後SHA-256零漂移；full03與postdocs06仍只有TRX／日誌，full02、prefull04、postdocs05及scanner02的DLL map為空，不能把其空漂移陣列解作DLL驗證；scanner02的export仍與160列ledger逐鍵相等且1/1通過。歷史失敗均保留；原故障未直接觀測RegexMatchTimeoutException。來源3.36、不發版；R364仍blocked、DWPD暫緩，recovery／Advanced I/O候選各自獨審實跑後再整合。以下各段依歷史輪次解讀。
 
 ## R393 歷史入口（2026-12-01）
 
