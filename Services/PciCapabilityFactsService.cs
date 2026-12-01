@@ -164,23 +164,20 @@ public static class PciCapabilityFactsService
         }
         McfgEntry? busZero = null;
         bool segmentZeroPresent = false;
-        foreach (var t in tables)
+        var entries = AcpiTable.McfgEntries(tables, out string issue);
+        if (issue != string.Empty)
         {
-            var entries = AcpiTable.McfgEntries(t, out string issue);
-            if (issue != string.Empty && issue != "NotMcfg")
-            {
-                reason = $"MCFG 表無效（{issue}）——未授權 ECAM 讀取";
-                availability = FactAvailability.ReadError;
-                return null;
-            }
-            foreach (var e in entries)
-            {
-                if (e.SegmentGroup != 0 || e.Base == 0) continue;
-                segmentZeroPresent = true;
-                // This service inventories bus 0 only. A valid range starting above
-                // zero cannot authorize bus 0, nor hide a later range that does cover it.
-                if (busZero is null && e.StartBus == 0) busZero = e;
-            }
+            reason = $"MCFG 表無效（{issue}）——未授權 ECAM 讀取";
+            availability = FactAvailability.ReadError;
+            return null;
+        }
+        foreach (var e in entries)
+        {
+            if (e.SegmentGroup != 0 || e.Base == 0) continue;
+            segmentZeroPresent = true;
+            // This service inventories bus 0 only. A valid range starting above
+            // zero cannot authorize bus 0, nor hide a later range that does cover it.
+            if (busZero is null && e.StartBus == 0) busZero = e;
         }
         // Do not return a selected entry until every supplied MCFG has been validated.
         if (busZero is not null) return busZero;

@@ -158,17 +158,8 @@ public static class PcieConfigAccessFactsService
             issue = $"AcpiSourceFailed: {acpi.UnavailableReason ?? "讀取 ACPI 表時來源失效"}";
             return [];
         }
-        var entries = new List<McfgEntry>();
-        foreach (var table in tables)
-        {
-            var parsed = AcpiTable.McfgEntries(table, out string tableIssue);
-            if (tableIssue != string.Empty && tableIssue != "NotMcfg")
-            {
-                issue = tableIssue;
-                return [];
-            }
-            entries.AddRange(parsed);
-        }
+        var entries = AcpiTable.McfgEntries(tables, out string tableIssue);
+        issue = tableIssue == string.Empty ? null : tableIssue;
         return entries;
     }
 

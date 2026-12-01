@@ -17,7 +17,7 @@
 ![版本](https://img.shields.io/badge/version-3.36-4C8DFF)
 ![平台](https://img.shields.io/badge/platform-Windows%20x64-0A7EA4)
 ![框架](https://img.shields.io/badge/.NET-10.0--windows%20(WPF)-512BD4)
-![测试](https://img.shields.io/badge/tests-10863%20passed-3FB950)
+![测试](https://img.shields.io/badge/tests-10892%20passed-3FB950)
 ![突变分数](https://img.shields.io/badge/Stryker-82%25-8B5CF6)
 > Stryker 82% 仅覆盖 `XinSpect.Decoders` 纯解码器类库，不代表整个 GUI、CLI 或内核访问层。
 ![授权](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)
@@ -172,15 +172,15 @@ xsc --lang zh-T             # 界面语言（繁體中文）
 | XAML 文件（含对话框与控件） | 87 | `ls Views/*.xaml` |
 | 说明条目 | 287 | `Nav/HelpCatalog.cs` 的 `Entries` 成员数 |
 | 服务文件 | 739 | `find Services -name '*.cs' \| wc -l` |
-| 全局 C# 文件 | 1,830 | 遍历 `*.cs`，排除构建、发布、工作与依赖目录 |
-| 最近一次完整测试 | 10,863 | R391 开发树完整回归（2026-12-01）实跑结果 |
-| 项目测试基线 | 10,863（`TestSuiteBaseline.ProjectTests`） | `Tests/TestSuiteBaseline.cs` |
-| 运行期测试案例 | 10,863（`TestSuiteBaseline.ProjectTests`） | R391 开发树完整回归（2026-12-01）；方法数另列 |
-| 测试文件与方法 | 787 个测试文件；7,733 个 Fact（含 7 个 FsCheck Property）＋650 个 Theory＝8,383 个方法 | 文件及方法数按源码目录与 AST 计数，不换算成运行期案例 |
+| 全局 C# 文件 | 1,831 | 遍历 `*.cs`，排除构建、发布、工作与依赖目录 |
+| 最近一次完整测试 | 10,892 | R392 开发树完整回归（2026-12-01）实跑结果 |
+| 项目测试基线 | 10,892（`TestSuiteBaseline.ProjectTests`） | `Tests/TestSuiteBaseline.cs` |
+| 运行期测试案例 | 10,892（`TestSuiteBaseline.ProjectTests`） | R392 开发树完整回归（2026-12-01）；方法数另列 |
+| 测试文件与方法 | 788 个测试文件；7,737 个 Fact（含 7 个 FsCheck Property）＋658 个 Theory＝8,395 个方法 | 文件及方法数按源码目录与 AST 计数，不换算成运行期案例 |
 | CLI Execute case 标签 | 54 | `grep -c 'case "' XinSpectCli/Program.cs` |
 | 版本记录 | 141 | `Nav/ChangelogCatalog.cs` 的 `Entries` 成员数 |
 
-源码快照（2026-12-01，本机开发树）：739 个服务文件、1,830 个 C# 文件、787 个测试文件；public instance 测试方法为 7,733 个 Fact（含 7 个 FsCheck Property）及 650 个 Theory，共 8,383 个。方法数来自源码 AST，不换算为运行期案例或 ULTIMATE-10000 完成率；10,863 为 R391 开发树最近一次完整回归实跑案例数，测试案例与源码规模分别计数。
+源码快照（2026-12-01，本机开发树）：739 个服务文件、1,831 个 C# 文件、788 个测试文件；public instance 测试方法为 7,737 个 Fact（含 7 个 FsCheck Property）及 658 个 Theory，共 8,395 个。方法数来自源码 AST，不换算为运行期案例或 ULTIMATE-10000 完成率；10,892 为 R392 开发树最近一次完整回归实跑案例数，测试案例与源码规模分别计数。
 
 **这张表不能证明什么。** 1,225 是硬件、操作系统、安全、诊断、来源与治理等项目的整体目录数，不是 1,225 项硬件读值。
 
@@ -204,7 +204,7 @@ cd XinSpect
 
 dotnet build XinSpect.csproj -c Release
 dotnet build XinSpectCli/XinSpectCli.csproj -c Release
-dotnet test Tests/XinSpect.Tests.csproj          # 最近一次完整回归：10,863 项通过（R391 开发树）
+dotnet test Tests/XinSpect.Tests.csproj          # 最近一次完整回归：10,892 项通过（R392 开发树）
 
 python Tools/gen-docs-html.py                    # 生成 百科.html／手册.html
 python Tools/gen-readme-domains.py --check       # 守门：README 逐域展开与键目录一致

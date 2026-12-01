@@ -1,6 +1,10 @@
 # XinSpect Agent Instructions
 
-## 目前入口：R391（2026-12-01）
+## 目前入口：R392（2026-12-01）
+
+先讀docs/ULTIMATE-10000/HANDOFF-2026-12-01.md及ROUND-392-MCFG-CONFLICTS-2026-12-01.md。R392 fresh full01完整回歸實跑10,892/10,892、0失敗／略過，2,555輸入及8 DLL前後SHA-256零漂移；測試／CLI建置exit0、警告46／6。TRX為2026-12-01T08:31:37.0193384+08:00至2026-12-01T08:36:17.0500190+08:00。 原API負控29案5通過／24預期失敗；定向229/229、前置630/630。五份MCFG邏輯衝突／ACPI真值修補在MMIO前驗證整批；legacy DWORD保留。scanner仍167筆、全metadata未變，無新增鍵。full後才依真實counters更新baseline及公開現在式數；fresh postdocs01另建測試／CLI並實跑630/630、0失敗／略過，2,555輸入及8 DLL零漂移，包含CommunityDocs及兩官方generator checks。TRX為2026-12-01T08:37:03.4335154+08:00至2026-12-01T08:37:29.7847026+08:00，證據另存evidence/r392-postdocs01，不回寫full01 freeze。 跨segment／相離logical範圍的實體別名及授權預算是另批候選，未套用／未驗；不宣稱完整MMIO安全。R391已推送aa3a5d7d；本輪只精確提交推送驗過的任務檔。版號3.36、不發版；R364仍blocked，DWPD期間／精度契約待釐清。以下各段依歷史輪次解讀。
+
+## R391 歷史入口（2026-12-01）
 
 先讀docs/ULTIMATE-10000/HANDOFF-2026-12-01.md及ROUND-391-GOVERNANCE-SOURCES-2026-12-01.md。R391 fresh full01實跑10,863/10,863、0失敗／略過，2,553輸入及8 DLL零漂移；測試／CLI建置exit0、警告43／6。定向401/401，原API最終52案負控制18通過／34預期失敗，原來源逐bytes還原。三個治理常數reader移除；缺提供者NotSupported，真零保留，null／拒權／負值分清。ledger167筆，恰好三舊指紋移除、零新增，其餘metadata不變；驅動工廠by-design保留。full後更新baseline與公開文件，fresh postdocs01另實跑401/401、0失敗／略過，2,553輸入及8 DLL零漂移，兩官方generator checks皆0，不回寫full freeze。三個實際採集器／原生矩陣未完成。R390已推送77ade8e5；本輪只精確提交推送驗過的任務檔，不stage其他檔。版號3.36、不發版；R364仍blocked。MCFG下一批候選待驗，實體別名缺口另記。以下各段依其歷史輪次解讀。
 

@@ -25,17 +25,14 @@ public static class EcamAerService
             return [UnavailableFact("pcieaer.ecam", "ECAM 基底", "ACPI MCFG", at, FactAvailability.ReadError,
                 acpi.UnavailableReason ?? "讀取 ACPI 表時來源失效")];
 
-        foreach (var t in tables)
+        var entries = AcpiTable.McfgEntries(tables, out string issue);
+        if (issue != string.Empty)
+            return [UnavailableFact("pcieaer.ecam", "ECAM 基底", "ACPI MCFG", at, FactAvailability.ReadError,
+                $"MCFG 表無效（{issue}）——未授權 ECAM 讀取")];
+        foreach (var e in entries)
         {
-            var entries = AcpiTable.McfgEntries(t, out string issue);
-            if (issue != string.Empty && issue != "NotMcfg")
-                return [UnavailableFact("pcieaer.ecam", "ECAM 基底", "ACPI MCFG", at, FactAvailability.ReadError,
-                    $"MCFG 表無效（{issue}）——未授權 ECAM 讀取")];
-            foreach (var e in entries)
-            {
-                if (primary is null && e.SegmentGroup == 0 && e.Base != 0) primary = e;
-                else if (e.SegmentGroup != 0) otherSegments++;
-            }
+            if (primary is null && e.SegmentGroup == 0 && e.Base != 0) primary = e;
+            else if (e.SegmentGroup != 0) otherSegments++;
         }
         if (primary is null)
             return [UnavailableFact("pcieaer.ecam", "ECAM 基底", "ACPI MCFG", at, FactAvailability.NotApplicable,

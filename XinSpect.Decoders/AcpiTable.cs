@@ -231,7 +231,54 @@ public static class AcpiTable
             }
             entries.Add(new McfgEntry(baseAddress, segment, startBus, endBus));
         }
+        if (HasConflictingMcfgAllocations(entries))
+        {
+            issue = "ConflictingEcamAllocation";
+            return [];
+        }
         return entries;
+    }
+
+    /// <summary>Parse a complete ACPI enumeration before authorizing an ECAM address.
+    /// Conflicting nonzero bases for the same segment/bus are rejected across table boundaries.
+    /// Identical mappings, including duplicate descriptors, and disjoint ranges remain valid.</summary>
+    [SpecRef("PCI Firmware Spec §4.1.2 Tables 4-2/4-3: segment and inclusive bus range per MCFG allocation; PCIe Base Spec §7.2.2: Base + bus/device/function/register ECAM addressing; conflicting mappings rejected by XinSpect safety policy")]
+    public static IReadOnlyList<McfgEntry> McfgEntries(IEnumerable<byte[]> tables, out string issue)
+    {
+        var entries = new List<McfgEntry>();
+        foreach (var table in tables)
+        {
+            var parsed = McfgEntries(table, out issue);
+            if (issue == "NotMcfg") continue;
+            if (issue != string.Empty) return [];
+            entries.AddRange(parsed);
+        }
+        if (HasConflictingMcfgAllocations(entries))
+        {
+            issue = "ConflictingEcamAllocation";
+            return [];
+        }
+        issue = string.Empty;
+        return entries;
+    }
+
+    private static bool HasConflictingMcfgAllocations(IReadOnlyList<McfgEntry> entries)
+    {
+        McfgEntry? window = null;
+        foreach (var entry in entries.Where(e => e.Base != 0)
+            .OrderBy(e => e.SegmentGroup).ThenBy(e => e.StartBus).ThenBy(e => e.EndBus))
+        {
+            if (window is null || entry.SegmentGroup != window.SegmentGroup || entry.StartBus > window.EndBus)
+            {
+                window = entry;
+                continue;
+            }
+            // ECAM uses Base + (bus << 20). Different bases for an intersecting bus
+            // name different physical addresses for one logical function.
+            if (entry.Base != window.Base) return true;
+            if (entry.EndBus > window.EndBus) window = entry;
+        }
+        return false;
     }
 
     [SpecRef("ACPI Spec, MCFG 條目佈局同 McfgEntries；segment 0 條目＝平台 ECAM 基底（PCIe Spec §7.2.2 對應）")]

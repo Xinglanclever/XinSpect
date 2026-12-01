@@ -281,17 +281,28 @@ public static class AcpiService
             facts.Add(Na("ac.hpet.full.sequence", "HPET 序列號", "本機未列舉到 HPET 表", at));
         }
 
-        if (Find("MCFG") is { } mcfg)
+        if (tables.Any(t => t.AsSpan().StartsWith("MCFG"u8)))
         {
-            var entries = AcpiTable.McfgEntries(mcfg);
-            facts.Add(new HardwareFact("ac.mcfg.full.count", "ACPI", "MCFG 條目數",
-                entries.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), "條", "ACPI MCFG",
-                FactTrustLevel.Measured, false, at, entries.Count));
-            facts.Add(new HardwareFact("ac.mcfg.full.list", "ACPI", "MCFG 條目明細",
-                entries.Count > 0
-                    ? string.Join(" | ", entries.Select(e => $"seg {e.SegmentGroup} bus {e.StartBus}-{e.EndBus} @0x{e.Base:x}"))
-                    : "（無條目）",
-                "", "ACPI MCFG", FactTrustLevel.Measured, false, at));
+            var entries = AcpiTable.McfgEntries(tables, out string mcfgIssue);
+            if (mcfgIssue != string.Empty)
+            {
+                string reason = $"MCFG 表無效（{mcfgIssue}），未發布條目統計";
+                facts.Add(new HardwareFact("ac.mcfg.full.count", "ACPI", "MCFG 條目數", "", "條", "ACPI MCFG",
+                    FactTrustLevel.Unknown, false, at, null, FactAvailability.ReadError, reason));
+                facts.Add(new HardwareFact("ac.mcfg.full.list", "ACPI", "MCFG 條目明細", "", "", "ACPI MCFG",
+                    FactTrustLevel.Unknown, false, at, null, FactAvailability.ReadError, reason));
+            }
+            else
+            {
+                facts.Add(new HardwareFact("ac.mcfg.full.count", "ACPI", "MCFG 條目數",
+                    entries.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), "條", "ACPI MCFG",
+                    FactTrustLevel.Measured, false, at, entries.Count));
+                facts.Add(new HardwareFact("ac.mcfg.full.list", "ACPI", "MCFG 條目明細",
+                    entries.Count > 0
+                        ? string.Join(" | ", entries.Select(e => $"seg {e.SegmentGroup} bus {e.StartBus}-{e.EndBus} @0x{e.Base:x}"))
+                        : "（無條目）",
+                    "", "ACPI MCFG", FactTrustLevel.Measured, false, at));
+            }
         }
         else
         {

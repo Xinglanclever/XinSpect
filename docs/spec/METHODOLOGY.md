@@ -183,3 +183,18 @@ ws.driver.summary 的正式來源只讀 Win32_PnPSignedDriver.IsSigned；數值�
 同步 Get、MoveNext、欄位存取及 Dispose 仍可能阻塞超過預算；沒有原生硬取消、放棄 worker 或重試。
 EvidenceLab 的批次 bool 仍只描述記憶體批次完整性，不代表每把治理事實成功。
 注入列舉、反射構造的 WMI 權限例外及 AllFacts 回歸只支持所測邏輯，不能充作真 WMI 生命週期或硬體矩陣驗收。
+
+## MCFG 邏輯映射衝突（R392）
+
+MCFG 以 segment、含首尾的 bus 範圍與 bus-0 基底描述 ECAM 映射。單表及整批表先驗證既有封套、
+checksum、條目完整性、反向範圍及地址溢位，再拒絕同 segment／相交 bus 範圍卻給出不同非零基底的歧義。
+ConflictingEcamAllocation 是 XinSpect 的保守授權政策；不是宣稱規格或 Linux 強制整批拒絕。
+相同基底的重複／重疊條目、不同 segment 及相離 bus 範圍保留；Base=0 只保留描述，不授權 MMIO。
+
+AER、PCI capability 及 PCIe config-access 三條既有消費路徑都在選取映射或呼叫 MMIO 前驗完整批 MCFG；
+失敗為 ReadError。config-access 的獨立 legacy DWORD 保留，不因 ECAM 拒絕而抹除。
+ACPI count/list 對無效 MCFG 回報 ReadError／null numeric，不把拒解變成 Present zero；有效零條目與沒有表仍分開。
+有效多表全部列入描述計數，沒有把重複描述去重成另一種韌體事實。
+
+此輪沒有擴大 bus／segment 掃描範圍、增加硬體讀取或取得實機證據；原生來源、資源所有權、平台保留區、
+實體地址別名、來源原子性及完整硬取消仍未驗證。此處邏輯衝突檢查不等於完整 MMIO 安全保證。
