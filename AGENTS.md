@@ -1,6 +1,10 @@
 # XinSpect Agent Instructions
 
-## 目前入口：R393（2026-12-01）
+## 目前入口：R395（2026-12-01）
+
+先讀docs/ULTIMATE-10000/HANDOFF-2026-12-01.md及ROUND-395-CLI-TRANSLATION-TIMEOUT-2026-12-01.md，再參照ROUND-394-PRODUCT-PLATFORM-2026-12-01.md。R395現行來源使用NonBacktracking模板及16,384字元輸入上限，超長產品文字保持原文；原R394 full01為11,088/11,088，R395 full03為11,090/11,090、0失敗／略過，2,561輸入及8 DLL零漂移。R395 focused03為34/34、postdocs06為983/983，scanner02 export與160列ledger逐鍵相等。full02／postdocs05及更早R394與R395失敗證據均保留；程序級CLI語言狀態與匹配期限都是可行因素，未直接觀測RegexMatchTimeoutException。來源3.36、不發版；R364仍blocked、DWPD暫緩，recovery／Advanced I/O候選各自獨審實跑後再整合。以下各段依歷史輪次解讀。
+
+## R393 歷史入口（2026-12-01）
 
 先讀docs/ULTIMATE-10000/HANDOFF-2026-12-01.md及ROUND-393-MCFG-PHYSICAL-ALIASES-2026-12-01.md。R393 fresh full01完整回歸實跑11,053/11,053、0失敗／略過，2,558輸入及8 DLL前後SHA-256零漂移；測試／CLI建置exit0、警告46／6。TRX為2026-12-01T08:49:45.3813660+08:00至2026-12-01T08:54:12.5041120+08:00。 原API負控161案53通過／108預期失敗，別名與預算分帳，兩預算emergency guard例外不算優雅拒絕。target01的389/390與FsCheck seed保留，只修不應別名的property fixture；fresh target02 390/390、前置791/791。decoder為獨審候選exact bytes，四服務不變；新政策拒絕實體別名，4096上限只限decoder授權工作，不宣稱全管線或完整MMIO安全。scanner167筆全metadata不變。full後才依真實counters更新baseline及公開現在式數；fresh postdocs01另建測試／CLI並實跑791/791、0失敗／略過，2,558輸入及8 DLL零漂移，包含CommunityDocs及兩官方generator checks。TRX為2026-12-01T08:56:18.2526066+08:00至2026-12-01T08:56:43.9108098+08:00，證據另存evidence/r393-postdocs01，不回寫full01 freeze。 R392已推送9a28ad1b；只精確提交推送驗過的任務檔。來源3.36、不發版；R364仍blocked，DWPD期間／精度待釐清。以下各段依歷史輪次解讀。
 

@@ -175,6 +175,8 @@
 
 ### PO 效能觀測（14）
 
+R394 現況註（2026-12-01）：本表是規劃，PO-007／010／014 及 PL-001／006／007／008 的採集、簽章、方法／期間與完整驗收不能由鍵存在推定。ProductAndPlatformFactsService 正式缺提供者為 NotSupported；只發布所供結果，不宣稱已實作 NtQSI 微測或完整語言矩陣。詳 docs/spec/METHODOLOGY.md 的 R394 契約。
+
 | ID | 名稱 | 接縫→鍵 | 界線 | 守門 | 成本 | 敏感 |
 |---|---|---|---|---|---|---|
 | PO-001 | 分頁池趨勢 | →`po.pool.*` | 入歷史倉 | FormatVersion | S | L0 |

@@ -218,3 +218,20 @@ config-access 的獨立 legacy DWORD 保留。沒有新增硬體讀取、後端�
 一般 ACPI header/checksum 前置流程、來源配置／阻塞／原子性或整條採集管線；沒有原生硬取消保證。
 實體別名拒絕也不證明資源保留／所有權、host-bridge 語意、alignment、MAXPHYADDR、_CBA、
 副作用、端點存在、完整多 segment 掃描或 MMIO 後端安全，實機／平台矩陣仍未驗證。
+
+## 產品與平台摘要的提供者契約（R394）
+
+ProductAndPlatformFactsService 的七把既有鍵在未接入提供者時保留為 NotSupported，不以預設計數、方向宣告或 PerfBudget 指標定義數冒充採集結果。
+本批明訂這七個入口的已提供委派回傳 null 為 Unknown，代表未取得可確認樣本；這是產品平台 API 的新語意，
+不是將其他服務的 null 契約一併改成 Unknown。明確工作集 OptedIn=false 仍為 NotApplicable，且不發布提供者的計數。
+提供者須在敏感原生採集前執行同意閘門；摘要投影呼叫委派不等於驗證了同意流程，行程樹 tuple 亦沒有同意欄位。
+
+SnapshotTaken=false、零份基線、零個延遲樣本或零個已量測頁面不能證明守門或採集通過。
+有效範圍的已回報零值仍保留，例如有樣本的零延遲、有頁面的零超預算，以及明確提供的 UI 零案例。
+負計數、非有限或負延遲不作成功數值；明確拒絕存取與其他執行錯誤分別保留 InsufficientPrivilege／ReadError。
+Unknown 具有非空狀態文字、具體原因及 null NumericValue，快照不以空值繞過驗證。
+
+多語系截圖的 NumericValue 計算基線份數，單位為「份」，文字另列語言種類數；tuple 本身不提供雜湊方法或完整語言矩陣。
+延遲顯示最多六位有效數字，必要時採科學記號，原 NumericValue 不因顯示格式改寫；顯示位數不代表量測準確度。
+延遲量測起訖仍未由 tuple 提供，事實時間是投影時間。產品包裝 tuple 是提供者的方向宣告，未定案是有效宣告，
+不證明本機已安裝、產物已封裝或便攜零寫入。這些修正不新增原生採集器、基準測試、UI 驗收或平台支援。

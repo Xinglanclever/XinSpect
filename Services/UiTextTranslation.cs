@@ -6,6 +6,11 @@ namespace XinSpect;
 /// <summary>本機產品詞庫的格式模板翻譯；替換已收錄的句型，參數保持原值。</summary>
 internal static class UiTextTranslation
 {
+    // Templates are catalog-owned and use the linear-time non-backtracking engine. Bound
+    // input size instead of a wall-clock timeout, which can make valid UI text disappear
+    // when the scheduler pauses a matching thread.
+    private const int MaxTemplateMatchInputLength = 16384;
+
     private static readonly Regex Placeholders = new(
         @"(?<!\{)\{(?<index>\d+)(?:,-?\d+)?(?::[^{}]*)?\}(?!\})",
         // 此模式只掃描內建詞庫模板，沒有使用者輸入；冷啟動／排程延遲不應讓 lazy 詞庫永久失敗。
@@ -54,16 +59,22 @@ internal static class UiTextTranslation
         }
         if (EnglishStrings.Lookup(text) is { } exact) return exact;
         if (!ContainsChinese(text) || depth >= 8) return text;
+        // Treat an oversized product payload as opaque. Splitting it into shorter pieces
+        // would bypass the match bound and could translate provider/user text accidentally.
+        if (text.Length > MaxTemplateMatchInputLength) return text;
         int sentenceEnds = text.Count(character => character == '。');
-        foreach (var template in Templates.Value)
+        if (text.Length <= MaxTemplateMatchInputLength)
         {
-            if (text.Contains('\n') && !template.Source.Contains('\n')) continue;
-            // A sentence-final placeholder must not swallow subsequent sentences.
-            if (template.Source.EndsWith('。') && sentenceEnds > template.Source.Count(character => character == '。')) continue;
-            var values = MatchValues(template.Traditional, text) ?? MatchValues(template.Simplified, text);
-            if (values is null || values.Values.Any(value => value == text)) continue;
-            return Fill(template.English, values.ToDictionary(pair => pair.Key,
-                pair => ToEnglishProductText(pair.Value, depth + 1)));
+            foreach (var template in Templates.Value)
+            {
+                if (text.Contains('\n') && !template.Source.Contains('\n')) continue;
+                // A sentence-final placeholder must not swallow subsequent sentences.
+                if (template.Source.EndsWith('。') && sentenceEnds > template.Source.Count(character => character == '。')) continue;
+                var values = MatchValues(template.Traditional, text) ?? MatchValues(template.Simplified, text);
+                if (values is null || values.Values.Any(value => value == text)) continue;
+                return Fill(template.English, values.ToDictionary(pair => pair.Key,
+                    pair => ToEnglishProductText(pair.Value, depth + 1)));
+            }
         }
         if (text.Contains('\n')) return string.Join("\n", text.Split('\n').Select(line => ToEnglishProductText(line, depth + 1)));
         var sentences = Regex.Matches(text, @"[^。]+。?|。").Select(match => match.Value).ToArray();
@@ -79,7 +90,7 @@ internal static class UiTextTranslation
     // because a placeholder-only English template (for example "{0}") matched it.
     internal static bool HasAnchoredTemplateMatch(string text)
     {
-        if (text.Length > 16384 || !ContainsChinese(text)) return false;
+        if (text.Length > MaxTemplateMatchInputLength || !ContainsChinese(text)) return false;
         foreach (var template in Templates.Value)
         {
             if (!template.EnglishHasLiteralAnchor) continue;
@@ -108,7 +119,7 @@ internal static class UiTextTranslation
 
     internal static string? OriginalFromEnglishTemplate(string text)
     {
-        if (text.Length > 16384) return null;
+        if (text.Length > MaxTemplateMatchInputLength) return null;
         foreach (var template in Templates.Value)
         {
             // A translation such as "{0}" discarded every distinguishing word. Reversing it
@@ -123,7 +134,7 @@ internal static class UiTextTranslation
 
     private static string? TranslateTemplate(string text, bool english, bool simplified)
     {
-        if (text.Length > 16384 || !ContainsChinese(text)) return null;
+        if (text.Length > MaxTemplateMatchInputLength || !ContainsChinese(text)) return null;
         if (Placeholders.IsMatch(text))
         {
             string source = EnglishStrings.Lookup(text) is not null ? text : LanguageService.ToTraditional(text);
@@ -167,10 +178,10 @@ internal static class UiTextTranslation
 
     private static Dictionary<int, string>? MatchValues(Pattern pattern, string text)
     {
+        if (text.Length > MaxTemplateMatchInputLength) return null;
         if (!text.StartsWith(pattern.Prefix, StringComparison.Ordinal)
             || !text.EndsWith(pattern.Suffix, StringComparison.Ordinal)) return null;
-        Match? match = MatchSafely(pattern.Expression, text);
-        if (match is null) return null;
+        Match match = pattern.Expression.Match(text);
         if (!match.Success) return null;
         var values = new Dictionary<int, string>();
         for (int i = 0; i < pattern.Indices.Length; i++)
@@ -185,7 +196,7 @@ internal static class UiTextTranslation
     internal static Match? MatchSafely(Regex expression, string text, Func<Regex, string, Match>? matcher = null)
     {
         try { return matcher is null ? expression.Match(text) : matcher(expression, text); }
-        catch (RegexMatchTimeoutException) { return null; } // 顯示層保留原字串，不能讓格式比對中止 WPF Loaded。
+        catch (RegexMatchTimeoutException) { return null; }
     }
 
     private static Pattern Build(string template)
@@ -205,6 +216,6 @@ internal static class UiTextTranslation
         expression.Append(Regex.Escape(template[offset..])).Append(@"\z");
         return new Pattern(new Regex(expression.ToString(),
             RegexOptions.CultureInvariant | RegexOptions.Singleline | RegexOptions.NonBacktracking,
-            TimeSpan.FromMilliseconds(25)), prefix, template[offset..], indices.ToArray());
+            Regex.InfiniteMatchTimeout), prefix, template[offset..], indices.ToArray());
     }
 }

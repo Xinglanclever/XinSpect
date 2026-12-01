@@ -12,11 +12,12 @@ public class ProductAndPlatformFactsTests
     private static readonly DateTimeOffset At = new(2026, 10, 14, 5, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public void 行程樹_未optin不列舉()
+    public void 行程樹_提供者缺樣本不宣稱完成()
     {
         var f = ProductAndPlatformFactsService.ProcTreeFact(At, () => null);
-        Assert.Equal(FactAvailability.NotApplicable, f.Availability);
-        Assert.Contains("未觸發永不列舉", f.UnavailableReason);
+        Assert.Equal(FactAvailability.Unknown, f.Availability);
+        Assert.Contains("未回傳可確認的樣本", f.UnavailableReason);
+        Assert.Null(f.NumericValue);
     }
 
     [Fact]
@@ -47,7 +48,8 @@ public class ProductAndPlatformFactsTests
     public void 系統呼叫_未量不宣稱()
     {
         var f = ProductAndPlatformFactsService.SyscallFact(At, () => null);
-        Assert.Equal(FactAvailability.NotApplicable, f.Availability);
+        Assert.Equal(FactAvailability.Unknown, f.Availability);
+        Assert.Null(f.NumericValue);
     }
 
     [Fact]
@@ -96,7 +98,7 @@ public class ProductAndPlatformFactsTests
     {
         var f = ProductAndPlatformFactsService.PackageFact(At, () => (true, true, true));
         Assert.Contains("性格改變聲明", f.Value);
-        Assert.Contains("零寫入宣稱不同", f.Value);
+        Assert.Contains("便攜不等於零寫入", f.Value);
     }
 
     [Fact]

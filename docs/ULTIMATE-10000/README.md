@@ -1,6 +1,6 @@
-﻿# ULTIMATE-10000 候選能力目錄
+# ULTIMATE-10000 候選能力目錄
 
-**目前入口（2026-12-01）：[最新交接](HANDOFF-2026-12-01.md)／[R393 MCFG實體別名](ROUND-393-MCFG-PHYSICAL-ALIASES-2026-12-01.md)。** fresh full01實跑11,053/11,053、0失敗／略過；2,558輸入及8 DLL零漂移。target02 390/390、前置791/791，target01失敗保留。後補baseline／文件fresh postdocs01另實跑791/791、0失敗／略過、零漂移；scanner仍167筆，全metadata未變。這些不是U10000完成數，以下歷史依輪次解讀。
+**目前入口（2026-12-01）：[最新交接](HANDOFF-2026-12-01.md)／[R395 CLI摘要翻譯與輸出狀態](ROUND-395-CLI-TRANSLATION-TIMEOUT-2026-12-01.md)。** R395 full03實跑11,090/11,090、0失敗／略過；focused03為34/34、postdocs06為983/983，scanner02 export與160列ledger逐鍵相等。現行翻譯使用NonBacktracking模板及16,384字元輸入上限，超長產品文字保持原文，EDID／ICC摘要有精確英文斷言；這些不是U10000完成數，以下歷史依輪次解讀。
 
 本目錄收納 XinSpect 的 10,000 級候選能力規格庫。
 

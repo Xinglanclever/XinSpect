@@ -241,6 +241,7 @@ public class ProbeWiringGuardTests
             "Services/NetworkSecurityInventoryFactsService.cs",
             "Services/EngineeringGovernance2FactsService.cs",
             "Services/UserExperience2FactsService.cs",
+            "Services/ProductAndPlatformFactsService.cs",
             "Services/LifecycleMaintenanceFactsService.cs",
             "Services/DeepBenchMethodology2FactsService.cs",
             "Services/PlatformReconciliationFactsService.cs",

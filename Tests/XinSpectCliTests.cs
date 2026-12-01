@@ -296,6 +296,14 @@ public class XinSpectCliTests
                 NetworkSystemInventoryFactsService.SensorFact(at, () => new(0, 0, 0)),
                 OperationsInventoryFactsService.VirtualAdapterFact(at, () => ["Software Adapter"]),
             ];
+            var edidSummary = networkSummaries.Single(summary => summary.Key == FinalInventoryFactsService.EdidKey);
+            Assert.Equal(
+                "Displays: 4 (deduplicated by EDID); valid 128-byte checksums: 4; HDR static-metadata declarations: 1; CTA-861 extensions: 1. Descriptor and CTA block counts only; serial numbers are omitted. See edid.cta.* for block details.",
+                CliLocalization.ReportFactValue(edidSummary));
+            var iccSummary = networkSummaries.Single(summary => summary.Key == InventoryGovernanceFactsService.IccKey);
+            Assert.Equal(
+                "Color-profile associations: 0; available profiles: 0; display profiles: 0. Counts and bindings only; file contents are not read.",
+                CliLocalization.ReportFactValue(iccSummary));
             Assert.Empty(networkSummaries.Select(summary => (summary.Key, Text: CliLocalization.ReportFactValue(summary)))
                 .Where(summary => System.Text.RegularExpressions.Regex.IsMatch(summary.Text, "[\u3400-\u9fff]"))
                 .Select(summary => summary.Key + ": " + summary.Text));

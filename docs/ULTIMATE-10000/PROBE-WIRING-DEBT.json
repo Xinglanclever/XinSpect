@@ -1008,62 +1008,6 @@
     "Reason": "Read 方法的 return 皆為常數形狀；尚須核實是否為資料探針、安全拒絕或經 out 回傳的狀態。不是已完成能力或核准豁免。"
   },
   {
-    "File": "Services/ProductAndPlatformFactsService.cs",
-    "Member": "ProductAndPlatformFactsService.PackageFact",
-    "Rule": "constant-default-probe",
-    "Fingerprint": "cf28dcabea5ff9e6b478f6c399b5fc74fdf0f7a3868f7b5e4204a4ae275dac1f",
-    "Status": "pending-review",
-    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
-  },
-  {
-    "File": "Services/ProductAndPlatformFactsService.cs",
-    "Member": "ProductAndPlatformFactsService.ProcTreeFact",
-    "Rule": "constant-default-probe",
-    "Fingerprint": "93b0f762f1cec0a3ff08874c91fe318a17ec3ddc62d0da5f47090c73a646c8ac",
-    "Status": "pending-review",
-    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
-  },
-  {
-    "File": "Services/ProductAndPlatformFactsService.cs",
-    "Member": "ProductAndPlatformFactsService.ReadPageBudget",
-    "Rule": "zero-on-error",
-    "Fingerprint": "c8ceaf2242ce370b7bea0071aa72c88a1ece61f7d20701339cbd7fe4babbe781",
-    "Status": "pending-review",
-    "Reason": "catch 回零值 aggregate；尚須核實是否有可見錯誤狀態及部分結果處理。不是已完成能力或核准豁免。"
-  },
-  {
-    "File": "Services/ProductAndPlatformFactsService.cs",
-    "Member": "ProductAndPlatformFactsService.ShotBaselineFact",
-    "Rule": "constant-default-probe",
-    "Fingerprint": "2d9a66c0de422c0a838b2d88bef2e6ec0447493adcfc9403d03881803ccc2737",
-    "Status": "pending-review",
-    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
-  },
-  {
-    "File": "Services/ProductAndPlatformFactsService.cs",
-    "Member": "ProductAndPlatformFactsService.SyscallFact",
-    "Rule": "constant-default-probe",
-    "Fingerprint": "9f462fbd12e0270d62204be150638904bae0c4191aa87cc7562883a431983f2a",
-    "Status": "pending-review",
-    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
-  },
-  {
-    "File": "Services/ProductAndPlatformFactsService.cs",
-    "Member": "ProductAndPlatformFactsService.UiQualityFact",
-    "Rule": "constant-default-probe",
-    "Fingerprint": "ef211c61ec7f1423a9c3891e2de1d282ee9759b2fde01d0bc8a7fd8e76fe4557",
-    "Status": "pending-review",
-    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
-  },
-  {
-    "File": "Services/ProductAndPlatformFactsService.cs",
-    "Member": "ProductAndPlatformFactsService.WsFact",
-    "Rule": "constant-default-probe",
-    "Fingerprint": "f159e7f68f14ef923dcd8af8bfab58aa811108b9886150377d5df727d82093a2",
-    "Status": "pending-review",
-    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
-  },
-  {
     "File": "Services/ProfileService.cs",
     "Member": "ProfileService.ReadActivePlanName",
     "Rule": "constant-reader-branch",
