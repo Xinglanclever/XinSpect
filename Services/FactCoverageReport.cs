@@ -283,7 +283,7 @@ public static class FactCoverageReport
         ["ux.errors"] = "此入口需錯誤數與重試唯讀狀態探針；缺探針為 NotSupported，不能預填零錯誤或宣稱重試流程已驗證。",
         ["ux.keybrowser"] = "此入口需瀏覽鍵數及版本顯示狀態探針；缺探針為 NotSupported，鍵目錄存在不證明瀏覽器 UI 完整。",
         ["ux.copy"] = "此入口需複製欄名與時間戳狀態探針；缺探針為 NotSupported，不由保留鍵宣稱全域複製行為已驗證。",
-        ["ev.verify"] = "匯出驗證（EV-012）：唯讀檢查不修改 bundle；通過＝格式對非內容對。",
+        ["ev.verify"] = "呼叫端 schema 驗證結果摘要（EV-012）：未接提供者為 NotSupported；true 為 Present／Reported，false 為 Unknown／null numeric；本摘要不重讀 bundle，對象、規格版本、方法與來源更新時間未驗證，格式通過不代表內容正確。",
         ["ev.audit.timeline"] = "審計鏈時間軸（EV-013）：與 EvidenceTimeline 並存不重疊。",
         ["ev.migrate"] = "schema 遷移器（EV-014）：升級不可逆要聲明，不假裝無痛。",
         ["ev.namedquery"] = "命名查詢視圖（EV-015）：使用者資產；持久化經 WriteGate。",

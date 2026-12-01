@@ -1232,7 +1232,7 @@ CLI 有 12 個旗標，全部離線：
 | `ev.pack` | 證據套件的組成與雜湊 | 逐檔計算 | 可攜性 |
 | `ev.manifest` | 套件 manifest | 逐項列出 | 完整性 |
 | `ev.xinsig` | 簽章檔的格式與驗證 | 驗簽 | 來源證明（若啟用） |
-| `ev.verify` | 驗證結果 | 逐檔重算 | 竄改偵測 |
+| `ev.verify` | 呼叫端 schema 驗證結果摘要 | 未接提供者為 NotSupported；true 為 Present／Reported，false 保留 Unknown 與 null numeric | 未重讀 bundle；對象／規格版本／方法／來源更新時間未驗證，非本摘要已執行逐檔重算、竄改偵測或完整 schema CLI |
 | `ev.audit.timeline` | 審計時序 | 以紀錄排序 | 事件重建 |
 | `ev.chain.verify` | 雜湊鏈驗證 | 逐筆重算 | 截斷偵測 |
 | `ev.diff` | 兩份證據的差異 | 逐鍵比對 | 變更分析 |

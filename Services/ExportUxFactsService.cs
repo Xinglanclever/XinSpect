@@ -58,23 +58,41 @@ public static class ExportUxFactsService
 
     public static HardwareFact VerifyFact(DateTimeOffset at, VerifyProbe? probe = null)
     {
-        (bool SchemaValid, string? Error)? s;
-        try { s = (probe ?? (() => (false, null)))(); }
-        catch { s = null; }
+        const string source = "呼叫端 schema 驗證結果提供者（驗證對象／規格版本／來源時間未驗證）";
+        const string name = "匯出驗證 CLI";
+        if (probe is null)
+            return new HardwareFact(VerifyKey, CatEv, name, "", "", "schema 驗證結果提供者（未接入）",
+                FactTrustLevel.Unknown, false, at, null, FactAvailability.NotSupported,
+                "未接入匯出 schema 驗證結果提供者；本次未執行 bundle 或 schema 驗證");
 
-        if (s is null)
-            return Unavailable(at, VerifyKey, CatEv, "匯出驗證 CLI", FactAvailability.ReadError, "驗證狀態不可讀");
+        (bool SchemaValid, string? Error) result;
+        try { result = probe(); }
+        catch (Exception error)
+        {
+            bool denied = error is UnauthorizedAccessException or System.Security.SecurityException
+                || error is System.Management.ManagementException { ErrorCode: System.Management.ManagementStatus.AccessDenied }
+                || error is System.ComponentModel.Win32Exception { NativeErrorCode: 5 }
+                || error.HResult == unchecked((int)0x80070005);
+            return new HardwareFact(VerifyKey, CatEv, name, "", "", source,
+                FactTrustLevel.Unknown, false, at, null,
+                denied ? FactAvailability.InsufficientPrivilege : FactAvailability.ReadError,
+                $"schema 驗證結果提供者{(denied ? "拒絕存取" : "讀取失敗")}（{error.GetType().Name}）；驗證狀態不可讀");
+        }
 
-        var (valid, err) = s.Value;
+        var (valid, err) = result;
+        string diagnostic = string.IsNullOrWhiteSpace(err) ? "未提供診斷" : err;
+        string verdict = valid
+            ? "schema 檢查通過（唯讀檢查：匯出 bundle 結構與規格一致；通過代表格式正確，不代表內容正確）。"
+            : $"schema 檢查未通過：{diagnostic}。" +
+              "<b>唯讀檢查</b>：驗證不修改 bundle，只報結構是否合規；" +
+              "通過代表格式正確，不代表內容正確。";
         return new HardwareFact(VerifyKey, CatEv, "匯出驗證 CLI",
-            valid ? "schema 檢查通過（唯讀檢查：匯出 bundle 結構與規格一致；通過代表格式正確，不代表內容正確）。"
-                  : $"schema 檢查未通過：{err ?? "未知"}。" +
-                    "<b>唯讀檢查</b>：驗證不修改 bundle，只報結構是否合規；" +
-                    "通過代表格式正確，不代表內容正確。",
-            "", "schema 檢查（唯讀）", valid ? FactTrustLevel.Measured : FactTrustLevel.Unknown,
-            false, at, valid ? 1 : 0,
+            "提供者回報：" + verdict +
+            "界線：本摘要未重新讀取或驗證 bundle；驗證對象、規格版本、方法與來源更新時間未驗證，MeasuredAtUtc 為本次投影時間。",
+            "", source, valid ? FactTrustLevel.Reported : FactTrustLevel.Unknown,
+            false, at, valid ? 1 : null,
             valid ? FactAvailability.Present : FactAvailability.Unknown,
-            valid ? null : "schema 檢查未通過");
+            valid ? null : "schema 檢查未通過（提供者回報）");
     }
 
     // ── EV-013 審計鏈時間軸 ────────────────────────────────────────────

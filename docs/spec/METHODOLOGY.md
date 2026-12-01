@@ -344,3 +344,22 @@ WMI CIM `uint64` 計數必須以 `UInt64` 取得且不超過 `Int64.MaxValue` �
 既有真實時效能力保留：SensorFrame.IsFresh 使用 process-local 單調鐘判定指定 frame 與 maxAge；SensorService 的 freshness 從 provider traversal 前開始，讀取完成時間不代表來源內部更新時間；SensorPanelRuntime 對自己的 frame 有 10 秒 TTL 與過期／gap 行為；MemoryControllerService.WithFreshness 對本程式 capture 作單調鐘期限處理，仍不知硬體更新時間。RecoveryPowerAndInteropFactsService.SnapshotAgeLabel 也確有以保存快照擷取時間／現在時間及門檻給出的期限政策標籤，遇未來時間不判新鮮。這些都不是已傳入 AgeFact 的全域 age／live provider，不代表所有 facts、每頁徽章或硬體來源已即時更新；不能為修摘要而刪除或改成一律 unsupported。
 
 AgeFact、AgeProbe、Collect 的公開簽名、十把鍵與順序、其餘九個 producer，尤其既有 CrashReport，均保留。舊預設的有限零及合法 false 本來已是結構有效的 Present；本次不冒稱主要修正了快照拒絕缺陷。特定 managed LoadExportUx、AllFacts／UI row、HardwareSnapshotService.Create／ToJson 與離線 singleton CliService 各自只能支持實際執行到的指定邏輯；不等於完整 executable CLI、原生／硬體 collector、全平台或每頁徽章驗收。合法非即時回報仍可 allPresent=true／exit0，意義是所選事實有有效回報，不是本工具已確認新鮮；未接來源的 default 不再以假零混入成功狀態。未來真正 provider 仍須另定身份／範圍、同源時間與時鐘、倒退／重啟、過期及多來源聚合契約，不能從既有 scalar／bool 反向補出這些證據。
+
+
+## schema 驗證結果摘要與真實驗證入口（EV-012）
+
+ExportUxFactsService.VerifyFact 的 ev.verify 是呼叫端 schema 結果摘要。省略或明確 null 委派為 NotSupported、Unknown 信任與 null numeric，原因明示未接結果提供者且本次未執行 bundle 或 schema 驗證；不再把缺提供者說成已執行但失敗。公開 VerifyProbe 仍為非 nullable 的 (bool SchemaValid, string? Error) tuple；合法 default tuple 是實際 false，不是 supplied-null 結果，不新增回傳 null 的虛構分支。
+
+提供者只調用一次。true 保留 Present、numeric1、空單位與 null reason，信任改為 Reported；numeric1 是既有布林指示，不是驗證檔數、位元組、百分比或完整覆蓋率。false 保留 Unknown availability／Unknown 信任、非空失敗文字與具體原因，由 producer 直接給 null numeric；null、空或空白診斷顯示「未提供診斷」。true 搭配非空診斷也沿既約接受，不新增沒有定義的跨欄矛盾政策。
+
+成功與失敗均明示「提供者回報」。legacy tuple 沒有驗證對象、規格版本、方法、來源更新時間或可追溯 artifact 身份，本摘要不重新讀取或驗證 bundle，MeasuredAtUtc 只是呼叫端投影時間。Reported 不表示本工具已量測、驗證內容真實或取得獨立認證；格式檢查通過也不代表內容正確。不能依 at、空 bundle、任意歷史輸出或其他驗證結果自行造出已驗證來源。
+
+直接主例外為 UnauthorizedAccessException、SecurityException、WMI AccessDenied、Win32 native code5 或 exact E_ACCESSDENIED HRESULT 0x80070005 時為 InsufficientPrivilege；其他錯誤、timeout、cancellation、NotSupportedException，以及普通或 AggregateException 外層包住 denial 時仍為 ReadError。只用直接型別／code／HRESULT，不解析 Message 或遍歷 inner。捕獲例外只刊類型與固定說明，不複製 Message、私人路徑、堆疊或測試私密標記。原 tuple 的 Error 仍是提供者自由診斷文字，未新增全域遮蔽、驗證或長度上限；呼叫端不應放入私密或 raw bundle 內容。短診斷 fixture 的完整保留不能外推任意長字串的 downstream metadata equality。
+
+同步委派仍可阻塞，沒有新重試、工作執行緒、原生 I/O、路徑發現、逾時 owner、硬取消或提供者內部 cleanup 保證。本次只控制單次呼叫和 scalar 投影，不以 scalar 摘要冒充完成真正 schema engine。Collect 的十把鍵與順序、全部公開 declarations、其他九個 producer，尤其已驗 Age 與 CrashReport，以及 shared helper exact bytes 保留。
+
+真實驗證入口仍存在且保留：CliService 的 --agent-bridge verify_snapshot 對明確指定的快照呼叫 HardwareSnapshotService.Load，執行既有格式／資料與 SHA-256 完整性檢查；--verify-audit 經 AuditVerifier 驗指定審計鏈。EvidencePackBuilder.Build 會寫入選定內容／manifest、重讀逐檔 hash 並驗鏈，是獨立寫入路徑，沒有被本摘要偷偷調用。HtmlReportService.Verify 與 ReportExportChainService.VerifyFile／VerifyText 驗指定 HTML／報告內容 hash；它們不是內容真實或簽章信任認證，也沒有自動成為 VerifyProbe。SnapshotSchemaCompatService、snapshot schema、HardwareFact 正規化與 strict snapshot validator 不變，不為接受新摘要放寬六態。
+
+原 false 的 numeric0 早已由 HardwareFact 正規化為 null，附模型修復警示；原 false 因而結構有效，正常 snapshot 保留與 singleton CLI 的 allPresent=false／exit2 原本就成立。這次直接傳 null 以移除不必要的模型修復警示，不宣稱修好 raw／CLI 零洩漏、snapshot 拒絕或 false exit0 缺陷。true 的既有 exit0 亦保留。Present availability 與 null reason 的 snapshot 省略 schema 仍依原契約；CLI JSON 另有明示 state／reason 的既有契約。
+
+特定 managed LoadExportUx 及其 ExportUxFacts／AllFacts／UI row、HardwareSnapshotService.Create／ToJson 與注入 singleton CliService.Run，各自只支持實際執行到的限定邏輯，不能外推完整 executable collector、桌面、原生硬體矩陣、逐檔重算或完整 EV-012 schema-check CLI。原需求的真 bundle/schema 子命令仍未因 scalar 結果摘要而完成；R364 持久化仍 blocked，DWPD 仍暫緩。保留真實 scoped freshness／保存快照期限政策及已驗 Semver，來源版本維持3.36，不發版或 tag。
