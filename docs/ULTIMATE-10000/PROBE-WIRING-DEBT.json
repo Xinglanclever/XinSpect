@@ -329,14 +329,6 @@
   },
   {
     "File": "Services/EngineeringGovernanceFactsService.cs",
-    "Member": "EngineeringGovernanceFactsService.HygieneFact",
-    "Rule": "constant-default-probe",
-    "Fingerprint": "a8d6a4a1fdfbc814a7d32d1500eb695442652edf0bdf3836873261a7922bab60",
-    "Status": "pending-review",
-    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
-  },
-  {
-    "File": "Services/EngineeringGovernanceFactsService.cs",
     "Member": "EngineeringGovernanceFactsService.KnowledgeFact",
     "Rule": "constant-default-probe",
     "Fingerprint": "3be955ac6fd4f915765e53fb70039cb152bb295accaedfc815e0aaa78f841b98",

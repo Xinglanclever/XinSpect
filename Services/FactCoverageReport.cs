@@ -351,7 +351,7 @@ public static class FactCoverageReport
         ["eg.mixarch"] = "混合架構路徑（EG-010）：同質架構 N/A；未施測一律標明。",
         ["eg.untested"] = "未施測聲明（EG-001）：未施測不代表可用。",
         ["eg.knowledge"] = "知識表離線包（EG-002）：離線出貨無更新通道；快照日期必印。",
-        ["eg.hygiene"] = "倉庫衛生（EG-007）：未追蹤 .cs 會進 exe；只陳述不自動清理。",
+        ["eg.hygiene"] = "倉庫衛生摘要（EG-007）：未接提供者為 NotSupported；只投影提供者回報的未追蹤檔數／守門旗標，false 仍是有效回報；倉庫、範圍、忽略規則、守門涵義及時效未驗證；既有 .cs 開發守門保留，不自動清理。",
         ["eg.docsingle"] = "文件單一來源（EG-008）：只陳述計數，不自動合併文件。",
         ["eg.corpus"] = "corpus 貢獻包 v2（EG-004）：只出遮蔽版、上傳通路不實作。",
         ["uv.tb.sec"] = "TB 安全等級（UV-001）：PnP 存在性；埠級等級需管理員，不冒充相符。",

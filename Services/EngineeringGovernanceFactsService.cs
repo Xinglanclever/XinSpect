@@ -246,19 +246,44 @@ public static class EngineeringGovernanceFactsService
 
     public static HardwareFact HygieneFact(DateTimeOffset at, HygieneProbe? probe = null)
     {
+        const string name = "倉庫衛生";
+        const string source = "呼叫端倉庫衛生提供者（倉庫／範圍／來源更新時間未驗證）";
+        if (probe is null)
+            return new HardwareFact(HygieneKey, Cat, name, "", "個", "倉庫衛生提供者（未接入）",
+                FactTrustLevel.Unknown, false, at, null, FactAvailability.NotSupported,
+                "本版未接入倉庫衛生提供者；未執行倉庫盤點或守門驗證，不能確認未追蹤檔數或守門狀態");
+
         (int UntrackedFiles, bool Gated)? s;
-        try { s = (probe ?? (() => (0, true)))(); }
-        catch { s = null; }
+        try { s = probe(); }
+        catch (Exception error)
+        {
+            bool denied = error is UnauthorizedAccessException or System.Security.SecurityException
+                || error is System.Management.ManagementException { ErrorCode: System.Management.ManagementStatus.AccessDenied }
+                || error is System.ComponentModel.Win32Exception { NativeErrorCode: 5 }
+                || error.HResult == unchecked((int)0x80070005);
+            return new HardwareFact(HygieneKey, Cat, name, "", "個", source,
+                FactTrustLevel.Unknown, false, at, null,
+                denied ? FactAvailability.InsufficientPrivilege : FactAvailability.ReadError,
+                $"倉庫衛生提供者{(denied ? "拒絕存取" : "讀取失敗")}（{error.GetType().Name}）；未取得可確認的倉庫摘要");
+        }
 
         if (s is null)
-            return Unavailable(at, HygieneKey, Cat, "倉庫衛生", FactAvailability.ReadError, "倉庫狀態不可讀");
+            return new HardwareFact(HygieneKey, Cat, name, "", "個", source,
+                FactTrustLevel.Unknown, false, at, null, FactAvailability.ReadError,
+                "倉庫衛生提供者未回傳結果；無法確認未追蹤檔計數或守門狀態");
 
         var (untracked, gated) = s.Value;
-        return new HardwareFact(HygieneKey, Cat, "倉庫衛生",
-            $"未追蹤檔 {untracked} 個、提交前盤點守門{(gated ? "已就位" : "未就位")}。" +
+        if (untracked < 0)
+            return new HardwareFact(HygieneKey, Cat, name, "", "個", source,
+                FactTrustLevel.Unknown, false, at, null, FactAvailability.ReadError,
+                "倉庫衛生提供者回報負的未追蹤檔計數；拒絕發布計數");
+
+        return new HardwareFact(HygieneKey, Cat, name,
+            $"提供者回報：未追蹤檔 {untracked} 個、提交前盤點守門{(gated ? "已就位" : "未就位")}。" +
             "未追蹤的 .cs 會被 publish 一起編進 exe（本專案踩過）——提交前必盤點未追蹤源碼。" +
-            "本項只陳述狀態，不自動清理。",
-            "個", "倉庫狀態（唯讀）", FactTrustLevel.Reported, false, at, untracked);
+            "本項只陳述提供者摘要，不自動清理。" +
+            "倉庫身份、檔案範圍、忽略規則、守門涵義與來源更新時間未驗證；本次時間標記不代表來源更新時間。",
+            "個", source, FactTrustLevel.Reported, false, at, untracked);
     }
 
     // ── EG-008 文件單一來源 ────────────────────────────────────────────

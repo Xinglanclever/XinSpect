@@ -299,3 +299,18 @@ WMI CIM `uint64` 計數必須以 `UInt64` 取得且不超過 `Int64.MaxValue` �
 專案保留真正的 `CrashLog.Write`：本行程例外處理器調用後，在鎖內嘗試建立目錄、裁剪及追加格式化紀錄，並以 bool 回報本次 I/O 成敗；UI 提示使用該結果分辨是否存下紀錄。其 `Count` 在嘗試 I/O 前增加，只是本行程調用 Write 的例外回報次數，可含已處理／非致命例外；它不是成功落地筆數、跨啟動／前次行程計數、完整崩潰歷史或致命終止總數。紀錄可被裁剪，亦不是無限歷史。這些現有寫入、回傳及處理器能力保留；此摘要投影不把 Count 接成採集、不讀／解析 crash.log、不觸發真正崩潰，也不發布原始例外紀錄。
 
 既有特定 `LoadExportUx` 以無提供者的 Collect 產生 ExportUxFacts 並發布至 AllFacts；共用 CLI collection 的來源可達性不等於可執行入口、完整 collector 或啟動流程驗收。HardwareSnapshotService.Create／ToJson 與離線注入 CliService 各自既有 schema 須保留狀態、文字、原因、來源、信任、單位、投影時間與 numeric，Unknown 維持非空文字／原因和 null numeric，不靠 rejected-fact 替代。managed fixture、特定 loader 與離線 CLI 投影的範圍，不是實際歷史紀錄採集、跨啟動完整性、下次啟動 UI 或原生生命週期矩陣證據；未來 collector 仍需定義安全紀錄範圍、隱私遮蔽、期間／身份、完整性、寫入成敗與呈現契約。
+
+
+## 倉庫衛生摘要與實際開發守門（EG-007）
+
+`EngineeringGovernanceFactsService.HygieneFact` 的 `eg.hygiene` 預設未接入倉庫衛生提供者；省略委派或明確傳入 null 委派均為 NotSupported、Unknown 信任與 null numeric，原因明示本次沒有執行倉庫盤點或守門驗證。這是摘要入口缺少提供者，不是宣稱專案沒有實際開發守門。`Collect` 的十把鍵、公開委派及其餘九個 producer 保留原契約；本節只界定 EG-007。
+
+原公開 `HygieneProbe` 的 `(int UntrackedFiles, bool Gated)?` 介面保留。供應委派只調用一次：回傳 null 沿用此入口既有的 ReadError；負計數無論 Gated 值為何均為 ReadError、null numeric。有效非負計數（包括真正的零及 int.MaxValue）在 Gated=true 與 Gated=false 時一律保留 Present／Reported、原計數及單位「個」。false 是有效的「提供者回報守門未就位」，不自動變成異常、讀取失敗或 Unknown availability，也不作為安全通過判決。舊 false 分支原本已是 Present，舊負計數亦曾為結構有效的 Present；本次不宣稱舊快照拒絕缺陷，不新增 Unknown availability 分支或放寬驗證器。
+
+主委派直接拋出的 UnauthorizedAccessException、SecurityException、WMI AccessDenied、Win32 native code 5 或精確 E_ACCESSDENIED HRESULT 0x80070005 為 InsufficientPrivilege；其他錯誤（包括 cancellation 及一般外層例外包住的 inner denial）為 ReadError。輸出只保留例外類型，不複製可能包含私人倉庫路徑、識別碼或堆疊的 Message，不任意提升 inner exception。這個 scalar 摘要沒有提供者內部資源所有權或 cleanup 層；同步委派仍可能阻塞，沒有新增硬取消、總時限或來源新鮮度保證。
+
+倉庫身份、檔案範圍、忽略規則、守門涵義與來源更新時間均未驗證；既有 count／bool 不能證明目前 checkout／branch、所有檔案或特定副檔名、submodule、忽略檔、hook／CI／pre-push 的覆蓋與實際啟用。MeasuredAtUtc 仍是呼叫端傳入的事實投影時間，不是已知的倉庫來源更新時間。產品入口沒有啟動 Git 子行程、尋找倉庫、列舉使用者目錄、安裝 hook 或自動清理。未追蹤的 .cs 可能被本專案預設建置 glob 納入的既有警告保留，不以提供者摘要替代實際盤點。
+
+本專案現有 `Tools/release.ps1` 確有推送前的未追蹤 .cs preflight，`Tests/TrackedSourcesTests.cs` 確有 buildable .cs 追蹤及守門順序檢查；這些真實開發能力與原 bytes 保留。本摘要沒有執行它們，其存在也不能證明此刻全檔案未追蹤數、目前守門狀態或所有檔案類型的覆蓋。開發時的來源統計是另行唯讀觀察，不能注入產品摘要當作實際倉庫採集證據。未來 collector 仍需定義倉庫／範圍／忽略規則、submodule 與 gate 語意、程序 I/O 預算、部分失敗及隱私契約。
+
+特定 `LoadEngineeringGovernance` 的無提供者 Collect 與共用 CLI collection 可由來源圖追到 AllFacts，但靜態可達性不等於本次執行真 loader、完整原生 collector、桌面或 executable CLI 驗收。既有 HardwareSnapshotService.Create／ToJson 與離線注入 CliService 各自 schema 須保留狀態、值／原因、來源、信任、單位、投影時間與 numeric；有效 Gated=false 的零仍可 allPresent=true／exit0，因其是有效回報而非安全判決。注入 measured-publication seam／UI row 和離線 CLI fixture 只能支持其指定邏輯，不能證明實際倉庫與守門驗收。
