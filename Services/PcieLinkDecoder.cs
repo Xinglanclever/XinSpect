@@ -63,7 +63,7 @@ public sealed class PcieLinkRow
     /// <summary>自開機以來偵測到過的錯誤（黏滯位；不是計數器）。</summary>
     public string ErrorText { get; }
 
-    /// <summary>0＝沒有偵測到、1＝可修正或不支援的請求、2＝不可修正／致命／同位錯誤。</summary>
+    /// <summary>0＝中性（未見旗標或讀取未完整）、1＝可修正或不支援的請求、2＝不可修正／致命／同位錯誤。</summary>
     public int ErrorSeverity { get; }
 
     /// <summary>
@@ -86,13 +86,14 @@ public sealed class PcieLinkRow
     public int MaxSpeed { get; }
     public int MaxWidth { get; }
     public string Verdict { get; }
-    /// <summary>0＝與能力相符、1＝速度低於能力（可能只是省電）、2＝寬度低於能力（通常是插槽／分流問題）。</summary>
+    /// <summary>0＝中性（相符或未校核）、1＝速度低於能力、2＝寬度低於能力；有效性另按原始欄位判斷。</summary>
     public int Severity { get; }
 
     public string CurrentText => PcieLinkDecoder.LinkText(CurSpeed, CurWidth);
     public string CapableText => PcieLinkDecoder.LinkText(MaxSpeed, MaxWidth);
     /// <summary>目前頻寬佔能力頻寬的比例（畫長條用；能力為 0 時回 0）。</summary>
-    public bool BandwidthEstimateAvailable => CurSpeed is >= 1 and <= 5 && MaxSpeed is >= 1 and <= 5 && CurWidth > 0 && MaxWidth > 0;
+    public bool BandwidthEstimateAvailable => PcieLinkDecoder.ValidComparison(CurSpeed, CurWidth, MaxSpeed, MaxWidth)
+        && CurSpeed <= 5 && MaxSpeed <= 5;
     public string BandwidthEstimateLabel => BandwidthEstimateAvailable ? "理論頻寬比例（非實測）" : "頻寬未知（未校核）";
     public double BarFraction => PcieLinkDecoder.BandwidthFraction(CurSpeed, CurWidth, MaxSpeed, MaxWidth);
 }
@@ -159,8 +160,14 @@ public static class PcieLinkDecoder
         _ => $"類別 {code}",
     };
 
+    /// <summary>自身鏈路比較的已校核範圍；不依賴父橋是否可解析。</summary>
+    internal static bool ValidComparison(int curSpeed, int curWidth, int maxSpeed, int maxWidth)
+        => PcieParentResolver.ValidSpeed(curSpeed) && PcieParentResolver.ValidSpeed(maxSpeed)
+            && PcieParentResolver.ValidWidth(curWidth) && PcieParentResolver.ValidWidth(maxWidth)
+            && curSpeed <= maxSpeed && curWidth <= maxWidth;
+
     /// <summary>
-    /// 目前對能力的判讀。<b>0＝相符、1＝速度較低、2＝寬度較低</b>。
+    /// 目前對能力的判讀。<b>0＝中性（相符或未校核）、1＝速度較低、2＝寬度較低</b>。
     /// </summary>
     /// <remarks>
     /// 速度較低只代表本次狀態與能力不同，不能從單次快照確認閒置策略或故障。
@@ -169,6 +176,8 @@ public static class PcieLinkDecoder
     {
         if (maxSpeed <= 0 || maxWidth <= 0) return ("—（裝置沒回報鏈路能力）", 0);
         if (curSpeed <= 0 || curWidth <= 0) return ("—（讀不到目前鏈路狀態）", 0);
+        if (!ValidComparison(curSpeed, curWidth, maxSpeed, maxWidth))
+            return ("—（鏈路欄位未校核：保留或互相矛盾）", 0);
 
         if (curWidth < maxWidth)
             return ($"⚠ 寬度只有 x{curWidth}，這張卡本身支援 x{maxWidth}——多半是插槽走線、M.2 佔用通道或 BIOS 分流設定，通常不會自己恢復。", 2);
@@ -185,12 +194,17 @@ public static class PcieLinkDecoder
         if (rows.Count == 0)
             return "沒有讀到任何帶 PCIe 能力結構的裝置——這通常是權限不足或 PCI 設定空間讀取不可用，不代表機器沒有 PCIe 裝置。";
 
-        int narrow = rows.Count(r => r.Severity == 2);
-        int slow = rows.Count(r => r.Severity == 1);
+        var valid = rows.Where(r => ValidComparison(r.CurSpeed, r.CurWidth, r.MaxSpeed, r.MaxWidth)).ToArray();
+        int unknown = rows.Count - valid.Length;
+        // 公開列可由呼叫端建構；嚴重度與文字不是欄位有效性或比較結果的證據。
+        int narrow = valid.Count(r => r.CurWidth < r.MaxWidth);
+        int slow = valid.Count(r => r.CurWidth == r.MaxWidth && r.CurSpeed < r.MaxSpeed);
         // 落差判讀能分辨「瓶頸在上游埠」與「這張卡自己降速」——這兩者的處置完全不同，
         // 所以在標題句就把上游那幾條挑出來講，不讓使用者一律去怪裝置。
-        int upstream = rows.Count(r => r.GapKindText == "上游上限");
+        int upstream = valid.Count(r => r.GapKindText == "上游上限");
         string up = upstream > 0 ? $"，其中 {upstream} 條的上限在上游連接埠（不是這張卡的問題）" : "";
+        if (unknown > 0)
+            return $"共 {rows.Count} 條鏈路：{valid.Length} 條可校核（{narrow} 條寬度低於裝置能力、{slow} 條速度較低且原因未確認、{valid.Length - narrow - slow} 條速度與寬度相符）{up}；{unknown} 條未校核（欄位缺失、保留或互相矛盾）。";
         if (narrow > 0)
             return $"共 {rows.Count} 條鏈路：{narrow} 條的寬度低於裝置能力（值得查）{up}，{slow} 條速度較低（原因未確認）。";
         if (slow > 0)
@@ -202,6 +216,23 @@ public static class PcieLinkDecoder
 
     /// <summary>裝置狀態暫存器在 PCIe 能力結構內的位移（16 位元，位於 +0x08 的高半字）。</summary>
     public const uint DeviceStatusOffset = 0x0A;
+
+    /// <summary>投影實際 DWORD 讀取結果；缺來源保留未知覆蓋，不當成已觀察到的零旗標。</summary>
+    internal static (string Text, int Severity) DecodeErrorStatus(uint? deviceControlStatus, uint? commandStatus)
+    {
+        var observed = DecodeErrorFlags(
+            (ushort)((deviceControlStatus ?? 0u) >> 16),
+            (ushort)((commandStatus ?? 0u) >> 16));
+        if (deviceControlStatus.HasValue && commandStatus.HasValue) return observed;
+
+        string missing = deviceControlStatus.HasValue ? "傳統 PCI 狀態"
+            : commandStatus.HasValue ? "PCIe 裝置狀態" : "PCIe 裝置狀態、傳統 PCI 狀態";
+        string coverage = $"錯誤旗標讀取覆蓋未知（未讀取：{missing}）";
+        // 零只用於收集已讀來源的陽性旗標；缺來源永遠由 coverage 留在結果中。
+        return observed.Severity > 0
+            ? (observed.Text + "；" + coverage, observed.Severity)
+            : ($"—（{coverage}；無法確認是否沒有錯誤）", 0);
+    }
 
     /// <summary>
     /// 解 PCIe 裝置狀態與傳統 PCI 狀態裡的錯誤位元。

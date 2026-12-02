@@ -55,7 +55,14 @@ public static class StorageAndScenarioReconciliationFactsService
     // ──────────────────────────── 探針接縫（測試注入） ────────────────────────────
 
     /// <summary>單顆磁碟的磨損快照：PercentageUsed（0–255）＋已寫入 GiB＋通電小時。</summary>
-    public readonly record struct WearSample(byte PercentageUsed, double WrittenGiB, long PowerOnHours, byte? AvailableSparePercent);
+    public readonly record struct WearSample(byte PercentageUsed, double WrittenGiB, long PowerOnHours, byte? AvailableSparePercent)
+    {
+        // Additive: legacy callers keep their explicitly supplied values, including a genuine zero.
+        public NvmeDataUnitState DataUnitsWrittenState { get; init; }
+        public bool WrittenGiBUsable =>
+            (DataUnitsWrittenState is NvmeDataUnitState.LegacyUnspecified or NvmeDataUnitState.Reported)
+            && double.IsFinite(WrittenGiB) && WrittenGiB >= 0;
+    }
 
     public delegate IReadOnlyList<WearSample>? WearProbe();
     public delegate (ulong UnsafeShutdowns, ulong PowerCycles)? PowerLossProbe();
@@ -148,13 +155,21 @@ public static class StorageAndScenarioReconciliationFactsService
                 "沒有可讀磨損的磁碟——不適用不代表健康");
 
         byte maxUsed = rows.Max(r => r.PercentageUsed);
-        double totalWritten = rows.Sum(r => r.WrittenGiB);
+        var writtenRows = rows.Where(r => r.WrittenGiBUsable).ToArray();
+        double totalWritten = writtenRows.Sum(r => r.WrittenGiB);
+        string writtenText = writtenRows.Length == 0
+            ? $"寫入量不可用（0/{rows.Count} 顆可用）"
+            : !double.IsFinite(totalWritten)
+                ? $"寫入量合計不可用（{writtenRows.Length}/{rows.Count} 顆值可用；合計超出可表示範圍）"
+                : writtenRows.Length == rows.Count
+                    ? $"累計寫入 {totalWritten:0.#} GiB"
+                    : $"寫入量可用 {writtenRows.Length}/{rows.Count} 顆的小計 {totalWritten:0.#} GiB（另 {rows.Count - writtenRows.Length} 顆不可用、未計入）";
         byte? minSpare = rows.Where(r => r.AvailableSparePercent is not null)
             .Select(r => r.AvailableSparePercent!.Value).DefaultIfEmpty().Min();
         string spareText = minSpare is { } sp ? $"，最低可用備用 {sp}%" : "";
 
         return new HardwareFact(WearKey, CatStorage, "儲存磨損／TBW",
-            $"磁碟 {rows.Count} 顆、最高磨損 {maxUsed}%、累計寫入 {totalWritten:0.#} GiB{spareText}。" +
+            $"磁碟 {rows.Count} 顆、最高磨損 {maxUsed}%、{writtenText}{spareText}。" +
             "磨損百分比是<b>裝置自報的估計</b>，不是本工具的量測；TBW 未達 100% 也不代表不會故障——" +
             "磨損是趨勢不是壽命判決。",
             "%", "NVMe Health Log／SMART（唯讀）", FactTrustLevel.Reported, false, at, maxUsed);
@@ -169,13 +184,17 @@ public static class StorageAndScenarioReconciliationFactsService
             {
                 var h = StorageSmartService.TryReadNvmeHealth(i);
                 if (h is not { } s) continue;
-                list.Add(new WearSample(s.PercentageUsed, s.DataWrittenGiB,
-                    (long)s.PowerOnHours, s.AvailableSparePercent));
+                list.Add(FromNvmeHealth(s));
             }
             return list;
         }
         catch { return null; }
     }
+
+    /// <summary>Pure projection: unavailable write counters do not discard wear, spare or hour evidence.</summary>
+    internal static WearSample FromNvmeHealth(NvmeHealthSnapshot health) =>
+        new(health.PercentageUsed, health.DataWrittenGiB, (long)health.PowerOnHours, health.AvailableSparePercent)
+        { DataUnitsWrittenState = health.DataUnitsWrittenState };
 
     // ──────────────────────────── ST-002 SMART 掉電歷史 ────────────────────────────
 

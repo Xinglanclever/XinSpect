@@ -176,21 +176,7 @@ public sealed class HardwareEvidenceViewModel : ObservableObject
             string serial = string.IsNullOrWhiteSpace(d.SerialNumber) || d.SerialNumber == "—" ? "" : d.SerialNumber;
             string identity = serial.Length > 0 ? d.Model + "\0" + serial : d.Model + "\0index:" + d.Index;
             string key = "disk-id-" + HardwareSnapshotService.AnonymousKey(identity);
-            samples.AddRange([
-                Sample(MetricIds.NvmePercentageUsed, h.PercentageUsed, "%", EvidenceMetricSemantics.Gauge),
-                Sample(MetricIds.NvmeMediaErrors, h.MediaErrors, "count", EvidenceMetricSemantics.MonotonicCounter, 64),
-                Sample(MetricIds.NvmeErrorLogEntries, h.ErrorLogEntries, "count", EvidenceMetricSemantics.MonotonicCounter, 64),
-                Sample(MetricIds.NvmeDataWritten, h.DataUnitsWritten, "1000×512 B", EvidenceMetricSemantics.MonotonicCounter, 64),
-                Sample(MetricIds.NvmeUnsafeShutdowns, h.UnsafeShutdowns, "count", EvidenceMetricSemantics.MonotonicCounter, 64),
-            ]);
-
-            EvidenceSample Sample(string metric, ulong value, string unit, EvidenceMetricSemantics semantics, int? bits = null) => new()
-            {
-                Category = "storage", DeviceKey = key, Metric = metric, Value = value,
-                Unit = unit, Source = "NVMe log page 0x02", Trust = EvidenceTrustLevel.DeviceReported,
-                TimeUtc = now, Semantics = semantics, Role = EvidenceValueRole.Observed, CounterBits = bits,
-                Context = new(StringComparer.Ordinal) { ["model"] = d.Model },
-            };
+            samples.AddRange(BuildStorageSamples(h, key, d.Model, now));
         }
         await Task.Run(() => _timeline.Ingest(samples));
         ShowTimeline("storage", now.AddDays(-30), now);
@@ -198,6 +184,30 @@ public sealed class HardwareEvidenceViewModel : ObservableObject
         Status = samples.Count == 0
             ? "沒有讀到 NVMe 健康紀錄；儲存堆疊或外接盒可能不轉發協定查詢，這不等於磁碟沒有 SMART。"
             : "只顯示原始值與增量，不估算「還能活幾天」。計數器倒退會被標成重設，不算負成長。";
+    }
+
+    /// <summary>Pure projection; only usable Data Units Written enter the observed timeline.</summary>
+    internal static IReadOnlyList<EvidenceSample> BuildStorageSamples(
+        NvmeHealthSnapshot h, string deviceKey, string model, DateTimeOffset at)
+    {
+        var samples = new List<EvidenceSample>(5)
+        {
+            Sample(MetricIds.NvmePercentageUsed, h.PercentageUsed, "%", EvidenceMetricSemantics.Gauge),
+            Sample(MetricIds.NvmeMediaErrors, h.MediaErrors, "count", EvidenceMetricSemantics.MonotonicCounter, 64),
+            Sample(MetricIds.NvmeErrorLogEntries, h.ErrorLogEntries, "count", EvidenceMetricSemantics.MonotonicCounter, 64),
+        };
+        if (h.DataUnitsWrittenUsable)
+            samples.Add(Sample(MetricIds.NvmeDataWritten, h.DataUnitsWritten, "1000×512 B", EvidenceMetricSemantics.MonotonicCounter, 64));
+        samples.Add(Sample(MetricIds.NvmeUnsafeShutdowns, h.UnsafeShutdowns, "count", EvidenceMetricSemantics.MonotonicCounter, 64));
+        return samples;
+
+        EvidenceSample Sample(string metric, ulong value, string unit, EvidenceMetricSemantics semantics, int? bits = null) => new()
+        {
+            Category = "storage", DeviceKey = deviceKey, Metric = metric, Value = value,
+            Unit = unit, Source = "NVMe log page 0x02", Trust = EvidenceTrustLevel.DeviceReported,
+            TimeUtc = at, Semantics = semantics, Role = EvidenceValueRole.Observed, CounterBits = bits,
+            Context = new(StringComparer.Ordinal) { ["model"] = model },
+        };
     }
 
     /// <summary>

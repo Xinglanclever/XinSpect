@@ -489,3 +489,9 @@ Jitter有供應摘要時樣本數須正，p50／p95／jitter有限非負，loss�
 ATA容量依IDENTIFY邏輯磁區bytes換算；裸LBA數不可靜默改成bytes或512B等價個數。可選量綱存在則使用並保留evidence，缺量綱的手工legacy facts明示512假設，有但無效則Unread。word106有效性沿typed fallback，實體倍數獨立處理。TRIM／DevSleep依正確DSM／SATA位元與有效性，未知不冒充不支援。
 
 NVMe Data Units Read／Written各自完整128bit零為未回報，不能作已知零流量。high64非零的現行不可表示值亦不發布截斷DUW事實；其他真零計數保留。DU換算是依千個512B向上取整的近似，不是逐byte精確總量。舊手工snapshot和純數學API相容語義保留，rawdecoder另帶逐欄狀態；本輪rows／驗機消費它，wear與timeline的狀態跟進另批處理，DWPD期間／精度未完成。
+
+## NVMe消費端coverage與PCIe取得有效性（R607–622）
+
+Wear與storage timeline須消費NVMe DUW狀態；全已知才稱總量，部分只列帶n/N的已知小計，全缺或加總溢出明示不可用。磨損／spare／hours與其他timeline metrics獨立保留，不將缺DUW擴成整顆磁碟無資料，也不因此更改DWPD期間／精度。
+
+PCIe摘要與聚合驗機facts依有效raw比較，不能以constructor的成功文字／severity代替；任一returned row無效時不發整組聚合facts，未知coverage明示。原生nullable status取得失敗不是觀察到零；保留已知錯誤陽性，僅兩來源都實讀零才稱clean。此政策不擴張ScanAll返回範圍或硬體覆蓋證明。

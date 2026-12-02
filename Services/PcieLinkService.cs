@@ -208,9 +208,9 @@ public sealed class PcieLinkService : ObservableObject
 
         // 錯誤旗標：裝置狀態（PCIe 能力 +0x08 的高半字）與傳統 PCI 狀態（位移 0x04 的高半字）。
         // 兩者都在傳統設定空間內，讀得到；AER 在延伸空間 0x100 起，CF8/CFC 到不了，故不讀。
-        ushort devStatus = (ushort)((bridge.ReadPciConfig(bus, dev, fn, capOffset + 0x08) ?? 0) >> 16);
-        ushort pciStatus = (ushort)((bridge.ReadPciConfig(bus, dev, fn, 0x04) ?? 0) >> 16);
-        var (errText, errSev) = PcieLinkDecoder.DecodeErrorFlags(devStatus, pciStatus);
+        uint? deviceControlStatus = bridge.ReadPciConfig(bus, dev, fn, capOffset + 0x08);
+        uint? commandStatus = bridge.ReadPciConfig(bus, dev, fn, 0x04);
+        var (errText, errSev) = PcieLinkDecoder.DecodeErrorStatus(deviceControlStatus, commandStatus);
 
         string name = names.TryGetValue((ven, did), out var n) ? n : $"PCI 裝置 {ven:X4}:{did:X4}";
         return new PcieLinkRow(name, $"{bus:X2}:{dev:X2}.{fn}", PcieLinkDecoder.PortTypeName(portType),
@@ -229,9 +229,7 @@ public sealed class PcieLinkService : ObservableObject
             byLabel.TryGetValue(row.Location, out var child);
             var parent = child is null ? PcieParentEvidence.Unknown("child identity missing/duplicated")
                 : PcieParentResolver.Resolve(child, prepared);
-            bool validChild = PcieParentResolver.ValidSpeed(row.CurSpeed) && PcieParentResolver.ValidSpeed(row.MaxSpeed)
-                && PcieParentResolver.ValidWidth(row.CurWidth) && PcieParentResolver.ValidWidth(row.MaxWidth)
-                && row.CurSpeed <= row.MaxSpeed && row.CurWidth <= row.MaxWidth;
+            bool validChild = PcieLinkDecoder.ValidComparison(row.CurSpeed, row.CurWidth, row.MaxSpeed, row.MaxWidth);
             bool conflictsWithParent = parent.Speed > 0 && (row.CurSpeed > parent.Speed || row.CurWidth > parent.Width);
             var gap = !validChild || conflictsWithParent
                 ? new PcieNegotiationGap.Verdict(PcieNegotiationGap.GapKind.Unknown, "拓撲快照無法驗證",
@@ -242,8 +240,10 @@ public sealed class PcieLinkService : ObservableObject
                     child?.PortType is 4 or 6 ? child.TargetSpeed : 0,
                     child?.PortType is 4 or 6 && child.HasControl2));
             gap = gap with { Evidence = gap.Evidence + "；" + parent.Evidence };
+            var comparison = validChild ? (Text: row.Verdict, Severity: row.Severity)
+                : PcieLinkDecoder.Judge(row.CurSpeed, row.CurWidth, row.MaxSpeed, row.MaxWidth);
             result.Add(new(row.Name, row.Location, row.Kind, row.CurSpeed, row.CurWidth, row.MaxSpeed, row.MaxWidth,
-                row.Verdict, row.Severity, row.ErrorText, row.ErrorSeverity, row.Ven, row.Dev, gap));
+                comparison.Text, comparison.Severity, row.ErrorText, row.ErrorSeverity, row.Ven, row.Dev, gap));
         }
         return result;
     }
