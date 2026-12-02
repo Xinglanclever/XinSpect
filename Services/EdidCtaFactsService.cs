@@ -46,7 +46,7 @@ public static class EdidCtaFactsService
     /// <summary>YCbCr 4:2:0 支援面（U10-GP-0102）。</summary>
     public const string Ycbcr420Key = "edid.cta.ycbcr420";
 
-    /// <summary>視訊能力資料塊：量化選擇與畫面比例／掃描過度（U10-GP-0103）。</summary>
+    /// <summary>視訊能力資料塊：量化選擇與 PT／IT／CE 掃描行為（U10-GP-0103）。</summary>
     public const string VcdbKey = "edid.cta.vcdb";
 
     /// <summary>HDMI 廠商特定資料塊：實體位址、深色、最大 TMDS 時脈（U10-GP-0104）。</summary>
@@ -149,7 +149,7 @@ public static class EdidCtaFactsService
             "YCbCr 4:2:0（色度取樣減半）的宣告面"));
         facts.Add(PerDisplayFact(at, VcdbKey, "視訊能力資料塊", found,
             VcdbText, ext => Cta861.VideoCapability(ext) is not null,
-            "量化選擇、畫面比例、IT 內容與掃描過度"));
+            "量化選擇與 PT／IT／CE 掃描行為"));
         facts.Add(PerDisplayFact(at, HdmiVsdbKey, "HDMI 廠商資料塊", found,
             HdmiVsdbText, ext => Cta861.HdmiVsdb(ext) is not null,
             "HDMI 實體位址、深色支援與最大 TMDS 時脈"));
@@ -175,6 +175,7 @@ public static class EdidCtaFactsService
         return facts.Select(f => f with
         {
             Availability = FactAvailability.Unknown,
+            Value = string.IsNullOrWhiteSpace(f.Value) ? "尚未確認（EDID／CTA 資料不完整）" : f.Value,
             NumericValue = null,
             UnavailableReason = partialReason,
         }).ToList();
@@ -281,28 +282,18 @@ public static class EdidCtaFactsService
         var vcdb = Cta861.VideoCapability(ext);
         if (vcdb is null) return "（沒有視訊能力資料塊）";
         byte flags = vcdb.Value.Flags;
-        string pt = ((flags >> 4) & 0x03) switch
+        static string ScanText(int code, string noData) => code switch
         {
-            0 => "未宣告畫面比例",
-            1 => "只 4:3",
-            2 => "只 16:9",
-            _ => "4:3 與 16:9（PT=" + ((flags >> 4) & 0x03) + "）",
-        };
-        string it = ((flags >> 2) & 0x03) switch
-        {
-            0 => "無 IT 內容資訊",
-            1 => "支援 IT 內容",
-            _ => "IT 欄位保留值 " + ((flags >> 2) & 0x03),
-        };
-        string ce = (flags & 0x03) switch
-        {
-            0 => "未宣告掃描範圍",
+            0 => noData,
             1 => "只過掃描",
             2 => "只欠掃描",
             _ => "過掃描與欠掃描皆可",
         };
-        return $"可選量化：RGB {((flags & 0x80) != 0 ? "是" : "否")}、YCbCr {((flags & 0x40) != 0 ? "是" : "否")}；"
-             + $"{pt}；{it}；{ce}";
+        string pt = ScanText((flags >> 4) & 0x03, "未提供資料");
+        string it = ScanText((flags >> 2) & 0x03, "不支援該類視訊格式");
+        string ce = ScanText(flags & 0x03, "不支援該類視訊格式");
+        return $"可選量化：RGB {((flags & 0x40) != 0 ? "可選" : "未宣告可選")}、YCbCr {((flags & 0x80) != 0 ? "可選" : "未宣告可選")}；"
+             + $"PT 掃描：{pt}；IT 掃描：{it}；CE 掃描：{ce}";
     }
 
     private static string HdmiVsdbText(CtaExtension ext)
@@ -314,7 +305,10 @@ public static class EdidCtaFactsService
         if (vsdb.DeepColor36) deep.Add("36 位元");
         if (vsdb.DeepColor48) deep.Add("48 位元");
         if (vsdb.DeepColorY444) deep.Add("YCbCr 4:4:4 深色");
-        return $"實體位址 {vsdb.PhysicalAddress}、最大 TMDS 時脈 {vsdb.MaxTmdsClockMhz} MHz、"
+        return $"實體位址 {vsdb.PhysicalAddress}、"
+             + (vsdb.RawPayloadLength >= 7
+                 ? $"最大 TMDS 時脈 {vsdb.MaxTmdsClockMhz} MHz、"
+                 : "最大 TMDS 時脈未宣告、")
              + $"深色 {(deep.Count > 0 ? string.Join("／", deep) : "未宣告")}"
              + (vsdb.SupportsAi ? "、支援 ACP／ISRC 內容" : "")
              + (vsdb.DviDual ? "、DVI 雙鏈" : "")
@@ -388,15 +382,18 @@ public static class EdidCtaFactsService
         var c = Cta861.Colorimetry(ext);
         if (c is null) return "（沒有色度學資料塊）";
         byte bits = c.Value.Colorimetry;
+        byte second = c.Value.MetadataDescriptor;
         (int Bit, string Name)[] map =
         [
             (0, "xvYCC601"), (1, "xvYCC709"), (2, "sYCC601"), (3, "opYCC601／AdobeYCC601"),
             (4, "opRGB／AdobeRGB"), (5, "BT2020cYCC"), (6, "BT2020YCC"), (7, "BT2020RGB"),
         ];
         var on = map.Where(m => (bits & (1 << m.Bit)) != 0).Select(m => m.Name).ToList();
+        if ((second & 0x80) != 0) on.Add("DCI-P3");
+        if ((second & 0x40) != 0) on.Add("ICtCp");
         return on.Count == 0
-            ? $"色度學位元 {bits:X2}（一位都沒設）"
-            : string.Join("、", on) + $"（位元 {bits:X2}）";
+            ? $"未宣告本版可解讀的色度學能力（位元 {bits:X2} {second:X2}）"
+            : string.Join("、", on) + $"（位元 {bits:X2} {second:X2}）";
     }
 
     private static string UnknownBlocksText(CtaExtension ext)

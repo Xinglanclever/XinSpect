@@ -459,3 +459,9 @@ Type17合法15h早期格式可提供容量／寬度，不由較晚Part Number欄
 觀察到短Type9不等於沒有插槽；四個slot／M.2鍵局部ReadError／null numeric，不發布倖存子集的完整明細。Type11需完整Count欄且與實際string-set一致，混合壞列不提供完整count／清單成功，OEM清單Sensitive保持。未提供Type42只代表缺這種host-interface宣告，不推無BMC；Unknown與null numeric不新增native或Type38解碼。
 
 直接UI的Type4 serial20h／part22h在合法23h已存在，不受28h counts門檻阻擋。Max Speed標示插槽支援上限，Current Speed標示開機時處理器速度；來源皆韌體自述，不代表即時動態頻率或CPU自身最大能力認證。
+
+## CTA 欄位與缺省值（R539–554）
+
+HDR保留完整mandatory前綴，選用亮度逐欄nullable；缺省不補0。SVD按分段編碼保留高VIC身分，native只用適用區間；Y420VDB同規則，CMDB維持原始SVD序號與未知佔位，不壓縮。HF FRL來自其payload[6]高nibble，不從SCDC旗標湊碼。HDMI VSDB合法5byte前綴仍可提供地址，缺選用TMDS欄明說未宣告；有值碼0不藉本批另定義。
+
+VCDB bit7對YCbCr可選量化、bit6對RGB；PT／IT／CE三組是掃描行為，不是畫面比例或IT內容。Colorimetry需兩個資料byte，第二byte高兩位的DCI-P3／ICtCp納入原fact，未知位保留不猜。本批已辨HF／HDMI OUI或Colorimetry tag的短mandatory欄保留parser issue，沿既有保守投影Unknown／null；提升前的空Value補明確狀態，確保最終快照不因Unknown契約而降成RejectedFact。這些是韌體宣告與managed回歸，不是面板實際量測或整份規範合規認證。

@@ -162,7 +162,7 @@ public static class Cta861
         => ParseExtensionsWithDiagnostics(edid).Extensions;
 
     /// <summary>解析 CTA 擴充塊並回報無效標頭、checksum、截斷與資料塊邊界問題。</summary>
-    [SpecRef("E-EDID 1.4 §3.10：基本塊與每個 128-byte extension checksum；CTA-861 §7.3 data block collection bounds")]
+    [SpecRef("E-EDID 1.4 §3.10：基本塊與每個 128-byte extension checksum；CTA-861 §7.3 data block collection bounds；Linux drm_edid.c cea_db_is_hdmi_vsdb／cea_db_is_hdmi_forum_vsdb：可識別 HDMI／HF-VSDB 最短 payload 5／7；edid-decode cta_colorimetry_block：含延伸標籤最短 payload 3")]
     public static CtaExtensionParseResult ParseExtensionsWithDiagnostics(byte[]? edid)
     {
         var list = new List<CtaExtension>();
@@ -228,6 +228,12 @@ public static class Cta861
 
                     var payload = new byte[length];
                     Array.Copy(edid, start + pos + 1, payload, 0, length);
+                    if (tag == TagVendor && OuiMatches(payload, OuiHdmi) && length < 5)
+                        issues.Add($"CTA 擴充塊 {i + 1} 在位移 {pos} 的 HDMI 資料塊不足 5 位元組");
+                    if (tag == TagVendor && OuiMatches(payload, OuiHdmiForum) && length < 7)
+                        issues.Add($"CTA 擴充塊 {i + 1} 在位移 {pos} 的 HDMI Forum 資料塊不足 7 位元組");
+                    if (tag == TagExtended && payload[0] == ExtColorimetry && length < 3)
+                        issues.Add($"CTA 擴充塊 {i + 1} 在位移 {pos} 的色度學資料塊不足 3 位元組");
                     blocks.Add(new CtaDataBlock(tag, payload));
                     pos += 1 + length;
                 }
@@ -246,10 +252,11 @@ public static class Cta861
     }
 
     /// <summary>
-    /// 視訊資料塊裡的短視訊描述元：每 1 位元組一個，bit7＝原生模式、bits6:0＝VIC。
+    /// 視訊資料塊裡的短視訊描述元：每 1 位元組一個；只有編碼 129–192 使用 bit7 原生旗標。
+    /// 其餘非零編碼保留完整 VIC；0／128 保留為 VIC 0 未知佔位，不壓縮能力對照表的序號。
     /// 全部視訊資料塊合併回傳；沒有視訊資料塊回空集合。
     /// </summary>
-    [SpecRef("CTA-861-H §7.5.2 Video Data Block：每個 SVD 1 位元組，bit7＝native、bits6:0＝VIC（Table 3）")]
+    [SpecRef("CTA-861-H §7.5.2 Video Data Block：SVD 1–64／129–192 使用低 7-bit VIC，僅 129–192 標 native；65–127／193–255 保留完整編碼；交叉 Linux drm_edid.c svd_to_vic、edid-decode cta_svd")]
     public static IReadOnlyList<CtaShortVideo> ShortVideos(CtaExtension? extension)
     {
         var list = new List<CtaShortVideo>();
@@ -258,24 +265,34 @@ public static class Cta861
         {
             if (block.Tag != TagVideo) continue;
             foreach (byte b in block.Payload)
-                list.Add(new CtaShortVideo(b & 0x7F, (b & 0x80) != 0));
+                list.Add(DecodeShortVideo(b));
         }
         return list;
     }
 
-    /// <summary>HDR 靜態中繼資料塊（延伸標籤 6）；沒有這個塊回 null。</summary>
-    [SpecRef("CTA-861-G HDR Static Metadata Data Block（延伸標籤 6）：payload[1]＝EOTF、[2]＝靜態中繼資料描述元、[3]＝期望最大亮度、[4]＝期望最大畫面平均亮度、[5]＝期望最小亮度；交叉 Linux drm_edid.c drm_parse_hdr_metadata_block")]
+    /// <summary>解碼分段 SVD 身分；保留未知佔位與原始順序，供 Y420CMDB 依序號索引。</summary>
+    [SpecRef("CTA-861-H SVD encoding；Linux drm_edid.c svd_to_vic（commit 0bdf0621f89f87858ca26344378188eff194eddd）與 edid-decode cta_svd／preparse_cta_block（commit a004802a68f85992fb92bc0c93b2773d413d7f9e）；0／128 保留本地 VIC 0 未知佔位")]
+    private static CtaShortVideo DecodeShortVideo(byte svd)
+    {
+        if ((svd & 0x7F) == 0) return new CtaShortVideo(0, false);
+        bool native = svd is >= 129 and <= 192;
+        int vic = native ? svd & 0x7F : svd;
+        return new CtaShortVideo(vic, native);
+    }
+
+    /// <summary>HDR 靜態中繼資料塊（延伸標籤 6）；沒有這個塊或必備欄位不足回 null。</summary>
+    [SpecRef("CTA-861-G HDR Static Metadata Data Block（延伸標籤 6）：payload[1]＝EOTF、[2]＝靜態中繼資料描述元、[3]＝期望最大亮度、[4]＝期望最大畫面平均亮度、[5]＝期望最小亮度；最短 payload 3，三個亮度欄位各自可選；交叉 Linux drm_edid.c cea_db_is_hdmi_hdr_metadata_block／drm_parse_hdr_metadata_block")]
     public static CtaHdrStatic? HdrStatic(CtaExtension? extension)
     {
         if (extension is null) return null;
         foreach (var block in extension.Blocks)
         {
             if (!block.IsExtended || block.ExtendedTag != ExtHdrStatic) continue;
-            if (block.Payload.Length < 5) continue;   // 至少要 EOTF＋描述元＋最大亮度
+            if (block.Payload.Length < 3) continue;   // 延伸標籤＋EOTF＋描述元；亮度各自可選
 
             byte eotf = block.Payload[1];
             byte descriptor = block.Payload[2];
-            int? maxCll = block.Payload[3];
+            int? maxCll = block.Payload.Length > 3 ? block.Payload[3] : null;
             int? maxFall = block.Payload.Length > 4 ? block.Payload[4] : null;
             int? minCll = block.Payload.Length > 5 ? block.Payload[5] : null;
             return new CtaHdrStatic(eotf, descriptor, maxCll, maxFall, minCll);
@@ -299,8 +316,8 @@ public static class Cta861
         return maxNits * ratio * ratio / 100.0;
     }
 
-    /// <summary>HDMI 1.4 廠商特定資料塊（OUI 00-0C-03）；沒有回 null。</summary>
-    [SpecRef("HDMI 1.4b §8.3.2（HDMI VSDB 佈局）：payload[0..2]＝OUI 03 0C 00、[3..4]＝物理位址、[5]＝Supports_AI／DC_48／DC_36／DC_30／DC_Y444／DVI_Dual、[6]＝最大 TMDS 時脈÷5MHz、[7]＝延遲與 HDMI 視訊旗標")]
+    /// <summary>HDMI 1.4 廠商特定資料塊（OUI 00-0C-03）；沒有或物理位址不足回 null；尾欄存在性由 RawPayloadLength 保留。</summary>
+    [SpecRef("HDMI 1.4b §8.3.2（HDMI VSDB 佈局）：payload[0..2]＝OUI 03 0C 00、[3..4]＝物理位址、[5]＝Supports_AI／DC_48／DC_36／DC_30／DC_Y444／DVI_Dual、[6]＝最大 TMDS 時脈÷5MHz、[7]＝延遲與 HDMI 視訊旗標；最短 payload 5，flags／TMDS 各自可選；交叉 Linux drm_edid.c cea_db_is_hdmi_vsdb／drm_parse_hdmi_vsdb_video、edid-decode cta_hdmi_block")]
     public static CtaHdmiVsdb? HdmiVsdb(CtaExtension? extension)
     {
         if (extension is null) return null;
@@ -308,12 +325,12 @@ public static class Cta861
         {
             if (block.Tag != TagVendor) continue;
             if (!OuiMatches(block.Payload, OuiHdmi)) continue;
-            if (block.Payload.Length < 6) continue;   // OUI＋物理位址＝至少 5，旗標再接一位
+            if (block.Payload.Length < 5) continue;   // OUI＋完整物理位址；旗標與時脈為可選尾欄
 
             int high = block.Payload[3], low = block.Payload[4];
             int raw = (high << 8) | low;
             string address = $"{high >> 4}.{high & 0x0F}.{low >> 4}.{low & 0x0F}";
-            byte flags = block.Payload[5];
+            byte flags = block.Payload.Length >= 6 ? block.Payload[5] : (byte)0;
             bool hasClock = block.Payload.Length >= 7;
             int maxTmds = hasClock ? block.Payload[6] * 5 : 0;
             byte flags2 = block.Payload.Length >= 8 ? block.Payload[7] : (byte)0;
@@ -335,8 +352,8 @@ public static class Cta861
         return null;
     }
 
-    /// <summary>HDMI Forum 廠商特定資料塊（OUI C4-5D-D8）；沒有回 null。</summary>
-    [SpecRef("HDMI Forum VSDB（OUI C4-5D-D8）：payload[3]＝版本、[4]＝最大 TMDS Character Rate÷5MHz、[5] bit7＝SCDC_Present、bit6＝RR_Capable、bits3:0＝Max_FRL_Rate（交叉 Linux drm_edid.c cea_db_is_hdmi_forum_vsdb 與 drm_parse_hdmi_forum_vsdb）")]
+    /// <summary>HDMI Forum 廠商特定資料塊（OUI C4-5D-D8）；沒有或不足 7 位元組回 null。</summary>
+    [SpecRef("HDMI Forum VSDB（OUI C4-5D-D8）：payload[3]＝版本、[4]＝最大 TMDS Character Rate÷5MHz、[5] bit7＝SCDC_Present、bit6＝RR_Capable；payload[6] bits7:4＝Max_FRL_Rate；最短 payload 7（交叉 Linux drm_edid.c cea_db_is_hdmi_forum_vsdb 與 drm_parse_hdmi_forum_scds；edid-decode cta_hf_scdb）")]
     public static CtaHdmiForumVsdb? HdmiForumVsdb(CtaExtension? extension)
     {
         if (extension is null) return null;
@@ -344,7 +361,7 @@ public static class Cta861
         {
             if (block.Tag != TagVendor) continue;
             if (!OuiMatches(block.Payload, OuiHdmiForum)) continue;
-            if (block.Payload.Length < 6) continue;
+            if (block.Payload.Length < 7) continue;
 
             byte flags = block.Payload[5];
             return new CtaHdmiForumVsdb(
@@ -352,27 +369,27 @@ public static class Cta861
                 MaxTmdsCharacterRateMhz: block.Payload[4] * 5,
                 ScdcPresent: (flags & 0x80) != 0,
                 ReadRequestCapable: (flags & 0x40) != 0,
-                MaxFrlRateCode: flags & 0x0F);
+                MaxFrlRateCode: block.Payload[6] >> 4);
         }
         return null;
     }
 
-    /// <summary>色度學資料塊（延伸標籤 5）的兩個位元組；沒有回 null。</summary>
-    [SpecRef("CTA-861-G Colorimetry Data Block（延伸標籤 5）：payload[1] bit0 xvYCC601、bit1 xvYCC709、bit2 sYCC601、bit3 opYCC601、bit4 opRGB、bit5 BT2020cYCC、bit6 BT2020YCC、bit7 BT2020RGB；payload[2] 為中繼資料描述元")]
+    /// <summary>色度學資料塊（延伸標籤 5）的兩個資料位元組；沒有或不足回 null。MetadataDescriptor 沿用既有 tuple 名稱，保留第二資料 byte 原值。</summary>
+    [SpecRef("CTA-861-G Colorimetry Data Block（延伸標籤 5）：payload[1] bit0 xvYCC601、bit1 xvYCC709、bit2 sYCC601、bit3 opYCC601、bit4 opRGB、bit5 BT2020cYCC、bit6 BT2020YCC、bit7 BT2020RGB；payload[2] bit7 DCI-P3、bit6 ICtCp；其餘位元保留原值；交叉固定 edid-decode cta_colorimetry_block（最短含延伸標籤 payload 3）")]
     public static (byte Colorimetry, byte MetadataDescriptor)? Colorimetry(CtaExtension? extension)
     {
         if (extension is null) return null;
         foreach (var block in extension.Blocks)
         {
             if (!block.IsExtended || block.ExtendedTag != ExtColorimetry) continue;
-            if (block.Payload.Length < 2) continue;
-            return (block.Payload[1], block.Payload.Length >= 3 ? block.Payload[2] : (byte)0);
+            if (block.Payload.Length < 3) continue;
+            return (block.Payload[1], block.Payload[2]);
         }
         return null;
     }
 
-    /// <summary>視訊能力資料塊（延伸標籤 0）的兩個位元組；沒有回 null。</summary>
-    [SpecRef("CTA-861-G Video Capability Data Block（延伸標籤 0）：payload[1] bit7 QS、bit6 QY、bits5:4 PT（畫面比例）、bits3:2 IT、bits1:0 CE（掃描過度）")]
+    /// <summary>視訊能力資料塊（延伸標籤 0）：量化選擇與 PT／IT／CE 掃描行為；沒有或缺 flags 回 null。</summary>
+    [SpecRef("CTA-861-G Video Capability Data Block（延伸標籤 0）：payload[1] bit7 QY（YCbCr 量化可選）、bit6 QS（RGB 量化可選）；bits5:4／3:2／1:0 分別為 PT／IT／CE scan behavior；交叉 edid-decode cta_vcdb、Linux drm_edid.c EDID_CEA_VCDB_QS")]
     public static (byte Flags, byte Second)? VideoCapability(CtaExtension? extension)
     {
         if (extension is null) return null;
@@ -404,7 +421,7 @@ public static class Cta861
     /// <paramref name="capableFromVideoBlock"/>＝Y420CMDB 位圖對應到的視訊資料塊 SVD（0 起算的序號換成 VIC）。
     /// 沒有 4:2:0 塊時兩者皆為空集合。
     /// </summary>
-    [SpecRef("CTA-861-G YCbCr 4:2:0 Video Data Block（延伸標籤 14）與 Capability Map（延伸標籤 15）；交叉 Linux drm_edid.c parse_cta_y420cmdb（bit i 對應視訊資料塊第 i 個 SVD；對照塊長度 0 時表示全部支援）")]
+    [SpecRef("CTA-861-G YCbCr 4:2:0 Video Data Block（延伸標籤 14）與 Capability Map（延伸標籤 15）；交叉 Linux drm_edid.c parse_cta_y420vdb／svd_to_vic、parse_cta_y420cmdb（bit i 對應視訊資料塊第 i 個 SVD；對照塊沒有位圖時表示全部支援）")]
     public static (IReadOnlyList<int> OnlyVics, IReadOnlyList<int> CapableFromVideoBlock) Ycbcr420(CtaExtension? extension)
     {
         var only = new List<int>();
@@ -418,7 +435,7 @@ public static class Cta861
             {
                 for (int i = 1; i < block.Payload.Length; i++)
                 {
-                    int vic = block.Payload[i] & 0x7F;
+                    int vic = DecodeShortVideo(block.Payload[i]).Vic;
                     if (vic != 0) only.Add(vic);
                 }
             }
