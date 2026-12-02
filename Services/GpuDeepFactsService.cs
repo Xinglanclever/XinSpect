@@ -92,7 +92,7 @@ public static class GpuDeepFactsService
             VramHistFact(at, vramHist),
             DrvChainFact(at, () => Guard(() => drvChain is null ? ReadDrvChain() : drvChain(), DrvChainKey, timedOut, budgetMs)),
             MultiFact(at, () => Guard(() => multi is null ? ReadMulti() : multi(), MultiKey, timedOut, budgetMs)),
-            VdispFact(at, () => Guard(() => vdisp is null ? ReadVdisp() : vdisp(), VdispKey, timedOut, budgetMs)),
+            GuardVdispFact(at, vdisp, timedOut, budgetMs),
             DepthFact(at, () => Guard(() => depth is null ? ReadDepth() : depth(), DepthKey, timedOut, budgetMs)),
             RtFact(at, rt),
             GpuDrvHistFact(at, () => Guard(() => gpuDrvHist is null ? ReadGpuDrvHist() : gpuDrvHist(), GpuDrvHistKey, timedOut, budgetMs)),
@@ -402,38 +402,70 @@ public static class GpuDeepFactsService
     {
         (int Total, int Virtual)? s;
         try { s = (probe ?? (() => ReadVdisp()))(); }
-        catch { s = null; }
+        catch (Exception error)
+        {
+            bool denied = error is UnauthorizedAccessException or System.Security.SecurityException
+                || error is ManagementException { ErrorCode: ManagementStatus.AccessDenied }
+                || error is System.ComponentModel.Win32Exception { NativeErrorCode: 5 }
+                || unchecked((uint)error.HResult) is 0x80070005u or 0x80041003u;
+            return VdispUnavailable(at, denied ? FactAvailability.InsufficientPrivilege : FactAvailability.ReadError,
+                denied ? "顯示轉接器列舉遭拒絕存取；未取得完整讀值" : "顯示轉接器列舉失敗；未取得完整讀值");
+        }
 
         if (s is null)
-            return Unavailable(at, VdispKey, Cat, "虛擬顯示器偵測", FactAvailability.ReadError, "顯示轉接器列舉失敗");
+            return VdispUnavailable(at, FactAvailability.ReadError, "顯示轉接器列舉未取得結果");
 
         var (total, vdisp) = s.Value;
+        if (total < 0 || vdisp < 0 || vdisp > total)
+            return VdispUnavailable(at, FactAvailability.ReadError, "顯示轉接器計數無效；未發布讀值");
         return new HardwareFact(VdispKey, Cat, "虛擬顯示器偵測",
-            $"顯示轉接器 {total} 個、疑似虛擬 {vdisp} 個。" +
-            "<b>判定≠惡意</b>：虛擬顯示轉接器可能來自遠端桌面、虛擬機、串流工具、顯示器模擬——" +
-            "本機就有 3 個虛擬轉接器（實體 GPU 已拔除）。這是<b>環境事實</b>，不是安全判決。",
+            $"本次 WMI 提供者列舉顯示轉接器 {total} 個，其中疑似虛擬 {vdisp} 個。" +
+            "<b>啟發式計數</b>依名稱／PNPDeviceID 的關鍵字或前綴判斷，僅涵蓋本次成功列舉結果；" +
+            "這是提供者回報的<b>環境事實</b>，不驗證實體／虛擬身分。<b>判定≠惡意</b>，也不是安全判決。",
             "個", "WMI（唯讀）", FactTrustLevel.Reported, false, at, vdisp);
     }
 
-    private static (int, int) ReadVdisp()
+    private static HardwareFact VdispUnavailable(DateTimeOffset at, FactAvailability availability, string reason)
+        => Unavailable(at, VdispKey, Cat, "虛擬顯示器偵測", availability, reason);
+
+    private static HardwareFact GuardVdispFact(DateTimeOffset at, VdispProbe? probe,
+        HashSet<string> timedOut, int budgetMs)
     {
-        try
+        // Classify inside the worker: the generic Guard otherwise reduces every thrown error to null.
+        if (TryRun(() => VdispFact(at, probe), VdispKey, budgetMs, out var fact))
+            return fact ?? VdispUnavailable(at, FactAvailability.ReadError, "顯示轉接器列舉失敗；未取得完整讀值");
+        timedOut.Add(VdispKey);
+        return VdispUnavailable(at, FactAvailability.ReadError, "顯示轉接器列舉尚未完成");
+    }
+
+    private static (int Total, int Virtual) ReadVdisp() => ReadVdisp(ReadVdispRows);
+
+    // Query/enumeration/cleanup failures propagate together; never publish a partial inventory or replacement zero.
+    internal static (int Total, int Virtual) ReadVdisp(
+        Func<IEnumerable<(string? Name, string? PnpDeviceId)>> readRows)
+    {
+        int total = 0, virt = 0;
+        foreach (var row in readRows())
         {
-            int total = 0, virt = 0;
-            using var s = new ManagementObjectSearcher("SELECT Name, PNPDeviceID FROM Win32_VideoController");
-            foreach (ManagementObject o in s.Get())
-                using (o)
-                {
-                    total++;
-                    string name = (o["Name"] as string ?? "").ToLowerInvariant();
-                    string id = (o["PNPDeviceID"] as string ?? "").ToUpperInvariant();
-                    if (name.Contains("virtual") || name.Contains("basic display")
-                        || name.Contains("remote") || id.StartsWith("ROOT\\"))
-                        virt++;
-                }
-            return (total, virt);
+            total = checked(total + 1);
+            string name = row.Name ?? "";
+            string id = row.PnpDeviceId ?? "";
+            if (name.Contains("virtual", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("basic display", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("remote", StringComparison.OrdinalIgnoreCase)
+                || id.StartsWith("ROOT\\", StringComparison.OrdinalIgnoreCase))
+                virt = checked(virt + 1);
         }
-        catch { return (0, 0); }
+        return (total, virt);
+    }
+
+    private static IEnumerable<(string? Name, string? PnpDeviceId)> ReadVdispRows()
+    {
+        using var searcher = new ManagementObjectSearcher("SELECT Name, PNPDeviceID FROM Win32_VideoController");
+        using var results = searcher.Get();
+        foreach (ManagementObject item in results)
+            using (item)
+                yield return (item["Name"] as string, item["PNPDeviceID"] as string);
     }
 
     // ── GX-012 色深事實 ───────────────────────────────────────────────

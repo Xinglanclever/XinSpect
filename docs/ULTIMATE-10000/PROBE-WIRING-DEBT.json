@@ -553,14 +553,6 @@
   },
   {
     "File": "Services/GpuDeepFactsService.cs",
-    "Member": "GpuDeepFactsService.ReadVdisp",
-    "Rule": "zero-on-error",
-    "Fingerprint": "0c979f36029bd14141631d8c4fc8cd1cf6d52101a18aae513e4602ad9d9e2bec",
-    "Status": "pending-review",
-    "Reason": "catch 回零值 aggregate；尚須核實是否有可見錯誤狀態及部分結果處理。不是已完成能力或核准豁免。"
-  },
-  {
-    "File": "Services/GpuDeepFactsService.cs",
     "Member": "GpuDeepFactsService.RtFact",
     "Rule": "constant-default-probe",
     "Fingerprint": "eddc64dde303f2a37597e025d999931b54a662dff92843bd86da96481b046c58",
@@ -902,14 +894,6 @@
     "Fingerprint": "27b3cb8b9ff3356880c0d10791daac268f989f3d0d3d5935148887ad70c08fdd",
     "Status": "pending-review",
     "Reason": "R389 擴充掃描命中 Read 成員回傳 ternary／switch expression 的非 null/default 常數分支；尚未核實可達性、來源與六態，不是已確認缺陷、完成能力或核准豁免。"
-  },
-  {
-    "File": "Services/TimerFoundationService.cs",
-    "Member": "TimerFoundationService.QueryTimerResolution",
-    "Rule": "zero-on-error",
-    "Fingerprint": "d7e69d80cfcc5b96f17af56ddb0b00421172c3f2ea4571dbdd091d55c1b72d85",
-    "Status": "pending-review",
-    "Reason": "catch 回零值 aggregate；尚須核實是否有可見錯誤狀態及部分結果處理。不是已完成能力或核准豁免。"
   },
   {
     "File": "Services/TimerFoundationService.cs",

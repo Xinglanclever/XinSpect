@@ -73,10 +73,7 @@ public sealed class TimerFoundationService : ObservableObject
         rows.Add(new TimerFoundationRow("QPC 時間源", source, sourceNote));
 
         // 計時器解析度（NtQueryTimerResolution，單位 100 ns）
-        var (cur, min, max) = QueryTimerResolution();
-        rows.Add(new TimerFoundationRow("系統計時器解析度（目前/最小/最大）",
-            $"{cur / 10000.0:0.00} / {min / 10000.0:0.00} / {max / 10000.0:0.00} ms",
-            cur <= 1000 ? "有程式把計時器拉到 1 ms 以下（增加耗電）" : ""));
+        rows.Add(ReadTimerResolutionRow(QueryTimerResolution));
 
         // Invariant TSC（CPUID 0x80000007 EDX bit 8）
         bool invariant = CpuIdDecoder2.InvariantTscSupported();
@@ -105,14 +102,35 @@ public sealed class TimerFoundationService : ObservableObject
         catch { return 0; }
     }
 
-    private static (uint Current, uint Min, uint Max) QueryTimerResolution()
+    internal static TimerFoundationRow ReadTimerResolutionRow(
+        Func<(uint Status, uint Current, uint Min, uint Max)> read)
     {
+        const string key = "系統計時器解析度（目前/最小/最大）";
         try
         {
-            NtQueryTimerResolution(out uint min, out uint max, out uint cur);
-            return (cur, min, max);
+            var (status, cur, min, max) = read();
+            if (status != 0)
+                return new TimerFoundationRow(key, "—", $"NtQueryTimerResolution 未成功（NTSTATUS 0x{status:X8}）；未取得可用讀值");
+            if (cur == 0 || min == 0 || max == 0)
+                return new TimerFoundationRow(key, "—", "計時器解析度回應含無效的零值；未發布讀值");
+            return new TimerFoundationRow(key,
+                $"{cur / 10000.0:0.00} / {min / 10000.0:0.00} / {max / 10000.0:0.00} ms",
+                cur < 10000 ? "目前系統計時器解析度低於 1 ms（可能增加耗電；未判定要求來源）" : "");
         }
-        catch { return (0, 0, 0); }
+        catch (Exception error)
+        {
+            bool denied = error is UnauthorizedAccessException or System.Security.SecurityException
+                || error is System.ComponentModel.Win32Exception { NativeErrorCode: 5 }
+                || unchecked((uint)error.HResult) == 0x80070005u;
+            return new TimerFoundationRow(key, "—", denied
+                ? "計時器解析度查詢遭拒絕存取；未取得可用讀值" : "計時器解析度查詢失敗；未取得可用讀值");
+        }
+    }
+
+    private static (uint Status, uint Current, uint Min, uint Max) QueryTimerResolution()
+    {
+        uint status = NtQueryTimerResolution(out uint min, out uint max, out uint cur);
+        return (status, cur, min, max);
     }
 }
 

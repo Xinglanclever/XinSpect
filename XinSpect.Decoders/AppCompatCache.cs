@@ -61,7 +61,7 @@ public static class AppCompatCacheDecoder
         // Win10 家族（Server 2016+／Win10+）：值首 4 位元組是記錄區位移（實務上 0x34）且記錄以 "10ts" 開頭。
         if (recordsOffset > 0 && recordsOffset < Win7HeaderBytes)
         {
-            if (raw.Length < recordsOffset + 4) return null;
+            if (recordsOffset > raw.Length || raw.Length - recordsOffset < 4) return null;
             if (Encoding.ASCII.GetString(raw, recordsOffset, 4) != "10ts") return null;
             return ParseWin10(raw, recordsOffset);
         }
@@ -94,27 +94,30 @@ public static class AppCompatCacheDecoder
             ? BinaryPrimitives.ReadInt32LittleEndian(raw.AsSpan(0x28, 4))
             : 0;
 
+        if (recordsOffset < 0 || recordsOffset > raw.Length)
+            return new("Win10/Server2016+", declared, entries, raw.Length, "記錄區位移超出值邊界——未解析條目");
+
         int index = recordsOffset;
-        while (index + 16 <= raw.Length)
+        while (raw.Length - index >= 16)
         {
             if (Encoding.ASCII.GetString(raw, index, 4) != "10ts") break;
             index += 4;              // "10ts"
             index += 4;              // 未知欄位（出處同樣跳過）
             index += 4;              // CacheEntryDataSize（不影響定界，直接以下欄位推進）
-            if (index + 2 > raw.Length) return new("Win10/Server2016+", declared, entries, raw.Length - index, "條目在路徑長度處截斷");
+            if (raw.Length - index < 2) return new("Win10/Server2016+", declared, entries, raw.Length - index, "條目在路徑長度處截斷");
             int pathSize = BinaryPrimitives.ReadUInt16LittleEndian(raw.AsSpan(index, 2));
             index += 2;
-            if (pathSize < 0 || index + pathSize > raw.Length) return new("Win10/Server2016+", declared, entries, raw.Length - index, "條目在路徑處截斷");
+            if (pathSize < 0 || pathSize > raw.Length - index) return new("Win10/Server2016+", declared, entries, raw.Length - index, "條目在路徑處截斷");
             string path = Encoding.Unicode.GetString(raw, index, pathSize);
             index += pathSize;
-            if (index + 8 > raw.Length) return new("Win10/Server2016+", declared, entries, raw.Length - index, "條目在時間戳處截斷");
+            if (raw.Length - index < 8) return new("Win10/Server2016+", declared, entries, raw.Length - index, "條目在時間戳處截斷");
             long ft = BinaryPrimitives.ReadInt64LittleEndian(raw.AsSpan(index, 8));
             index += 8;
             var lastMod = FileTimeToOffset(ft);
-            if (index + 4 > raw.Length) return new("Win10/Server2016+", declared, entries, raw.Length - index, "條目在資料長度處截斷");
+            if (raw.Length - index < 4) return new("Win10/Server2016+", declared, entries, raw.Length - index, "條目在資料長度處截斷");
             int dataSize = BinaryPrimitives.ReadInt32LittleEndian(raw.AsSpan(index, 4));
             index += 4;
-            if (dataSize < 4 || index + dataSize > raw.Length) return new("Win10/Server2016+", declared, entries, raw.Length - index, "條目在資料區截斷");
+            if (dataSize < 4 || dataSize > raw.Length - index) return new("Win10/Server2016+", declared, entries, raw.Length - index, "條目在資料區截斷");
             bool executed = BinaryPrimitives.ReadInt32LittleEndian(raw.AsSpan(index + dataSize - 4, 4)) == 1;
             index += dataSize;
 
@@ -130,33 +133,41 @@ public static class AppCompatCacheDecoder
 [SpecRef("Eric Zimmerman AppCompatCacheParser 同源（Windows7.cs／Windows10.cs，2026-10-11 抓取）——本方法欄位序即該出處的解析序；界線同類別註解。")]
     public static ShimcacheParseResult ParseWin7X64(byte[] raw)
     {
-        int declared = BinaryPrimitives.ReadInt32LittleEndian(raw.AsSpan(4, 4));
         var entries = new List<ShimcacheEntry>();
+        if (raw.Length < 8)
+            return new("Win7x64/2008R2", 0, entries, raw.Length, "值在申報條目數處截斷");
+
+        int declared = BinaryPrimitives.ReadInt32LittleEndian(raw.AsSpan(4, 4));
+        if (raw.Length < Win7HeaderBytes)
+            return new("Win7x64/2008R2", declared, entries, raw.Length, "值在 Win7 x64 表頭處截斷");
 
         if (declared == 0)
             return new("Win7x64/2008R2", 0, [], Math.Max(0, raw.Length - Win7HeaderBytes), "申報 0 條；記錄區尚有位元組——如實列出不猜");
 
+        if (declared > 0 && raw.Length - Win7HeaderBytes < 48)
+            return new("Win7x64/2008R2", declared, entries, raw.Length - Win7HeaderBytes, "條目在固定記錄區截斷");
+
         int index = Win7HeaderBytes;
-        while (index + 48 <= raw.Length && entries.Count < declared)
+        while (raw.Length - index >= 48 && entries.Count < declared)
         {
             int pathSize = BinaryPrimitives.ReadUInt16LittleEndian(raw.AsSpan(index, 2));
             index += 2;
             index += 2;  // MaxPathSize
             index += 4;  // 未知 padding（出處跳過）
-            if (index + 8 > raw.Length) return new("Win7x64/2008R2", declared, entries, raw.Length - index, "條目在位移處截斷");
+            if (raw.Length - index < 8) return new("Win7x64/2008R2", declared, entries, raw.Length - index, "條目在位移處截斷");
             long pathOffset = BinaryPrimitives.ReadInt64LittleEndian(raw.AsSpan(index, 8));
             index += 8;
-            if (index + 8 > raw.Length) return new("Win7x64/2008R2", declared, entries, raw.Length - index, "條目在時間戳處截斷");
+            if (raw.Length - index < 8) return new("Win7x64/2008R2", declared, entries, raw.Length - index, "條目在時間戳處截斷");
             long ft = BinaryPrimitives.ReadInt64LittleEndian(raw.AsSpan(index, 8));
             index += 8;
             var lastMod = FileTimeToOffset(ft);
-            if (index + 8 > raw.Length) return new("Win7x64/2008R2", declared, entries, raw.Length - index, "條目在旗標處截斷");
+            if (raw.Length - index < 8) return new("Win7x64/2008R2", declared, entries, raw.Length - index, "條目在旗標處截斷");
             int insertFlags = BinaryPrimitives.ReadInt32LittleEndian(raw.AsSpan(index, 4));
             index += 4;
             index += 4;  // shim flags（出處跳過）
             index += 8;  // CacheEntryDataSize
             index += 8;  // DataOffset
-            if (pathSize <= 0 || pathOffset < 0 || pathOffset + pathSize > raw.Length)
+            if (pathSize <= 0 || pathOffset < 0 || pathOffset > raw.Length || pathSize > raw.Length - pathOffset)
                 return new("Win7x64/2008R2", declared, entries, raw.Length - index, $"路徑位移 0x{pathOffset:X} 超出值邊界——條目結構不可信，停在前面已驗證的 {entries.Count} 條");
             string path = Encoding.Unicode.GetString(raw, (int)pathOffset, pathSize);
             entries.Add(new ShimcacheEntry(entries.Count, Normalize(path), lastMod, (insertFlags & 0x2) != 0));

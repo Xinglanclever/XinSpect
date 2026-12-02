@@ -269,7 +269,7 @@ public static class FactCoverageReport
         ["hist.vram"] = "VRAM 使用歷史（GX-008）：入倉歷史；虛擬轉接器無真實計數器。",
         ["gx.drvchain"] = "驅動版本鏈（GX-009）：三者互相約束；只列版本不列路徑。",
         ["gx.multi"] = "多 GPU 模式（GX-010）：只陳述轉接器數，不推論目前模式。",
-        ["gx.vdisp"] = "虛擬顯示器偵測（GX-011）：判定≠惡意；環境事實非安全判決。",
+        ["gx.vdisp"] = "虛擬顯示器偵測（GX-011）：本次 WMI 列舉的名稱／PNPDeviceID 啟發式計數；失敗不補零，判定≠惡意，不驗證實體／虛擬身分。",
         ["gx.depth"] = "色深事實（GX-012）：需面板與內容都支援才看得到差異。",
         ["gx.cap.rt"] = "RT/AI 能力（GX-013）：能力旗標來自 D3D；不保證效能。",
         ["hist.gpudriver"] = "GPU 驅動史（GX-014）：時間線；變更與問題因果需交叉。",

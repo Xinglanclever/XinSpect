@@ -19,17 +19,17 @@ public static class EfiSigListDecoder
         var results = new List<EfiSignatureListInfo>();
         if (data is null || data.Length < 28) return results;
         int off = 0;
-        while (off + 28 <= data.Length)
+        while (data.Length - off >= 28)
         {
             var typeGuid = FormatGuid(data, off);
             uint listSize = BitConverter.ToUInt32(data, off + 16);
             uint headerSize = BitConverter.ToUInt32(data, off + 20);
             uint sigSize = BitConverter.ToUInt32(data, off + 24);
-            if (listSize == 0 || listSize > (uint)data.Length || (long)off + listSize > data.Length) break;   // 審計 #21：uint 直轉 int 會溢出
+            if (listSize < 28 || listSize > (uint)(data.Length - off)) break; // 先驗證固定表頭與剩餘長度，避免下方 uint 減法下溢
             if (headerSize > listSize - 28) break;   // header 不能超過清單本身
             if (sigSize <= 16) { off += (int)listSize; continue; } // 簽章條目至少要有 Owner GUID
-            int sigDataStart = off + 28 + (int)Math.Min(headerSize, int.MaxValue);
-            int sigDataEnd = off + (int)Math.Min(listSize, int.MaxValue);
+            int sigDataStart = off + 28 + (int)headerSize; // header 已證實位於目前清單內，轉型與加總皆在 data 邊界內
+            int sigDataEnd = off + (int)listSize;
             int count = sigDataEnd > sigDataStart ? (sigDataEnd - sigDataStart) / (int)Math.Min(sigSize, int.MaxValue) : 0;
             results.Add(new EfiSignatureListInfo(typeGuid, count, (int)listSize));
             off += (int)listSize;
@@ -66,19 +66,19 @@ public static class EfiSigListDecoder
         var hashes = new List<string>();
         if (data is null || data.Length < 28) return hashes;
         int off = 0;
-        while (off + 28 <= data.Length)
+        while (data.Length - off >= 28)
         {
             var typeGuid = FormatGuid(data, off);
             uint listSize = BitConverter.ToUInt32(data, off + 16);
             uint headerSize = BitConverter.ToUInt32(data, off + 20);
             uint sigSize = BitConverter.ToUInt32(data, off + 24);
-            if (listSize == 0 || listSize > (uint)data.Length || (long)off + listSize > data.Length) break;   // 審計 #21
+            if (listSize < 28 || listSize > (uint)(data.Length - off)) break; // 先驗證固定表頭與剩餘長度，避免下方 uint 減法下溢
             if (headerSize > listSize - 28) break;
             if (typeGuid == Sha256TypeGuid && sigSize == 48) // 16（Owner）+ 32（SHA-256）
             {
-                int sigDataStart = off + 28 + (int)Math.Min(headerSize, int.MaxValue);
-                int sigDataEnd = off + (int)Math.Min(listSize, int.MaxValue);
-                for (int p = sigDataStart; p + 48 <= sigDataEnd; p += (int)sigSize)
+                int sigDataStart = off + 28 + (int)headerSize; // header 已證實位於目前清單內，轉型與加總皆在 data 邊界內
+                int sigDataEnd = off + (int)listSize;
+                for (int p = sigDataStart; sigDataEnd - p >= 48; p += (int)sigSize)
                 {
                     var bytes = new byte[32];
                     Array.Copy(data, p + 16, bytes, 0, 32);

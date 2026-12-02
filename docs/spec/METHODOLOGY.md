@@ -380,3 +380,11 @@ Exhaust 預設只盤點 System 中指定 provider 的保留事件，以 at 的 U
 ## 2026-12-02 R415–431 批次來源政策
 
 EvidenceExport 十摘要與 OfflineAnalysis 六摘要只投影提供者回報；缺提供者、失敗及已回報空集合分清。Diff 用 long 的 Derived 僅代表本地加總。WriteBlock 保留有限頂層檔名字串掃描，缺範圍、零檔、讀取／清理錯誤不可轉成成功；其結果不是安全認證。保留舊 public API 及 supplied-null Evtx／Raw NotApplicable，按批次執行定向回歸，原始失敗如實保存。
+
+## Reader 回應、解碼邊界與原生狀態（R432–441）
+
+XsRegProbe 握手先確認完整 24 bytes；MSR 必須有完整 frame 且同槽身份相符，MMIO 先確認實收表頭、NTSTATUS／申報長度與完整 payload。配置好的零 buffer 不代表實際收到零值。失敗握手不接管 channel；Dispose 後 reader 保持不可用。既有 ABI、白名單與兩級風險閘門不變，未新增併發、重試或硬取消。
+
+AppCompat 與 EFI signature list 按剩餘長度驗證，先拒絕溢位、過短表頭與非法入口位移，再窄化或索引；保留已驗證前綴與正常欄位。GPU 虛擬顯示摘要只描述本次完整 WMI 列舉的名稱／PNPDeviceID 啟發式，並不驗證實體／虛擬身份；查詢、列舉或清理失敗不冒充成功零。Timer resolution 保留原生 status，僅成功 status 與正 resolution 顯示毫秒；100ns 單位低於 10,000 才是低於 1ms，不據此判定要求程式。
+
+上述合成／注入回歸驗證對應邏輯，不代表真 WMI、COM、韌體、驅動或全平台硬體矩陣已驗收。
