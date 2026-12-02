@@ -156,7 +156,7 @@ public sealed class PciAndPpttTests
     {
         var page = BuildDevicePage(withSriov: true, withAcs: true, withAer: true);
         var facts = PciCapabilityFactsService.Collect(null!, AcpiWithMcfg(), At,
-            (bus, dev, fn) => dev == 0 && fn == 0 ? page : null);
+            (bus, dev, fn) => dev == 0 && fn == 0 ? page : Enumerable.Repeat((byte)0xFF, 4096).ToArray());
 
         Assert.Equal("1", facts.Single(f => f.Key == "sb.pci.cap.count").Value);
         Assert.Contains("MSI-X", facts.Single(f => f.Key == "sb.pci.cap.summary").Value);

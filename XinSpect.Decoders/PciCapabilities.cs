@@ -3,6 +3,17 @@ namespace XinSpect;
 /// <summary>一個 PCI 能力（legacy 或擴充）：識別碼、位移、是否為擴充能力。</summary>
 public readonly record struct PciCapability(ushort Id, int Offset, bool Extended);
 
+public enum PciCapabilityStopReason { Complete, InsufficientData, MalformedChain, Cycle }
+
+/// <summary>單一能力鏈的走訪覆蓋；已觀察的正向表頭不因尾端不完整而失效。</summary>
+public readonly record struct PciCapabilityCoverage(PciCapabilityStopReason StopReason)
+{
+    public bool IsComplete => StopReason == PciCapabilityStopReason.Complete;
+}
+
+public sealed record PciCapabilityInspection(IReadOnlyList<PciCapability> Capabilities,
+    PciCapabilityCoverage LegacyCoverage, PciCapabilityCoverage ExtendedCoverage);
+
 /// <summary>PCIe Link Capabilities 要點（@cap+0x0C）。速度以 GT/s 代碼原樣帶出，不換算成頻寬。</summary>
 public readonly record struct PcieLinkCap(uint MaxLinkSpeedCode, uint MaxLinkWidth, uint AspmSupport);
 
@@ -51,41 +62,54 @@ public static class PciCapabilities
     /// </summary>
     [SpecRef("PCI Local Bus Spec 3.0 §6.7：Status@0x06 bit4 能力清單、Capability Pointer@0x34（bit1:0 保留）；PCIe Base Spec §7.5.3：擴充能力自 0x100 起，表頭 CapID u16@0、Version@2(bits3:0)、Next Offset@2(bits15:4)")]
     public static IReadOnlyList<PciCapability> Enumerate(ReadOnlySpan<byte> config4k)
+        => Inspect(config4k).Capabilities;
+
+    /// <summary>分別回報 legacy／extended 的完整性，不把壞鏈或短資料當成完整缺席。</summary>
+    [SpecRef("PCI Local Bus Spec 3.0 §6.7：Next=0終止；PCIe Base Spec §7.5.3：0x100起的16/4/12-bit header與next，組態空間上限4096 bytes")]
+    public static PciCapabilityInspection Inspect(ReadOnlySpan<byte> config4k)
     {
         var list = new List<PciCapability>();
-        if (config4k.Length < 0x40) return list;
+        var legacy = WalkLegacy(config4k, list);
+        var extended = WalkExtended(config4k, list);
+        return new(list.OrderBy(c => c.Offset).ToList(), new(legacy), new(extended));
+    }
 
-        // legacy：只有狀態位元說有清單才走（沒有清單時 0x34 是其他用途的位元組）
-        bool hasList = (config4k[StatusRegister] & 0x10) != 0;
-        if (hasList)
+    private static PciCapabilityStopReason WalkLegacy(ReadOnlySpan<byte> data, List<PciCapability> list)
+    {
+        if (data.Length <= StatusRegister) return PciCapabilityStopReason.InsufficientData;
+        if ((data[StatusRegister] & 0x10) == 0) return PciCapabilityStopReason.Complete;
+        if (data.Length <= CapabilityPointer) return PciCapabilityStopReason.InsufficientData;
+        int offset = data[CapabilityPointer] & 0xFC;
+        var seen = new HashSet<int>();
+        while (offset != 0)
         {
-            int offset = config4k[CapabilityPointer] & 0xFC;
-            var seen = new HashSet<int>();
-            while (offset >= 0x40 && offset + 2 <= 0x100 && seen.Add(offset))
-            {
-                byte id = config4k[offset];
-                if (id == 0) break;
-                list.Add(new PciCapability(id, offset, false));
-                offset = config4k[offset + 1] & 0xFC;   // 下一指標 bit1:0 保留 → 遮罩
-                if (offset == 0) break;
-            }
+            if (offset < 0x40 || offset > 0xFE) return PciCapabilityStopReason.MalformedChain;
+            if (offset > data.Length - 2) return PciCapabilityStopReason.InsufficientData;
+            if (!seen.Add(offset)) return PciCapabilityStopReason.Cycle;
+            byte id = data[offset];
+            if (id == 0) return PciCapabilityStopReason.Complete;
+            list.Add(new(id, offset, false));
+            offset = data[offset + 1] & 0xFC;
         }
+        return PciCapabilityStopReason.Complete;
+    }
 
-        // 擴充：自 0x100 起，表頭 4 bytes，Next Offset 為 dword bits[31:20]，單位 4 bytes
-        var seenExt = new HashSet<int>();
-        int ext = ExtendedStart;
-        while (ext >= ExtendedStart && ext + 4 <= config4k.Length && seenExt.Add(ext))
+    private static PciCapabilityStopReason WalkExtended(ReadOnlySpan<byte> data, List<PciCapability> list)
+    {
+        var seen = new HashSet<int>();
+        int offset = ExtendedStart;
+        while (offset != 0)
         {
-            uint header = BitConverter.ToUInt32(config4k[ext..(ext + 4)]);
-            ushort capId = (ushort)(header & 0xFFFF);
-            if (capId == 0) break;
-            list.Add(new PciCapability(capId, ext, true));
-            int next = (int)((header >> 20) & 0xFFF);
-            if (next == 0) break;
-            ext = next;
+            if (offset < ExtendedStart || offset > 4092) return PciCapabilityStopReason.MalformedChain;
+            if (offset > data.Length - 4) return PciCapabilityStopReason.InsufficientData;
+            if (!seen.Add(offset)) return PciCapabilityStopReason.Cycle;
+            uint header = BitConverter.ToUInt32(data[offset..(offset + 4)]);
+            ushort id = (ushort)header;
+            if (id == 0) return PciCapabilityStopReason.Complete;
+            list.Add(new(id, offset, true));
+            offset = (int)((header >> 20) & 0xFFF);
         }
-
-        return list.OrderBy(c => c.Offset).ToList();
+        return PciCapabilityStopReason.Complete;
     }
 
     /// <summary>

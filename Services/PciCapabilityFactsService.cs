@@ -42,30 +42,39 @@ public static class PciCapabilityFactsService
         });
 
         var scanned = new List<(byte Dev, byte Fn, byte[] Page)>();
-        int readErrors = 0;
-        for (byte dev = 0; dev < 32 && scanned.Count < MaxFunctions; dev++)
+        int readErrors = 0, shortReads = 0;
+        bool budgetLimited = false;
+        for (byte dev = 0; dev < 32; dev++)
         {
+            if (scanned.Count >= MaxFunctions) { budgetLimited = true; break; }
             var head = read(0, dev, 0);
             if (head is null) { readErrors++; continue; }
+            if (head.Length < 4) { shortReads++; continue; }
             if (BitConverter.ToUInt32(head, 0) == 0xFFFFFFFF) continue; // 空槽：ECAM 慣例全 F
             scanned.Add((dev, 0, head));
+            if (head.Length < 4096) shortReads++;
+            if (head.Length < 16) continue; // 無法安全讀 header type，不能推定單功能
 
             bool multi = (BitConverter.ToUInt32(head, 0x0C) & (1u << 23)) != 0; // header type bit7
             if (!multi) continue;
-            for (byte fn = 1; fn < 8 && scanned.Count < MaxFunctions; fn++)
+            for (byte fn = 1; fn < 8; fn++)
             {
+                if (scanned.Count >= MaxFunctions) { budgetLimited = true; break; }
                 var page = read(0, dev, fn);
                 if (page is null) { readErrors++; continue; }
+                if (page.Length < 4) { shortReads++; continue; }
                 if (BitConverter.ToUInt32(page, 0) == 0xFFFFFFFF) continue;
                 scanned.Add((dev, fn, page));
+                if (page.Length < 4096) shortReads++;
             }
+            if (budgetLimited) break;
         }
 
         if (scanned.Count == 0)
-            return Na(at, readErrors > 0
-                ? $"bus 0 組態空間讀取失敗 {readErrors} 次——能力鏈不可達"
+            return Na(at, readErrors + shortReads > 0
+                ? $"bus 0 組態空間讀取失敗 {readErrors} 次、短資料 {shortReads} 次——能力鏈不可達"
                 : "bus 0 未發現任何裝置（ECAM 讀得到但全為空槽？）",
-                readErrors > 0 ? FactAvailability.ReadError : FactAvailability.Unknown);
+                readErrors + shortReads > 0 ? FactAvailability.ReadError : FactAvailability.Unknown);
 
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);
         var inventories = new List<string>();
@@ -77,19 +86,36 @@ public static class PciCapabilityFactsService
         var aerParts = new List<string>();
         var dvsecParts = new List<string>();
         var revisions = new List<string>();
+        var seenBodies = new Dictionary<ushort, int>();
+        int legacyIncomplete = 0, extendedIncomplete = 0;
+        var inventoryIssues = new List<string>();
 
         foreach (var (dev, fn, page) in scanned)
         {
             string where = $"0:{dev:X2}.{fn}";
-            var caps = PciCapabilities.Enumerate(page);
+            var inspection = PciCapabilities.Inspect(page);
+            var caps = inspection.Capabilities;
+            if (!inspection.LegacyCoverage.IsComplete)
+            {
+                legacyIncomplete++;
+                inventoryIssues.Add($"{where} legacy鏈未完成（{inspection.LegacyCoverage.StopReason}）");
+            }
+            if (!inspection.ExtendedCoverage.IsComplete)
+            {
+                extendedIncomplete++;
+                inventoryIssues.Add($"{where} extended鏈未完成（{inspection.ExtendedCoverage.StopReason}）");
+            }
             foreach (var c in caps) counts[PciCapabilities.Name(c.Id, c.Extended)] = counts.GetValueOrDefault(PciCapabilities.Name(c.Id, c.Extended)) + 1;
             inventories.Add($"{where}[{string.Join(",", caps.Select(c => PciCapabilities.Name(c.Id, c.Extended)))}]");
 
-            revisions.Add($"{where}=rev0x{page[0x08]:X2}");
+            revisions.Add(page.Length > 8 ? $"{where}=rev0x{page[0x08]:X2}" : $"{where}=revision短資料未取得");
+            foreach (ushort id in new ushort[] { 0x10, 0x0D, 0x1E, 0x1D, 0x02, 0x01 })
+                if (caps.Any(c => c.Extended && c.Id == id)) seenBodies[id] = seenBodies.GetValueOrDefault(id) + 1;
 
             if (caps.FirstOrDefault(c => c.Extended && c.Id == 0x10) is { Offset: > 0 } sriov && PciCapabilities.Sriov(page, sriov.Offset) is { } vf)
                 vfParts.Add($"{where}：InitialVFs {vf.InitialVfs}／TotalVFs {vf.TotalVfs}／NumVFs {vf.NumVfs}／VF offset {vf.VfOffset}、stride {vf.VfStride}");
-            if (caps.FirstOrDefault(c => c.Extended && c.Id == 0x0D) is { Offset: > 0 } acs)
+            if (caps.FirstOrDefault(c => c.Extended && c.Id == 0x0D) is { Offset: > 0 } acs
+                && acs.Offset <= page.Length - 6)
                 acsParts.Add($"{where}：{PciCapabilities.AcsFlags(page, acs.Offset)}");
             if (caps.FirstOrDefault(c => c.Extended && c.Id == 0x1E) is { Offset: > 0 } l1 && PciCapabilities.L1Pm(page, l1.Offset) is { } l1ss)
                 l1Parts.Add($"{where}：cap 0x{l1ss.Capabilities:X8}（PCI-PM L1.2 {(l1ss.Capabilities & 1) != 0}、ASPM L1.1 {(l1ss.Capabilities & 8) != 0}）");
@@ -101,50 +127,86 @@ public static class PciCapabilityFactsService
                 aerParts.Add($"{where}：不可更正狀態 0x{af.UncorrectableStatus:X8}／遮罩 0x{af.UncorrectableMask:X8}／嚴重度 0x{af.UncorrectableSeverity:X8}；可更正狀態 0x{af.CorrectableStatus:X8}／遮罩 0x{af.CorrectableMask:X8}");
             foreach (var dv in caps.Where(c => c.Extended && c.Id == 0x23))
             {
-                if (PciCapabilities.Dvsec(page, dv.Offset) is not { } d) continue;
+                if (PciCapabilities.Dvsec(page, dv.Offset) is not { } d)
+                {
+                    inventoryIssues.Add($"{where} DVSEC@0x{dv.Offset:X}表頭已見，主體短資料未解碼");
+                    continue;
+                }
                 string vendorNote = d.VendorId == 0x1E98 ? "（CXL 聯盟 Vendor ID）" : "";
                 dvsecParts.Add($"{where}：vendor 0x{d.VendorId:X4}{vendorNote}、DVSEC ID 0x{d.DvsecId:X4}、rev {d.Revision}、length {d.Length}");
             }
 
             // MSI-X 表大小（legacy 能力 0x11）：附在能力摘要後面，讓「有幾條中斷向量」也看得到
-            if (caps.FirstOrDefault(c => !c.Extended && c.Id == 0x11) is { Offset: > 0 } msix && PciCapabilities.MsixTableSize(page, msix.Offset) is { } msixSize)
-                inventories[^1] += $"（MSI-X 表 {msixSize} 條）";
+            if (caps.FirstOrDefault(c => !c.Extended && c.Id == 0x11) is { Offset: > 0 } msix)
+                inventories[^1] += PciCapabilities.MsixTableSize(page, msix.Offset) is { } msixSize
+                    ? $"（MSI-X 表 {msixSize} 條）" : "（MSI-X表頭已見，主體短資料未解碼）";
         }
+
+        string Coverage(int incomplete) => string.Join("；", new[]
+        {
+            readErrors > 0 ? $"{readErrors}次讀取失敗" : null,
+            shortReads > 0 ? $"{shortReads}份短資料" : null,
+            incomplete > 0 ? $"{incomplete}條能力鏈未完成" : null,
+            budgetLimited ? $"已達{MaxFunctions}個非空功能上限，尚有原範圍候選未訪" : null,
+        }.Where(s => s is not null));
+        string extendedLimit = Coverage(extendedIncomplete);
+        string inventoryLimit = Coverage(legacyIncomplete + extendedIncomplete);
+        string scope = "僅segment 0／bus 0已觀察子集；不代表其他bus或完整裝置總數";
+        string inventoryNote = inventoryLimit.Length == 0 ? scope : $"{scope}；覆蓋不完整：{inventoryLimit}";
+        bool extendedReadFailure = readErrors + shortReads + extendedIncomplete > 0;
 
         var topCaps = counts.OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal)
             .Take(12).Select(kv => $"{kv.Key}×{kv.Value}");
 
         return
         [
-            new HardwareFact("sb.pci.cap.count", Category, "能力鏈盤點的功能數",
+            new HardwareFact("sb.pci.cap.count", Category, "能力鏈盤點已觀察的非空功能數",
                 scanned.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), "個功能",
-                "ECAM 4KB 組態空間（legacy 0x34 鏈＋擴充 0x100 鏈）", FactTrustLevel.Measured, false, at, scanned.Count),
+                $"ECAM 4KB 組態空間（legacy 0x34 鏈＋擴充 0x100 鏈）；{inventoryNote}", FactTrustLevel.Measured, false, at, scanned.Count),
             new HardwareFact("sb.pci.cap.summary", Category, "能力鏈盤點",
-                $"bus 0 掃 {scanned.Count} 個功能：{string.Join("、", topCaps)}"
-                + (readErrors > 0 ? $"；{readErrors} 次讀取失敗（如實缺席）" : "")
+                $"bus 0 已觀察 {scanned.Count} 個非空功能：{string.Join("、", topCaps)}；{inventoryNote}"
                 + "。" + string.Join("；", inventories.Take(10))
-                + "。DVSEC：" + (dvsecParts.Count == 0 ? "無" : string.Join("；", dvsecParts)),
+                + "。DVSEC：" + (dvsecParts.Count == 0 ? "已解析子集未取得DVSEC主體" : string.Join("；", dvsecParts))
+                + (inventoryIssues.Count == 0 ? "" : "；" + string.Join("；", inventoryIssues)),
                 "", "ECAM；能力名稱核對 Linux pci_regs.h", FactTrustLevel.Measured, false, at),
-            Summarize("sb.pci.vf.summary", "SR-IOV 虛擬功能", vfParts, "本機 bus 0 無帶 SR-IOV 能力的裝置（虛擬化功能未提供）", at),
-            Summarize("sb.pci.acs.summary", "ACS 存取控制", acsParts, "本機 bus 0 無帶 ACS 能力的裝置（多為根埠與交換器才有）", at),
-            Summarize("sb.pci.l1sub.summary", "L1 PM Substates", l1Parts, "本機 bus 0 無帶 L1 PM Substates 的裝置", at),
-            Summarize("sb.pci.dpc.summary", "DPC 下游埠遏制", dpcParts, "本機 bus 0 無帶 DPC 能力的裝置（多為下游埠才有）", at),
-            Summarize("sb.pci.vc.summary", "Virtual Channel", vcParts, "本機 bus 0 無帶 Virtual Channel 能力的裝置", at),
-            Summarize("sb.pcieaer.full.summary", "AER 完整欄位", aerParts, "本機 bus 0 無帶 AER 能力的裝置", at),
+            Summary(0x10, "sb.pci.vf.summary", "SR-IOV 虛擬功能", vfParts),
+            Summary(0x0D, "sb.pci.acs.summary", "ACS 存取控制", acsParts),
+            Summary(0x1E, "sb.pci.l1sub.summary", "L1 PM Substates", l1Parts),
+            Summary(0x1D, "sb.pci.dpc.summary", "DPC 下游埠遏制", dpcParts),
+            Summary(0x02, "sb.pci.vc.summary", "Virtual Channel", vcParts),
+            Summary(0x01, "sb.pcieaer.full.summary", "AER 完整欄位", aerParts),
             new HardwareFact("sb.pci.rev.known", Category, "裝置 revision 與已知修正",
                 $"本版僅列出實讀 revision，未附已知修正對照表（知識表快照日期：未附——表為空，不是沒有問題）："
-                + string.Join("、", revisions.Take(20)),
+                + string.Join("、", revisions.Take(20)) + $"；{inventoryNote}",
                 "", "PCI 組態空間 0x08；知識表框架比照知識包（缺快照日期即拒收）", FactTrustLevel.Measured, false, at),
         ];
+
+        HardwareFact Summary(ushort id, string key, string name, IReadOnlyList<string> parts)
+            => Summarize(key, name, parts, seenBodies.GetValueOrDefault(id), extendedLimit,
+                extendedReadFailure, budgetLimited, at);
     }
 
-    /// <summary>有值就報值、沒值就明說這台沒有——兩種都是事實，不混用同一句話。</summary>
-    private static HardwareFact Summarize(string key, string name, IReadOnlyList<string> parts, string absentReason, DateTimeOffset at)
-        => parts.Count > 0
-            ? new HardwareFact(key, Category, name, $"{parts.Count} 個裝置：{string.Join("；", parts)}", "",
-                "ECAM 擴充能力；位移核對 Linux pci_regs.h", FactTrustLevel.Measured, false, at, parts.Count)
-            : new HardwareFact(key, Category, name, "", "", "ECAM 擴充能力", FactTrustLevel.Unknown, false, at, null,
-                FactAvailability.NotApplicable, absentReason);
+    private static HardwareFact Summarize(string key, string name, IReadOnlyList<string> parts, int seen,
+        string coverage, bool readFailure, bool budgetLimited, DateTimeOffset at)
+    {
+        int bodyFailures = seen - parts.Count;
+        string limits = string.Join("；", new[]
+        {
+            "僅segment 0／bus 0已觀察且主體成功解碼的裝置子集，非完整裝置總數",
+            bodyFailures > 0 ? $"{bodyFailures}個裝置表頭已見、主體短資料未解碼" : null,
+            coverage.Length > 0 ? $"覆蓋不完整：{coverage}" : null,
+        }.Where(s => s is not null));
+        if (parts.Count > 0)
+            return new HardwareFact(key, Category, name, $"已觀察且成功解碼 {parts.Count} 個裝置：{string.Join("；", parts)}；{limits}", "",
+                "ECAM 擴充能力；位移核對 Linux pci_regs.h", FactTrustLevel.Measured, false, at, parts.Count);
+        var availability = readFailure || seen > 0 ? FactAvailability.ReadError
+            : budgetLimited ? FactAvailability.Unknown : FactAvailability.NotApplicable;
+        string reason = availability == FactAvailability.NotApplicable
+            ? $"本次segment 0／bus 0有界走訪完成，未觀察到{name}能力表頭；不代表其他bus"
+            : $"尚不能判定{name}缺席；{limits}";
+        return new HardwareFact(key, Category, name, reason, "", "ECAM 擴充能力", FactTrustLevel.Unknown, false, at,
+            null, availability, reason);
+    }
 
     private static McfgEntry? EcamBase(IAcpiTableSource acpi, out string? reason, out FactAvailability availability)
     {

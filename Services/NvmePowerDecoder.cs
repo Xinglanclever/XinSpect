@@ -5,7 +5,7 @@ namespace XinSpect;
 /// （Power State Descriptor，每筆 32 位元組）。
 /// </summary>
 /// <remarks>
-/// 這些是<b>裝置自己宣告</b>的數字，不是量到的：進入／離開延遲代表控制器承諾的上限，
+    /// 這些是<b>裝置自己宣告</b>的數字，不是量到的：進入／離開延遲是該狀態轉換的宣告最大值，
 /// 實際多久要另外量。功耗欄位同理，是宣告值而非當下耗電。
 /// </remarks>
 public sealed class NvmePowerStateRow
@@ -21,7 +21,7 @@ public sealed class NvmePowerStateRow
     /// <summary>進入此狀態所需時間（µs）；0 代表未回報。</summary>
     public uint? EntryLatencyUs { get; init; }
 
-    /// <summary>離開此狀態所需時間（µs）；0 代表未回報。這一欄就是「閒置之後第一筆 I/O 為什麼慢」。</summary>
+    /// <summary>離開此狀態的宣告最大延遲（µs）；0未回報，不是整條I/O耗時上限。</summary>
     public uint? ExitLatencyUs { get; init; }
 
     /// <summary>閒置功耗（W）；刻度欄位為 0（未回報）時即為 null，不採用數值欄。</summary>
@@ -38,6 +38,11 @@ public sealed class NvmePowerStateRow
     public required byte RelReadLatency { get; init; }
     public required byte RelWrite { get; init; }
     public required byte RelWriteLatency { get; init; }
+    public int? DeclaredStateCount { get; init; }
+    public byte? RawRelRead { get; init; }
+    public byte? RawRelReadLatency { get; init; }
+    public byte? RawRelWrite { get; init; }
+    public byte? RawRelWriteLatency { get; init; }
 
     public string Name => $"PS{State}";
     public string KindText => NonOperational ? "非運作（睡眠，不處理 I/O）" : "運作";
@@ -48,8 +53,13 @@ public sealed class NvmePowerStateRow
     public string ExitLatencyText => Latency(ExitLatencyUs);
 
     public string RelativeText =>
-        $"讀取吞吐排名 第 {RelRead}、讀取延遲 第 {RelReadLatency}；"
-        + $"寫入吞吐排名 第 {RelWrite}、寫入延遲 第 {RelWriteLatency}（0 最好，只在同一顆碟內比較）";
+        $"讀取吞吐{Rank(RelRead, RawRelRead)}、讀取延遲{Rank(RelReadLatency, RawRelReadLatency)}；"
+        + $"寫入吞吐{Rank(RelWrite, RawRelWrite)}、寫入延遲{Rank(RelWriteLatency, RawRelWriteLatency)}（有效排名0最好，只在同一顆碟內比較）";
+
+    private string Rank(byte rank, byte? raw) => DeclaredStateCount is >= 1 and <= 32
+        ? rank < DeclaredStateCount.Value ? $"排名 第 {rank}"
+            : $"原始碼 {rank}（byte 0x{raw ?? rank:X2}，超出宣告{DeclaredStateCount}態的排名範圍）"
+        : $"原始碼 {rank}（byte 0x{raw ?? rank:X2}，支援數未確認，未確認排名）";
 
     /// <summary>功耗文字：小於 0.1 W 改用毫瓦，否則瓦。</summary>
     internal static string Watts(double w)
@@ -65,18 +75,33 @@ public sealed class NvmePowerStateRow
     }
 }
 
-/// <summary>APST（自主電源狀態轉換）表的一列：閒置多久之後自動降到哪一個狀態。</summary>
+/// <summary>APST表的一列設定；不證明APSTE已啟用或實際轉換。</summary>
 public sealed class NvmeApstRow
 {
     public required int State { get; init; }
     /// <summary>閒置門檻（ms）；0 代表這個狀態不自動降態。</summary>
     public required uint IdleMs { get; init; }
     public required int TargetState { get; init; }
+    public bool? TargetInRange { get; init; }
+    public bool? TargetNonOperational { get; init; }
 
     public string Name => $"PS{State}";
     public string Text => IdleMs == 0
-        ? "不自動降態"
-        : $"閒置 {IdleMs:N0} ms 後自動降到 PS{TargetState}";
+        ? $"此列停用（ITPT=0）；目標原始碼 {TargetState} 忽略"
+        : $"表列閒置 {IdleMs:N0} ms、目標 PS{TargetState}；"
+            + (TargetInRange == false ? "目標超出宣告支援範圍，無效設定"
+                : TargetInRange is null ? "目標範圍未確認"
+                : TargetNonOperational == false ? "目標為運作狀態，不符合非運作目標要求"
+                : TargetNonOperational is null ? "目標非運作屬性未確認（缺描述元）"
+                : "目標為宣告的非運作狀態")
+            + "；APSTE啟用未知，不證明本次轉換";
+}
+
+/// <summary>宣告數與已收齊的PSD前綴分帳；非法NPSS不製造普通狀態列。</summary>
+public sealed record NvmePowerStateInspection(byte? RawNpss, int? DeclaredStateCount,
+    List<NvmePowerStateRow> Rows, string Diagnostic)
+{
+    public bool IsComplete => DeclaredStateCount is { } count && Rows.Count == count;
 }
 
 /// <summary>一次「先閒置、再量單筆讀取」的結果。</summary>
@@ -96,12 +121,12 @@ public sealed record IdleLatencySample(int IdleMs, double FirstReadUs)
          : $"{us / 1_000_000.0:0.##} 秒";
 }
 
-/// <summary>閒置後首筆讀取變慢的歸因判決。</summary>
+/// <summary>閒置後首筆讀取耗時差與EXLAT的數值比較，不作因果或故障裁定。</summary>
 public sealed class NvmeIdleVerdict
 {
     public required string Headline { get; init; }
     public required string Detail { get; init; }
-    /// <summary>0＝無事或無法判定、1＝有可解釋的停頓、2＝停頓超出宣告值。</summary>
+    /// <summary>既有比較分支：0＝差值低於500us或不足資料、1＝一般比較、2＝差值大於參考值三倍。</summary>
     public required int Severity { get; init; }
 }
 
@@ -118,19 +143,23 @@ public static class NvmePowerDecoder
 
     /// <summary>解出全部宣告存在的電源狀態。表格其餘部分是保留區，不能當成「0 W 的狀態」列出來。</summary>
     public static List<NvmePowerStateRow> PowerStates(byte[] identify)
+        => InspectPowerStates(identify).Rows;
+
+    [SpecRef("NVMe Identify Controller NPSS@263為零起算支援數，0..31；PSD@2048每筆32 bytes；libnvme nvme_id_psd ranks < supported state count")]
+    public static NvmePowerStateInspection InspectPowerStates(byte[] identify)
     {
         var rows = new List<NvmePowerStateRow>();
-        if (identify.Length < PsdBase + 32) return rows;
-
-        // NPSS 是「支援數減一」；裝置回報壞值（規格上限是 31）時只取表內容納得下的
-        int count = Math.Clamp(identify[263] + 1, 1, MaxStates);
-        count = Math.Min(count, (identify.Length - PsdBase) / 32);
-
-        for (int s = 0; s < count; s++) rows.Add(One(identify, PsdBase + s * 32, s));
-        return rows;
+        if (identify.Length <= 263) return new(null, null, rows, "短資料：未取得NPSS宣告");
+        byte raw = identify[263];
+        if (raw >= MaxStates) return new(raw, null, rows, $"NPSS原始值{raw}超出0..31，支援狀態數無效");
+        int declared = raw + 1;
+        int count = Math.Min(declared, Math.Max(0, (identify.Length - PsdBase) / 32));
+        for (int s = 0; s < count; s++) rows.Add(One(identify, PsdBase + s * 32, s, declared));
+        return new(raw, declared, rows, count == declared
+            ? $"宣告{declared}態，完整解析{count}態" : $"短資料：宣告{declared}態，只完整解析{count}態");
     }
 
-    private static NvmePowerStateRow One(byte[] id, int o, int state)
+    private static NvmePowerStateRow One(byte[] id, int o, int state, int declared)
     {
         ushort mp = (ushort)(id[o] | (id[o + 1] << 8));
         byte flags = id[o + 3];
@@ -161,6 +190,9 @@ public static class NvmePowerDecoder
             RelReadLatency = (byte)(id[o + 13] & 0x1F),
             RelWrite = (byte)(id[o + 14] & 0x1F),
             RelWriteLatency = (byte)(id[o + 15] & 0x1F),
+            DeclaredStateCount = declared,
+            RawRelRead = id[o + 12], RawRelReadLatency = id[o + 13],
+            RawRelWrite = id[o + 14], RawRelWriteLatency = id[o + 15],
         };
     }
 
@@ -181,17 +213,27 @@ public static class NvmePowerDecoder
     /// 位 31:8＝閒置門檻（ms）、位 7:3＝目標電源狀態。
     /// </summary>
     public static List<NvmeApstRow> ApstTable(byte[] data, int stateCount)
+        => ApstTable(data, stateCount, stateCount is >= 1 and <= MaxStates ? stateCount : null, null);
+
+    [SpecRef("NVMe APST：32×8 bytes，ITPS bits7:3須為支援的非運作狀態，ITPT bits31:8為ms且0停用；APSTE另於Feature CDW11 bit0")]
+    public static List<NvmeApstRow> ApstTable(byte[] data, int rowBudget, int? supportedStateCount,
+        IReadOnlyList<NvmePowerStateRow>? descriptors)
     {
         var rows = new List<NvmeApstRow>();
-        int count = Math.Clamp(stateCount, 0, Math.Min(MaxStates, data.Length / 8));
+        int count = Math.Clamp(rowBudget, 0, Math.Min(MaxStates, data.Length / 8));
         for (int s = 0; s < count; s++)
         {
             ulong v = BitConverter.ToUInt64(data, s * 8);
+            uint idle = (uint)((v >> 8) & 0xFFFFFF);
+            int target = (int)((v >> 3) & 0x1F);
+            bool? inRange = idle == 0 || supportedStateCount is not (>= 1 and <= MaxStates)
+                ? null : target < supportedStateCount.Value;
+            var descriptor = inRange == true ? descriptors?.FirstOrDefault(d => d.State == target) : null;
             rows.Add(new NvmeApstRow
             {
                 State = s,
-                IdleMs = (uint)((v >> 8) & 0xFFFFFF),
-                TargetState = (int)((v >> 3) & 0x1F),
+                IdleMs = idle, TargetState = target,
+                TargetInRange = inRange, TargetNonOperational = descriptor?.NonOperational,
             });
         }
         return rows;
@@ -199,18 +241,18 @@ public static class NvmePowerDecoder
 
     // ── 宣告值 × 實測值 ───────────────────────────────────────────────────
 
-    /// <summary>認定「有停頓」的門檻：比基線多出這麼多微秒才算，否則是量測雜訊。</summary>
+    /// <summary>既有比較門檻，並非經校準的量測雜訊界線。</summary>
     private const double RiseFloorUs = 500;
 
     /// <summary>
-    /// 把實測的「閒置後首筆讀取」與宣告的離開延遲對起來下判決。
-    /// <para>
-    /// 四種結局：與宣告值相符（歸因於省電狀態）、遠小於宣告值（沒有真的進到那個狀態）、
-    /// 遠大於宣告值（不是省電狀態能解釋的）、以及沒有可歸因的狀態（不猜）。
-    /// </para>
+    /// 對照整條讀取路徑的耗時差與最大已報告EXLAT；只比較量級，不判定進入狀態、因果或合規。
     /// </summary>
     public static NvmeIdleVerdict Verdict(
         IReadOnlyList<NvmePowerStateRow> states, bool apstSupported, IReadOnlyList<IdleLatencySample> samples)
+        => Verdict(states, (bool?)apstSupported, samples);
+
+    public static NvmeIdleVerdict Verdict(
+        IReadOnlyList<NvmePowerStateRow> states, bool? apstSupported, IReadOnlyList<IdleLatencySample> samples)
     {
         if (samples.Count < 2)
             return new NvmeIdleVerdict { Headline = "尚未量測", Severity = 0, Detail = "按下量測後才有實測值可以對照宣告的離開延遲。" };
@@ -219,60 +261,59 @@ public static class NvmePowerDecoder
         var worst = samples.MaxBy(s => s.FirstReadUs)!;
         double rise = worst.FirstReadUs - baseline.FirstReadUs;
 
-        string host = apstSupported
-            ? "這顆碟宣告支援 APST（自主降態），降到哪一階由碟自己決定。"
-            : "這顆碟未宣告支援 APST，降態若真的發生，是由主機端的電源管理決定的（Windows 的 NVMe 閒置電源政策）。";
+        string host = apstSupported == true ? "裝置宣告支援 APST；APSTE是否啟用與本次是否轉換未知。"
+            : apstSupported == false ? "裝置未宣告支援 APST；不能據此證明主機端曾執行電源轉換。"
+            : "未取得APSTA支援宣告；APST支援、啟用與本次轉換均未知。";
         string measured =
             $"基線（閒置 {baseline.IdleMs} ms）{IdleLatencySample.Measured(baseline.FirstReadUs)}，"
-            + $"最慢的一筆是閒置 {worst.IdleMs} ms 之後的 {IdleLatencySample.Measured(worst.FirstReadUs)}。";
+            + $"最慢的一筆是閒置 {worst.IdleMs} ms 之後的 {IdleLatencySample.Measured(worst.FirstReadUs)}，"
+            + $"差值 {IdleLatencySample.Measured(rise)}。";
+        var reference = states.Where(s => s.NonOperational && s.ExitLatencyUs is > 0)
+                              .MaxBy(s => s.ExitLatencyUs!.Value);
+        double? declared = reference?.ExitLatencyUs;
+        string comparison = reference is null ? "未取得可用的非運作狀態EXLAT，無比較基準。"
+            : $"最大已報告非運作EXLAT為 {reference.Name} 的 {reference.ExitLatencyText}；差值為參考值的 {rise / declared!.Value:0.#} 倍。";
+        string limits = "整條讀取路徑含主機排程、驅動與裝置等耗時；EXLAT僅描述退出指定狀態的宣告最大延遲。"
+            + "本頁未觀察實際電源狀態，不能由量級判定進入哪態、因果、故障或合規。" + host;
+        string detail = measured + comparison + limits;
 
         if (rise < RiseFloorUs)
             return new NvmeIdleVerdict
             {
-                Headline = "沒有觀察到閒置造成的停頓",
+                Headline = "耗時差低於既有比較門檻",
                 Severity = 0,
-                Detail = $"{measured}差距在量測雜訊範圍內（不到 {RiseFloorUs:0} µs）。{host}",
+                Detail = detail + $"差值不到 {RiseFloorUs:0} µs；此門檻不是經校準的雜訊界線。",
             };
 
-        // 可歸因的候選：宣告了離開延遲的非運作狀態，取離開延遲最大的那一個
-        var deepest = states.Where(s => s.NonOperational && s.ExitLatencyUs is > 0)
-                            .MaxBy(s => s.ExitLatencyUs!.Value);
-        if (deepest is null)
+        if (reference is null)
             return new NvmeIdleVerdict
             {
-                Headline = "有停頓，但無法歸因",
+                Headline = "已有耗時差，缺少EXLAT比較基準",
                 Severity = 1,
-                Detail = $"{measured}這顆碟沒有任何非運作狀態宣告離開延遲，所以無從對照——"
-                       + $"停頓是真的，原因不在本頁能證明的範圍內。{host}",
+                Detail = detail,
             };
 
-        double declared = deepest.ExitLatencyUs!.Value;
-        string cmp = $"宣告最深的非運作電源狀態是 {deepest.Name}（離開延遲 {deepest.ExitLatencyText}）。";
-
-        if (rise > declared * 3)
+        if (rise > declared!.Value * 3)
             return new NvmeIdleVerdict
             {
-                Headline = "停頓超出宣告的離開延遲",
+                Headline = "耗時差大於EXLAT參考值三倍",
                 Severity = 2,
-                Detail = $"{measured}{cmp}實測多出的 {IdleLatencySample.Measured(rise)} 是宣告值的 "
-                       + $"{rise / declared:0.#} 倍，光靠電源狀態解釋不了；其餘可能（媒體整理、韌體、主機端排程）本頁不做斷言。{host}",
+                Detail = detail,
             };
 
-        if (rise < declared * 0.5)
+        if (rise < declared.Value * 0.5)
             return new NvmeIdleVerdict
             {
-                Headline = "有停頓，但沒有進到最深的電源狀態",
+                Headline = "耗時差小於EXLAT參考值一半",
                 Severity = 1,
-                Detail = $"{measured}{cmp}實測只多出 {IdleLatencySample.Measured(rise)}，"
-                       + $"不到宣告值的一半——閒置期間應該只降到較淺的狀態。{host}",
+                Detail = detail,
             };
 
         return new NvmeIdleVerdict
         {
-            Headline = "閒置後的首筆停頓可歸因於電源狀態",
+            Headline = "耗時差與EXLAT參考值量級接近",
             Severity = 1,
-            Detail = $"{measured}{cmp}實測多出的 {IdleLatencySample.Measured(rise)} 與宣告值同一個量級，"
-                   + $"與「碟降到 {deepest.Name}、被喚醒時付出離開延遲」相符。{host}",
+            Detail = detail,
         };
     }
 }

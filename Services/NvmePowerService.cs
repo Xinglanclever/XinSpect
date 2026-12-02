@@ -10,8 +10,7 @@ namespace XinSpect;
 /// </summary>
 /// <remarks>
 /// 為什麼要有這一頁：<b>1.8.0 的延遲直方圖顯示了 p99.9 有幾筆特別慢，但沒有說為什麼。</b>
-/// 最常見的原因之一是碟在閒置時降到非運作狀態，被喚醒時要付出「離開延遲」——
-/// 那是規格允許的行為，不是故障，可是在檔案總管裡完全看不出來。
+/// 裝置可能在閒置時轉換電源狀態；本頁並排呈現宣告與整條讀取路徑耗時，不能單憑量級證明原因。
 /// <para>
 /// 宣告值取自 Identify Controller（唯讀查詢，不寫任何東西）。實測則<b>只在使用者按下按鈕時</b>執行：
 /// 刻意閒置 N 毫秒，然後計時<b>單獨一筆</b> 4K 未緩衝讀取，掃過一串 N。這是唯讀的，
@@ -19,7 +18,7 @@ namespace XinSpect;
 /// </para>
 /// <para>
 /// 誠實界線：量到的是「整條路徑」的耗時（作業系統 → 驅動 → 控制器 → 媒體），不是純粹的離開延遲；
-/// 因此判決只在實測與宣告值同一量級時才敢歸因，差得遠就明說歸因不成立。
+/// 因此只作數值比較，不裁定實際進入狀態、因果、故障或合規。
 /// </para>
 /// </remarks>
 public sealed class NvmePowerService : ObservableObject
@@ -115,11 +114,10 @@ public sealed class NvmePowerService : ObservableObject
         private set { if (SetProperty(ref _verdictSeverity, value)) OnPropertyChanged(nameof(VerdictBadge)); }
     }
 
-    /// <summary>判決的顏色語意：0＝中性（沒事或判不出來）、1＝有可解釋的停頓、2＝超出宣告值。</summary>
+    /// <summary>比較提示：0中性；1／2均為提醒，不由EXLAT比較推定硬體嚴重故障。</summary>
     public Severity VerdictBadge => _verdictSeverity switch
     {
-        2 => Severity.Serious,
-        1 => Severity.Warning,
+        1 or 2 => Severity.Warning,
         _ => Severity.Neutral,
     };
 
@@ -205,30 +203,34 @@ public sealed class NvmePowerService : ObservableObject
                 return;
             }
 
-            foreach (var r in NvmePowerDecoder.PowerStates(id))
+            var inspection = NvmePowerDecoder.InspectPowerStates(id);
+            foreach (var r in inspection.Rows)
                 if (!Publish(generation, drive, () => States.Add(r))) return;
-            bool apst = NvmePowerDecoder.ApstSupported(id);
+            bool? apst = id.Length > 265 ? NvmePowerDecoder.ApstSupported(id) : null;
+            string support = apst == true ? "碟宣告支援 APST。"
+                : apst == false ? "碟未宣告支援 APST。" : "APSTA支援欄位未取得。";
             string apstStatus;
             if (feat is not null)
             {
-                foreach (var r in NvmePowerDecoder.ApstTable(feat, States.Count))
+                foreach (var r in NvmePowerDecoder.ApstTable(feat, inspection.DeclaredStateCount ?? 0,
+                    inspection.DeclaredStateCount, inspection.Rows))
                     if (!Publish(generation, drive, () => Apst.Add(r))) return;
-                apstStatus = apst
-                    ? "碟宣告支援 APST，下表是它目前設定的降態門檻。"
-                    : "碟未宣告支援 APST，但仍讀到了門檻表；以碟的宣告為準看待。";
+                apstStatus = support + $"收到APST資料區 {feat.Length} bytes，完整解析 {Apst.Count} 列"
+                    + (inspection.DeclaredStateCount is { } n ? $"／宣告 {n} 態" : "；支援數無效或未知，不列普通狀態設定")
+                    + "。表列設定不證明APSTE已啟用或本次曾轉換；未查詢APSTE。";
             }
             else
             {
-                apstStatus = apst
-                    ? "碟宣告支援 APST（自主降態），但這台機器的驅動不允許用唯讀查詢取回門檻表——"
-                      + "所以「幾毫秒之後降到哪一階」讀不到，本頁不猜。下方的實測可以間接看出它的行為。"
-                    : "碟未宣告支援 APST。降態若真的發生，是由主機端的電源管理決定的（Windows 的 NVMe 閒置電源政策）。";
+                apstStatus = support + "本次未取得APST資料區，原因未確認；不推定為驅動拒絕。"
+                    + "APSTE啟用與本次電源轉換未知，讀取耗時不能證明實際狀態或主機端轉換。";
             }
 
             if (!Publish(generation, drive, () => ApstStatus = apstStatus)) return;
             int nop = States.Count(s => s.NonOperational);
-            if (!Publish(generation, drive, () => Status = $"共 {States.Count} 個電源狀態，其中 {nop} 個是非運作（睡眠）狀態。"
-                + "這些是裝置宣告的數字，不是量到的。")) return;
+            if (!Publish(generation, drive, () => Status = (inspection.DeclaredStateCount is { } declared
+                ? $"共 {declared} 個宣告電源狀態，完整解析 {States.Count} 個，其中已解析 {nop} 個非運作狀態。"
+                : $"支援電源狀態數無效或未知：{inspection.Diagnostic}。")
+                + $"{inspection.Diagnostic}；收到 {id.Length} bytes。這些是裝置宣告，非實測；不代表目前所在狀態。")) return;
             _apstSupported = apst;
             _loadedDrive = drive;
         }
@@ -251,7 +253,7 @@ public sealed class NvmePowerService : ObservableObject
         if (_publishing || !CanMeasure || drive is null) return;
         int index = drive.Index;
         var declared = States.ToList();
-        bool apst = _apstSupported;
+        bool? apst = _apstSupported;
         long generation = ++_generation;
         _activeOperation = generation;
         try
@@ -319,7 +321,7 @@ public sealed class NvmePowerService : ObservableObject
     {
         ++_generation;
         _loadedDrive = null;
-        _apstSupported = false;
+        _apstSupported = null;
         _selectionResetPending = true;
         FlushSelectionReset();
     }
@@ -347,7 +349,7 @@ public sealed class NvmePowerService : ObservableObject
     private void ClearResults()
     {
         _loadedDrive = null;
-        _apstSupported = false;
+        _apstSupported = null;
         if (States.Count > 0) States.Clear();
         if (Apst.Count > 0) Apst.Clear();
         if (Samples.Count > 0) Samples.Clear();
@@ -365,7 +367,7 @@ public sealed class NvmePowerService : ObservableObject
     }
 
     /// <summary>碟是否宣告支援 APST（讀 Identify 時記下，判決要用）。</summary>
-    private bool _apstSupported;
+    private bool? _apstSupported;
 
     private void ResetVerdict()
     {
@@ -377,7 +379,7 @@ public sealed class NvmePowerService : ObservableObject
     // ── 實測 ──────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// 逐級閒置後量單筆讀取。每一筆讀不同位移，避免碟上的快取讓第二次變快而看不出降態。
+    /// 逐級閒置後量單筆讀取。不同位移減少重複位址的快取影響，不保證排除裝置快取或看出降態。
     /// </summary>
     private static unsafe List<IdleLatencySample>? Sweep(int index, Action<string> progress)
     {

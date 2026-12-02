@@ -3,10 +3,7 @@ using Xunit;
 namespace XinSpect.Tests;
 
 /// <summary>
-/// 「閒置之後第一筆讀取為什麼慢」的歸因。
-///
-/// 宣告值（電源狀態的離開延遲）與實測值（閒置 N 毫秒後單筆 4K 讀取的耗時）擺在一起才有意義：
-/// 兩者相符才說得出「這是省電狀態爬回來的成本」；差得遠就必須承認歸因不成立，而不是硬套一個解釋。
+/// 整條首筆讀取路徑耗時差與宣告EXLAT的比較；任何量級分支都不能直接推論原因或實際狀態。
 /// </summary>
 public class NvmeIdleVerdictTests
 {
@@ -32,7 +29,7 @@ public class NvmeIdleVerdictTests
     }
 
     [Fact]
-    public void 閒置後變慢的幅度與宣告的離開延遲相符時歸因於電源狀態()
+    public void 閒置後差值與EXLAT接近時只作量級比較()
     {
         var samples = new List<IdleLatencySample>
         {
@@ -43,13 +40,14 @@ public class NvmeIdleVerdictTests
         };
         var v = NvmePowerDecoder.Verdict(Drive(), true, samples);
 
-        Assert.Contains("電源狀態", v.Headline);
+        Assert.Contains("量級接近", v.Headline);
         Assert.Contains("PS3", v.Detail);
-        Assert.True(v.Severity >= 1);
+        Assert.Equal(1, v.Severity);
+        Assert.Contains("不能由量級判定", v.Detail);
     }
 
     [Fact]
-    public void 變慢幅度遠小於宣告值時說沒有真的進到那個狀態()
+    public void 差值遠小於EXLAT不推論未進入狀態()
     {
         var samples = new List<IdleLatencySample>
         {
@@ -58,17 +56,17 @@ public class NvmeIdleVerdictTests
         };
         var v = NvmePowerDecoder.Verdict(Drive(), true, samples);
 
-        Assert.Contains("沒有", v.Headline);
+        Assert.Contains("小於EXLAT參考值一半", v.Headline);
         Assert.Contains("8", v.Detail);      // 要把宣告值講出來，讀者才知道在跟什麼比
     }
 
     [Fact]
-    public void 完全沒有變慢就說沒有觀察到()
+    public void 完全沒有變慢時只說低於既有門檻()
     {
         var samples = new List<IdleLatencySample> { new(0, 120), new(1000, 118) };
         var v = NvmePowerDecoder.Verdict(Drive(), true, samples);
 
-        Assert.Contains("沒有", v.Headline);
+        Assert.Contains("低於既有比較門檻", v.Headline);
         Assert.Equal(0, v.Severity);
     }
 
@@ -82,7 +80,7 @@ public class NvmeIdleVerdictTests
         var samples = new List<IdleLatencySample> { new(0, 120), new(2000, 9_000) };
         var v = NvmePowerDecoder.Verdict(states, apstSupported: false, samples);
 
-        Assert.Contains("無法歸因", v.Headline);
+        Assert.Contains("缺少EXLAT比較基準", v.Headline);
         Assert.DoesNotMatch(@"PS\d", v.Detail);   // 沒有可歸因的狀態就不要編一個編號出來
     }
 
@@ -92,16 +90,16 @@ public class NvmeIdleVerdictTests
         var samples = new List<IdleLatencySample> { new(0, 120), new(2000, 120_000) };  // 120 ms，是宣告的十五倍
         var v = NvmePowerDecoder.Verdict(Drive(), true, samples);
 
-        Assert.Contains("超出", v.Headline);
+        Assert.Contains("大於EXLAT參考值三倍", v.Headline);
         Assert.Contains("8", v.Detail);
     }
 
     [Fact]
-    public void APST不支援時要說降態可能由主機端決定()
+    public void APST不支援時不能證明主機曾轉換()
     {
         var samples = new List<IdleLatencySample> { new(0, 120), new(2000, 7_900) };
         var v = NvmePowerDecoder.Verdict(Drive(), apstSupported: false, samples);
-        Assert.Contains("主機", v.Detail);
+        Assert.Contains("不能據此證明主機端曾執行", v.Detail);
     }
 
     [Fact]
@@ -110,6 +108,7 @@ public class NvmeIdleVerdictTests
         // 樣本順序打亂：基線必須是 idle 最短的 50 ms 那筆（130 µs），不是清單第一筆
         var samples = new List<IdleLatencySample> { new(2000, 8_100), new(50, 130), new(500, 7_800) };
         var v = NvmePowerDecoder.Verdict(Drive(), true, samples);
-        Assert.Contains("電源狀態", v.Headline);
+        Assert.Contains("量級接近", v.Headline);
+        Assert.Contains("基線（閒置 50 ms）130 µs", v.Detail);
     }
 }

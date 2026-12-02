@@ -509,3 +509,11 @@ NVMe spare／threshold分別只在0..100作正常百分比；保留raw供診斷�
 實際NvmeExtra以decimal累加可用時數子集，平均明標約值及k/n；空／全不可用不造平均0。實際PowerLoss採完整pair及checked sum，任一必要欄無法表示或總和溢位就不可用；精確ulong文字與近似double scalar分開，超2^53 scalar不發布。原生缺讀coverage未擴充，不推lifetime或重設機制。
 
 ATA rotation row重用既有typed域，reserved／未回報不得印RPM。NVMe錯誤回覆沒有有效entry僅說明本次資料，不證完整歷史無錯；SQID/CID pairFFFF保留非命令特定sentinel及raw，isolated CID不另推義。純128Low與真正64-bit error_count／LBA不改。
+
+## PCI覆蓋與NVMe電源比較（R649–659）
+
+PCI能力只按有界已觀察範圍發布。null／短資料／能力鏈壞尾不能證明能力不存在；legacy與extended分域，正向prefix保留。已見表頭而body缺失為讀取失敗；成功body子集數值附範圍與缺口。完整segment0／bus0無表頭才為有界NotApplicable，僅64功能上限造成未訪為Unknown，不額外讀取以證明截斷。
+
+NPSS有效0..31，宣告數與完整PSD前綴分開；排名逐欄小於宣告數，非法或未確認不印為有效名次。APST資料列設定、目標domain與非運作屬性分別驗證，ITPT0停用且忽略target，缺PSD不能補猜NOPS。APSTA只宣告能力；APSTE是否啟用、本次是否轉換均未查詢或觀察。
+
+EXLAT是退出指定狀態的宣告最大延遲，不是整條I/O耗時上限。首筆讀取差值與最大已報告非運作EXLAT只比較量級；500us／0.5／3沿既有比較門檻，不是校準雜訊、因果或故障／合規判準。各已量測分支保留基線／最慢樣本、閒置時間、差值、可得參考與比例及不確定性。

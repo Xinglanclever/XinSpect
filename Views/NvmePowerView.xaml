@@ -7,7 +7,7 @@
             <StackPanel Margin="2,0,0,10">
                 <local:SectionHead Text="NVMe 電源狀態" HelpKey="nvmepower/NVMe 電源狀態"/>
                 <TextBlock Style="{StaticResource Subtitle}" Margin="0,2,0,0" TextWrapping="Wrap"
-                           Text="固態硬碟閒著的時候會自己降到省電狀態，被喚醒時要先花「離開延遲」爬回來——於是閒置之後的第一筆讀取特別慢。這是規格允許的行為，不是故障，但在檔案總管裡完全看不出來。這一頁把碟自己宣告的電源狀態表，和實際量到的「閒置 N 毫秒後第一筆讀取要多久」擺在一起看。全程唯讀：不改電源狀態、不設 Features。"/>
+                           Text="閒置後的首筆讀取可能受電源狀態、主機排程、驅動與裝置等因素影響。這一頁並排呈現碟宣告的電源狀態表，和實際量到的「閒置 N 毫秒後第一筆讀取要多久」；數值接近或差距大都不能單獨證明原因、進入哪個狀態或是否故障。全程唯讀：不改電源狀態、不設 Features。"/>
             </StackPanel>
 
             <!-- 磁碟選擇與讀取 -->
@@ -38,7 +38,7 @@
                 <StackPanel>
                     <local:SectionHead Text="碟宣告的電源狀態" HelpKey="nvmepower/碟宣告的電源狀態"/>
                     <TextBlock Style="{StaticResource FieldLabel}" TextWrapping="Wrap" Margin="0,0,0,10"
-                               Text="以下每一個數字都是裝置自己宣告的，不是量到的。「離開延遲」是控制器承諾的上限：閒置後的第一筆 I/O 最多會被這麼久拖住。"/>
+                               Text="以下數字是裝置宣告，非實測。「離開延遲」（EXLAT）是退出指定電源狀態的宣告最大延遲，並非整條首筆 I/O 路徑的耗時上限；本頁沒有觀察實際進入的電源狀態。"/>
                     <Grid Margin="0,0,0,4">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="70"/><ColumnDefinition Width="*"/>
@@ -116,7 +116,7 @@
                                 IsEnabled="{Binding NvmePower.CanMeasure}" Click="Measure_Click"/>
                     </Grid>
                     <TextBlock Style="{StaticResource FieldLabel}" TextWrapping="Wrap" Margin="0,8,0,0"
-                               Text="逐級刻意閒置（0 到 4000 毫秒），每一級結束後只讀一筆 4K、只計時那一筆。未緩衝讀取，位移每次不同，避免快取讓第二次變快而看不出降態。整趟約 8 秒，全部是讀取。"/>
+                               Text="逐級刻意閒置（0 到 4000 毫秒），每級結束後讀一筆 4K 並計時。未緩衝且每筆位移不同，可減少部分快取影響，不能保證排除裝置快取或證明降態。耗時涵蓋整條讀取路徑。整趟約 8 秒，全部是讀取。"/>
                     <TextBlock Style="{StaticResource Subtitle}" Margin="0,6,0,0" TextWrapping="Wrap"
                                Text="{Binding NvmePower.Progress}"
                                Visibility="{Binding NvmePower.IsBusy, Converter={StaticResource BoolToVis}}"/>

@@ -58,11 +58,16 @@ public class NvmePowerDecoderTests
     }
 
     [Fact]
-    public void 電源狀態數超出表格容量時只取表內的()
+    public void 非法電源狀態數不製造普通32態()
     {
         var id = Identify(npss: 200, apstSupported: false);   // 規格上限 31，回報 200 就是壞資料
         var rows = NvmePowerDecoder.PowerStates(id);
-        Assert.True(rows.Count <= 32);
+        Assert.Empty(rows);
+        var inspection = NvmePowerDecoder.InspectPowerStates(id);
+        Assert.Equal((byte)200, inspection.RawNpss);
+        Assert.Null(inspection.DeclaredStateCount);
+        Assert.False(inspection.IsComplete);
+        Assert.Contains("超出", inspection.Diagnostic);
     }
 
     // ── 單位 ──────────────────────────────────────────────────────────────
@@ -157,6 +162,10 @@ public class NvmePowerDecoderTests
         // 這四個欄位是「第幾名」（0 最好），不是 MB/s 也不是微秒；文字必須說清楚
         Assert.Contains("第 0", r.RelativeText);
         Assert.Contains("排名", r.RelativeText);
+        Assert.Contains("讀取延遲原始碼 2", r.RelativeText);
+        Assert.Contains("寫入吞吐原始碼 1", r.RelativeText);
+        Assert.Contains("寫入延遲原始碼 3", r.RelativeText);
+        Assert.DoesNotContain("第 2", r.RelativeText);
     }
 
     // ── APST ──────────────────────────────────────────────────────────────
@@ -184,10 +193,13 @@ public class NvmePowerDecoderTests
         Assert.Equal(3, rows[0].TargetState);
         Assert.Equal(250u, rows[1].IdleMs);
         Assert.Equal(4, rows[1].TargetState);
+        Assert.False(rows[0].TargetInRange);
+        Assert.Contains("超出", rows[0].Text);
         Entry(2, 0x123456, 27);
         var wide = NvmePowerDecoder.ApstTable(data, stateCount: 3)[2];
         Assert.Equal(0x123456u, wide.IdleMs);
         Assert.Equal(27, wide.TargetState);
+        Assert.False(wide.TargetInRange);
     }
 
     [Fact]
@@ -196,6 +208,6 @@ public class NvmePowerDecoderTests
         var data = new byte[256];   // 全零
         var rows = NvmePowerDecoder.ApstTable(data, stateCount: 2);
         Assert.All(rows, r => Assert.Equal(0u, r.IdleMs));
-        Assert.All(rows, r => Assert.Contains("不自動", r.Text));
+        Assert.All(rows, r => Assert.Contains("此列停用", r.Text));
     }
 }
