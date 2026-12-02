@@ -33,6 +33,9 @@ public enum FactId
 
     // ── PCIe 鏈路（現行 vs 裝置能力）──
     PcieCurWidth, PcieMaxWidth, PcieCurSpeed, PcieMaxSpeed,
+
+    // Additive ATA quantity companion; AtaTotalLba remains a bare sector count.
+    AtaLogicalSectorBytes,
 }
 
 /// <summary>這個值是從哪裡讀來的。</summary>

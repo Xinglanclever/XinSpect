@@ -27,8 +27,24 @@ public readonly record struct NvmeHealthSnapshot(
     /// <summary>綜合溫度（°C）；讀不到時為 null——不要拿 -273 這種換算殘渣充數。</summary>
     public int? CompositeTempCelsius => CompositeTempKelvin > 0 ? CompositeTempKelvin - 273 : null;
 
+    // Additive metadata: old manual positional snapshots retain their explicitly supplied numeric semantics,
+    // including zero. Raw Decode always sets a non-legacy state after examining the full 16-byte field.
+    public NvmeDataUnitState DataUnitsReadState { get; init; }
+    public NvmeDataUnitState DataUnitsWrittenState { get; init; }
+    public bool DataUnitsWrittenUsable => DataUnitsWrittenState is NvmeDataUnitState.LegacyUnspecified or NvmeDataUnitState.Reported;
+
+    // Legacy low64 arithmetic APIs; these do not establish that a raw counter is reported/representable.
     public double DataWrittenGiB => NvmeHealth.DataUnitsToGiB(DataUnitsWritten);
     public double DataReadGiB => NvmeHealth.DataUnitsToGiB(DataUnitsRead);
+}
+
+/// <summary>Data Units field state; unsupported high bits are distinct from an unreported all-zero field.</summary>
+public enum NvmeDataUnitState
+{
+    LegacyUnspecified = 0,
+    NotReported = 1,
+    Reported = 2,
+    UnsupportedHighBits = 3,
 }
 
 /// <summary>健康紀錄（512 位元組）→ <see cref="NvmeHealthSnapshot"/>。純函式，零硬體相依。</summary>
@@ -58,11 +74,25 @@ public static class NvmeHealth
             PowerOnHours: NvmeLogDecoder.Counter128Low(log, NvmeLogDecoder.OffPowerOnHours),
             UnsafeShutdowns: NvmeLogDecoder.Counter128Low(log, NvmeLogDecoder.OffUnsafeShutdowns),
             MediaErrors: NvmeLogDecoder.Counter128Low(log, NvmeLogDecoder.OffMediaErrors),
-            ErrorLogEntries: NvmeLogDecoder.Counter128Low(log, NvmeLogDecoder.OffErrorLogEntries));
+            ErrorLogEntries: NvmeLogDecoder.Counter128Low(log, NvmeLogDecoder.OffErrorLogEntries))
+        {
+            DataUnitsReadState = DataUnitState(log, NvmeLogDecoder.OffDataUnitsRead),
+            DataUnitsWrittenState = DataUnitState(log, NvmeLogDecoder.OffDataUnitsWritten),
+        };
+    }
+
+    private static NvmeDataUnitState DataUnitState(byte[] log, int offset)
+    {
+        // Any nonzero high half is reported but unsupported by the existing low64 arithmetic.
+        for (int i = 8; i < 16; i++)
+            if (log[offset + i] != 0) return NvmeDataUnitState.UnsupportedHighBits;
+        return NvmeLogDecoder.Counter128Low(log, offset) == 0
+            ? NvmeDataUnitState.NotReported : NvmeDataUnitState.Reported;
     }
 
     /// <summary>
-    /// Data Units 換算 GiB：規格定義一個單位＝1000 × 512 位元組（不是 1024 × 512）。
+    /// Data Units 近似換算 GiB：一單位＝1000 × 512 位元組（不是 1024 × 512），原欄位向上取整。
+    /// 純數學函式保留 0→0；可用性與高半部限制另由 snapshot metadata 表達。
     /// </summary>
     public static double DataUnitsToGiB(ulong units) => units * 1000.0 * 512 / (1024.0 * 1024 * 1024);
 }

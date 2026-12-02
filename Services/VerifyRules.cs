@@ -64,6 +64,7 @@ public static class FactCatalog
         [FactId.PcieMaxWidth] = ("PCIe 裝置能力寬度", true),
         [FactId.PcieCurSpeed] = ("PCIe 現行鏈路速度（Gen）", true),
         [FactId.PcieMaxSpeed] = ("PCIe 裝置能力速度（Gen）", true),
+        [FactId.AtaLogicalSectorBytes] = ("ATA 邏輯磁區位元組數", true),
     };
 
     public static string Name(FactId id) => Map.TryGetValue(id, out var v) ? v.Name : id.ToString();
@@ -381,16 +382,31 @@ public static class VerifyRules
     {
         double claimed = f.Num(FactId.DiskClaimedCapacityGB)!.Value;
         double lba = f.Num(FactId.AtaTotalLba)!.Value;
-        var ev = new[] { f.Get(FactId.DiskClaimedCapacityGB)!, f.Get(FactId.AtaTotalLba)! };
-
-        double addressable = lba * 512.0 / 1_000_000_000;
+        var geometry = f.Get(FactId.AtaLogicalSectorBytes);
+        var ev = geometry is null
+            ? new[] { f.Get(FactId.DiskClaimedCapacityGB)!, f.Get(FactId.AtaTotalLba)! }
+            : new[] { f.Get(FactId.DiskClaimedCapacityGB)!, f.Get(FactId.AtaTotalLba)!, geometry };
+        double sectorBytes = 512;
+        string basis = "舊版手工事實未提供磁區大小，按 512 B/sector 假設換算";
+        if (geometry is not null)
+        {
+            if (geometry.Numeric is not { } size || !double.IsFinite(size) || size <= 0)
+                return new("R-SSD-05", PartStorage, S05, VerifyVerdict.Unread, Severity.Neutral,
+                    "ATA 邏輯磁區大小不是有限正值，無法換算可定址容量。", null, ev);
+            sectorBytes = size;
+            basis = $"採用事實附帶邏輯磁區大小 {sectorBytes:N0} B";
+        }
+        double addressable = lba * sectorBytes / 1_000_000_000;
+        if (!double.IsFinite(addressable))
+            return new("R-SSD-05", PartStorage, S05, VerifyVerdict.Unread, Severity.Neutral,
+                "可定址容量換算超出有限數值範圍，無法判定。", null, ev);
         double diff = claimed > 0 ? Math.Abs(claimed - addressable) / claimed : 0;
         return diff > VerifyThresholds.CapacityTolerance
             ? Bad("R-SSD-05", S05, Severity.Critical,
-                $"宣稱 {claimed:N0} GB，但實際只定址得到 {addressable:N1} GB（差 {diff:P0}）。",
+                $"宣稱 {claimed:N0} GB，但實際只定址得到 {addressable:N1} GB（差 {diff:P0}；{basis}）。",
                 "廠商的十進位 GB 與作業系統的 GiB 換算差約 7%，已納入容許值；"
                 + "差距超出容許值的通常是改過容量資訊的碟。", ev)
-            : Ok("R-SSD-05", S05, $"宣稱 {claimed:N0} GB 與可定址 {addressable:N1} GB 相符。", ev);
+            : Ok("R-SSD-05", S05, $"宣稱 {claimed:N0} GB 與可定址 {addressable:N1} GB 相符（{basis}）。", ev);
     }
 
     private static VerifyFinding RotationMismatch(VerifyFacts f)

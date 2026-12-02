@@ -611,13 +611,14 @@ public sealed class StorageSmartService : ObservableObject
         var h = NvmeHealth.Decode(log)
             ?? throw new InvalidOperationException("NVMe 健康紀錄長度不足 512 位元組。");
 
-        string DuText(ulong units)
+        string DuText(ulong units, NvmeDataUnitState state)
         {
-            if (units == 0) return "0";
-            double bytes = units * 512000.0;   // 1 單位 = 1000 × 512 位元組
-            return bytes >= 1e12 ? $"{bytes / 1e12:0.000} TB（{units:N0} 單位）"
-                 : bytes >= 1e9 ? $"{bytes / 1e9:0.0} GB（{units:N0} 單位）"
-                 : $"{bytes / 1e6:0} MB（{units:N0} 單位）";
+            if (state == NvmeDataUnitState.NotReported) return "未回報（完整 128-bit 欄位為 0）";
+            if (state == NvmeDataUnitState.UnsupportedHighBits) return "已回報，但超出本工具低 64-bit 換算能力（高半部非零）";
+            double bytes = units * 512000.0;   // 1 單位 = 1000 × 512 位元組；原欄位向上取整
+            return bytes >= 1e12 ? $"≈{bytes / 1e12:0.000} TB（{units:N0} 單位；向上取整）"
+                 : bytes >= 1e9 ? $"≈{bytes / 1e9:0.0} GB（{units:N0} 單位；向上取整）"
+                 : $"≈{bytes / 1e6:0} MB（{units:N0} 單位；向上取整）";
         }
 
         var warns = NvmeLogDecoder.CriticalWarnings(h.CriticalWarning);
@@ -635,8 +636,8 @@ public sealed class StorageSmartService : ObservableObject
         rows.Add(new("可用備用空間",
             $"{h.AvailableSparePercent}%（門檻 {h.SpareThresholdPercent}%）", "", ""));
         rows.Add(new("已使用壽命（Percentage Used）", $"{h.PercentageUsed}%", "", ""));
-        rows.Add(new("累計讀取（Data Units Read）", DuText(h.DataUnitsRead), "", ""));
-        rows.Add(new("累計寫入（Data Units Written）", DuText(h.DataUnitsWritten), "", ""));
+        rows.Add(new("累計讀取（Data Units Read）", DuText(h.DataUnitsRead, h.DataUnitsReadState), "", ""));
+        rows.Add(new("累計寫入（Data Units Written）", DuText(h.DataUnitsWritten, h.DataUnitsWrittenState), "", ""));
         rows.Add(new("通電時間", $"{h.PowerOnHours:N0} 小時（0＝全新碟，非讀不到）", "", ""));
         rows.Add(new("電源循環", $"{h.PowerCycles:N0} 次", "", ""));
         rows.Add(new("不安全關機", $"{h.UnsafeShutdowns:N0} 次", "", ""));
@@ -1111,7 +1112,7 @@ public sealed class StorageSmartService : ObservableObject
         if (data.Length < 512) throw new InvalidOperationException("ATA IDENTIFY DEVICE 長度不足 512 位元組。");
 
         ushort Le16(int o) => (ushort)(data[o] | (data[o + 1] << 8));
-        ulong Le32(int o) => (ulong)(data[o] | (data[o + 1] << 8) | (data[o + 2] << 16) | (data[o + 3] << 24));
+        uint Le32(int o) => (uint)data[o] | ((uint)data[o + 1] << 8) | ((uint)data[o + 2] << 16) | ((uint)data[o + 3] << 24);
         // 每個 16 位元 word 內為大端——首字元在高位元組。先前只取偶數（低）位元組且方向反了，
         // 讀出來是半截且錯位的亂碼。正解逐 word 先取高位元組、再取低位元組（同 Linux ata_id_string）。
         static string AsciiString(byte[] d, int offset, int wordCount)
@@ -1128,16 +1129,23 @@ public sealed class StorageSmartService : ObservableObject
 
         // Word 0：General configuration。bit 15 = 0 才是 ATA 裝置；= 1 是 ATAPI／非 ATA。先前判反了。
         bool isAta = (Le16(0) & 0x8000) == 0;
-        // Word 10-19：Model number (20 words)
-        // Word 23-26：Firmware revision (4 words)
-        // Word 27-46：User addressable sectors (max LBA for 28-bit) 已被 48-bit LBA 取代
-        // Word 69 bit 14 = supports Trim
-        // Word 78 bit 5 = supports DevSleep
-        // Word 82-83：48-bit LBA supported sectors
-        // Word 100-103：Total logical sectors (16-byte)
-        // Word 106：Physical/Logical sector size (bit 12 = 4K logical, bit 13 = 4K physical)
+        // Words 10-19：Serial；23-26：Firmware；27-46：Model。
+        // TRIM：word80 已知版本 >=7 且 word169 bit0；word69 bit14 不是此支援位。
+        // DevSleep：word76 有效且 word78 bit8；bit5 是 ATAPI asynchronous notification。
+        // Words 100-103：Total logical sectors（8-byte 欄位，僅低48位有效）。
+        // Words 106/117-118：有效邏輯 bytes 與 physical/logical 的2次方比例，不把單一bit當4K。
         // Word 217：Nominal media rotation rate (SSD = 0x0001)
         // Word 128：Security status
+        ulong totalLba = (Le32(2 * 100) | ((ulong)Le32(2 * 102) << 32)) & 0x0000_FFFF_FFFF_FFFFUL;
+        var geometry = AtaIdentify.DecodeSectorGeometry(data);
+        static string SectorText(long bytes) => bytes % 1024 == 0 ? $"{bytes / 1024:N0} KiB" : $"{bytes:N0} B";
+        ushort versions = Le16(2 * 80);
+        int major = versions == 0xFFFF ? 0 : AtaIdentify.HighestVersionBit((ushort)(versions & 0x7FFF));
+        string trim = major == 0 ? "未回報（ATA 版本未知）"
+            : major >= 7 && (Le16(2 * 169) & 1) != 0 ? "是（Data Set Management）" : "否";
+        ushort sata = Le16(2 * 76);
+        string devSleep = sata is 0 or 0xFFFF ? "未回報（SATA 能力欄無效）"
+            : (Le16(2 * 78) & 0x0100) != 0 ? "是" : "否";
 
         var rows = new List<SmartRow>
         {
@@ -1145,13 +1153,13 @@ public sealed class StorageSmartService : ObservableObject
             new("序號（Serial）", AsciiString(data, 2 * 10, 10), "", ""),
             new("韌體（Firmware）", AsciiString(data, 2 * 23, 4), "", ""),
             new("裝置類型", isAta ? "ATA" : "ATAPI／未知", "", ""),
-            new("最大 LBA（48-bit）", (Le32(2 * 100) != 0 || Le32(2 * 102) != 0)
-                ? $"{Le32(2 * 100) | ((ulong)Le32(2 * 102) << 32):N0} 磁區（≈{(Le32(2 * 100) | ((ulong)Le32(2 * 102) << 32)) * 512 / 1e12:0.00} TB）"
+            new("最大 LBA（48-bit）", totalLba != 0
+                ? $"{totalLba:N0} 磁區（≈{totalLba * (double)geometry.LogicalBytes / 1e12:0.00} TB）"
                 : "—", "", ""),
-            new("邏輯磁區大小", (Le16(2 * 106) & 0x1000) != 0 ? "4 KiB" : "512 B", "", ""),
-            new("實體磁區大小", (Le16(2 * 106) & 0x2000) != 0 ? "4 KiB" : "512 B", "", ""),
-            new("支援 TRIM", (Le16(2 * 69) & 0x4000) != 0 ? "是（Data Set Management）" : "否", "", ""),
-            new("支援 DevSleep", (Le16(2 * 78) & 0x20) != 0 ? "是" : "否", "", ""),
+            new("邏輯磁區大小", SectorText(geometry.LogicalBytes), "", ""),
+            new("實體磁區大小", SectorText(geometry.PhysicalBytes), "", ""),
+            new("支援 TRIM", trim, "", ""),
+            new("支援 DevSleep", devSleep, "", ""),
             new("媒體旋轉率（Word 217）", Le16(2 * 217) switch { 0x0001 => "SSD（無旋轉）", 0 => "未回報", var w => $"{w} RPM" }, "", ""),
             new("安全狀態（Word 128）", $"0x{Le16(2 * 128):X4}（0x0001 = 支援、0x0002 = 已啟用）", "", ""),
             new("ATA 版本（Word 80）", $"0x{Le16(2 * 80):X4}（位 15:8 = 最高支援版本）", "", ""),

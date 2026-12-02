@@ -24,6 +24,7 @@ public sealed record AtaIdentifyInfo(
     public bool IsMechanical => RotationRate is >= 0x0401 and <= 0xFFFE;
 
     public long LogicalSectorBytes { get; init; } = 512;
+    public long PhysicalSectorBytes { get; init; } = 512;
 
     /// <summary>當前可定址容量（十進位 GB，依 IDENTIFY 的邏輯磁區大小換算）。</summary>
     public double CapacityGB => TotalLba * (double)LogicalSectorBytes / 1_000_000_000;
@@ -83,13 +84,7 @@ public static class AtaIdentify
         ushort word53 = BitConverter.ToUInt16(d, WordTranslationFieldsValid * 2);
         ushort word69 = BitConverter.ToUInt16(d, WordAdditionalSupport * 2);
         ushort word83 = BitConverter.ToUInt16(d, WordCommandSetSupport * 2);
-        ushort word106 = BitConverter.ToUInt16(d, 106 * 2);
-        long logicalSectorBytes = 512;
-        if ((word106 & 0xD000) == 0x5000)
-        {
-            uint words = BitConverter.ToUInt32(d, 117 * 2);
-            if (words > 256) logicalSectorBytes = words * 2L;
-        }
+        var geometry = DecodeSectorGeometry(d);
 
         return new AtaIdentifyInfo(
             model,
@@ -103,8 +98,25 @@ public static class AtaIdentify
             ((word83 >> 14) & 0x0003) == 0x0001,
             (word53 & 0x0002) != 0)
         {
-            LogicalSectorBytes = logicalSectorBytes,
+            LogicalSectorBytes = geometry.LogicalBytes,
+            PhysicalSectorBytes = geometry.PhysicalBytes,
         };
+    }
+
+    // Shared by typed IDENTIFY and SMART rows; invalid word106 retains the established 512-byte fallback.
+    internal readonly record struct SectorGeometry(long LogicalBytes, long PhysicalBytes);
+
+    internal static SectorGeometry DecodeSectorGeometry(byte[] d)
+    {
+        ushort word106 = BitConverter.ToUInt16(d, 106 * 2);
+        long logical = 512;
+        if ((word106 & 0xD000) == 0x5000)
+        {
+            uint words = BitConverter.ToUInt32(d, 117 * 2);
+            if (words > 256) logical = words * 2L;
+        }
+        int exponent = (word106 & 0xE000) == 0x6000 ? word106 & 0x000F : 0;
+        return new SectorGeometry(logical, logical * (1L << exponent));
     }
 
     /// <summary>ATA 的字串欄位以 word 為單位交換位元組（規格如此，不是誰寫錯了）。</summary>
@@ -120,7 +132,7 @@ public static class AtaIdentify
     }
 
     /// <summary>word 80 是版本位元圖；取最高設定位元。0 與 0xFFFF 都是未回報。</summary>
-    private static int HighestVersionBit(ushort word80)
+    internal static int HighestVersionBit(ushort word80)
     {
         if (word80 is 0 or 0xFFFF) return 0;
         int highest = 0;

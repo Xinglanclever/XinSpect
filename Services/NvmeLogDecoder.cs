@@ -63,7 +63,8 @@ public static class NvmeLogDecoder
     /// <summary>錯誤資訊紀錄（log page 0x01）每一筆的長度。</summary>
     public const int ErrorEntrySize = 64;
 
-    /// <summary>讀 128 位元計數器的低 64 位元。硬碟壽命內不可能溢出 64 位元，高半部一律為 0。</summary>
+    /// <summary>只讀 128 位元計數器的低 64 位元，不驗證高半部是否為零。
+    /// 這是既有截斷 API；Data Units 的未回報／高半部非零狀態由 NvmeHealth 另行保留，不能由此回傳值判定。</summary>
     public static ulong Counter128Low(byte[] log, int offset)
     {
         if (log.Length < offset + 8) return 0;

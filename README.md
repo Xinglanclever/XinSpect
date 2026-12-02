@@ -170,7 +170,7 @@ xsc --lang zh-S              # 介面語言（簡體中文）
 | XAML 檔（含對話框與控制項） | **87** | `ls Views/*.xaml` |
 | 全站說明條目（圓圈問號） | **287** | `Nav/HelpCatalog.cs` 的 `Entries` 成員數 |
 | 服務檔 | **739** | `find Services -name '*.cs' \| wc -l` |
-| 全域 C# 檔 | **1,896** | 走訪所有 `*.cs`，排除 `obj/`、`bin/`、`work/`、`publish-*/`、`.git/`、`node_modules/`、`TestResults/`、`_trx/` |
+| 全域 C# 檔 | **1,898** | 走訪所有 `*.cs`，排除 `obj/`、`bin/`、`work/`、`publish-*/`、`.git/`、`node_modules/`、`TestResults/`、`_trx/` |
 | 版本紀錄筆數 | **141** | `Nav/ChangelogCatalog.cs` 的 `Entries` 成員數 |
 | 最近一次完整測試 | **12,094** | R432–441 開發樹完整回歸（2026-12-02）實跑結果 |
 | 專案測試基線 | **12,094** | `Tests/TestSuiteBaseline.cs` 的 `ProjectTests` |
@@ -178,7 +178,7 @@ xsc --lang zh-S              # 介面語言（簡體中文）
 | 核心後端接線狀態 | **部分完成** | PawnIO Native 尚未綁定；WMI 是獨立 Windows 回報來源；WinRing0／XsRegProbe 尚未全面共用 `IKernelBackend` 選路；BlueSquadron 驅動未封裝 |
 | AI 輔助內部審查編目 | **116** | `docs/審查報告-v3.17.md` 的編目條目；v3.18 另列 111 條。不是確認缺陷數，也不是第三方審計 |
 
-來源快照（2026-12-02，本機開發樹）：739 個服務檔、1,896 個 C# 檔、853 個測試檔；public instance 測試方法為 8,126 個 Fact（含 7 個 FsCheck Property）及 1,068 個 Theory，共 9,194 個。方法數來自來源 AST，沒有換算成執行期案例或 ULTIMATE-10000 完成率；12,094 為 R432–441 開發樹最近一次完整回歸實跑案例數，測試案例與來源方法分開計數。
+來源快照（2026-12-02，本機開發樹）：739 個服務檔、1,898 個 C# 檔、855 個測試檔；public instance 測試方法為 8,132 個 Fact（含 7 個 FsCheck Property）及 1,077 個 Theory，共 9,209 個。方法數來自來源 AST，沒有換算成執行期案例或 ULTIMATE-10000 完成率；12,094 為 R432–441 開發樹最近一次完整回歸實跑案例數，測試案例與來源方法分開計數。
 
 **這張表不能證明什麼。** 1,225 是硬體、作業系統、安全、診斷、來源與治理等項目的整體目錄數，不是 1,225 項硬體讀值。審查編目也不是確認缺陷數；報告記錄了代理發現與作者驗證，不能替代獨立第三方審計。
 

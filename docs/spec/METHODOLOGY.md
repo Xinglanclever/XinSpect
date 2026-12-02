@@ -483,3 +483,9 @@ Knowledge／Corpus與Radar／Zoom／Theme未接入結果提供者為NotSupported
 Season的日夜任一空集合不是0°C，足夠日數但缺一側仍N/A；null／非有限樣本與溢出ReadError，真零／負攝氏／不等長群有效。Pattern的multi-group須有相符非空的中心／size向量，缺集合／負數／非有限資料不能發布分群；保留不足樣本與非負0／1群N/A，不新增size加總或負載範圍規則。
 
 Jitter有供應摘要時樣本數須正，p50／p95／jitter有限非負，loss有限且介於0..1；錯誤ReadError／nullnumeric。有效零、loss端點及1–19樣本警語保留；無供應／null／throw仍原opt-in N/A。未新增網路、provider或default loader接線，未重定義原Measured／ms或跨欄統計政策。
+
+## ATA磁區量綱與NVMe逐欄計數狀態（R591–606）
+
+ATA容量依IDENTIFY邏輯磁區bytes換算；裸LBA數不可靜默改成bytes或512B等價個數。可選量綱存在則使用並保留evidence，缺量綱的手工legacy facts明示512假設，有但無效則Unread。word106有效性沿typed fallback，實體倍數獨立處理。TRIM／DevSleep依正確DSM／SATA位元與有效性，未知不冒充不支援。
+
+NVMe Data Units Read／Written各自完整128bit零為未回報，不能作已知零流量。high64非零的現行不可表示值亦不發布截斷DUW事實；其他真零計數保留。DU換算是依千個512B向上取整的近似，不是逐byte精確總量。舊手工snapshot和純數學API相容語義保留，rawdecoder另帶逐欄狀態；本輪rows／驗機消費它，wear與timeline的狀態跟進另批處理，DWPD期間／精度未完成。

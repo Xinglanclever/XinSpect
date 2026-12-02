@@ -27,7 +27,9 @@ public static class VerifyFactsCollector
     {
         if (snap is not { } h) yield break;
         yield return NvmeFact(FactId.NvmePowerOnHours, h.PowerOnHours, "小時", "+0x80", now);
-        yield return NvmeFact(FactId.NvmeDataUnitsWritten, h.DataWrittenGiB, "GiB", "+0x30(換算)", now);
+        if (h.DataUnitsWrittenUsable)
+            yield return NvmeFact(FactId.NvmeDataUnitsWritten, h.DataWrittenGiB, "GiB",
+                "+0x30(向上取整單位近似換算；legacy 手工快照依明確給值)", now);
         yield return NvmeFact(FactId.NvmePercentageUsed, h.PercentageUsed, "%", "+0x05", now);
         yield return NvmeFact(FactId.NvmePowerCycles, h.PowerCycles, "次", "+0x70", now);
         yield return NvmeFact(FactId.NvmeUnsafeShutdowns, h.UnsafeShutdowns, "次", "+0x90", now);
@@ -46,6 +48,8 @@ public static class VerifyFactsCollector
             yield return Ata(FactId.AtaRotationRate, info.RotationRate, "", "IDENTIFY word 217", now);
             yield return Ata(FactId.AtaTotalLba, info.TotalLba, "", "IDENTIFY word 100–103", now);
             yield return Ata(FactId.AtaAcsVersion, info.AcsMajorVersion, "", "IDENTIFY word 80", now);
+            yield return Ata(FactId.AtaLogicalSectorBytes, info.LogicalSectorBytes, "B/sector",
+                "IDENTIFY word 106、117–118（無效 word106 沿既有 512 B fallback）", now);
         }
         if (claimedCapacityGB is { } gb)
             yield return new VerifyFact(FactId.DiskClaimedCapacityGB, FactCatalog.Name(FactId.DiskClaimedCapacityGB),

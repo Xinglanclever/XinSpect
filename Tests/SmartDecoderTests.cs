@@ -46,8 +46,8 @@ public class SmartDecoderTests
         Assert.Equal("55 °C", dict["溫度（綜合）"]);
         Assert.Equal("100%（門檻 10%）", dict["可用備用空間"]);
         Assert.Equal("5%", dict["已使用壽命（Percentage Used）"]);
-        Assert.Equal("1.024 TB（2,000,000 單位）", dict["累計讀取（Data Units Read）"]);
-        Assert.Equal("512.0 GB（1,000,000 單位）", dict["累計寫入（Data Units Written）"]);
+        Assert.Equal("≈1.024 TB（2,000,000 單位；向上取整）", dict["累計讀取（Data Units Read）"]);
+        Assert.Equal("≈512.0 GB（1,000,000 單位；向上取整）", dict["累計寫入（Data Units Written）"]);
         Assert.Equal("742 次", dict["電源循環"]);
         Assert.Equal("123,456 小時（0＝全新碟，非讀不到）", dict["通電時間"]);   // 〔修復 v3.21〕P4-4：0 小時的語意如實標注
         Assert.Equal("3 次", dict["不安全關機"]);
@@ -276,18 +276,19 @@ public class SmartDecoderTests
         PutAscii(buf, 2 * 23, 8, "FW20");
         // Word 100-101 (offset 200): total LBA = 2000000000 (0x77359400), LE
         buf[200] = 0x00; buf[201] = 0x94; buf[202] = 0x35; buf[203] = 0x77;
-        // Word 106 (offset 212): bit 12 = 4K logical sector, LE (0x1000)
-        buf[212] = 0x00; buf[213] = 0x10;
-        // Word 69 (offset 138): bit 14 = TRIM support, LE (0x4000)
-        buf[138] = 0x00; buf[139] = 0x40;
-        // Word 78 (offset 156): bit 5 = DevSleep, LE (0x0020)
-        buf[156] = 0x20; buf[157] = 0x00;
+        // Valid word106=0x5000 plus words117-118=2048 words =>4096 logical bytes (ata.h637-646).
+        buf[212] = 0x00; buf[213] = 0x50;
+        buf[234] = 0x00; buf[235] = 0x08;
+        // TRIM is word169 bit0 with known ATA>=7; DevSleep is word78 bit8 with valid word76.
+        buf[338] = 0x01; buf[339] = 0x00;
+        buf[152] = 0x00; buf[153] = 0x01;
+        buf[156] = 0x00; buf[157] = 0x01;
         // Word 217 (offset 434): 0x0001 = SSD, LE
         buf[434] = 0x01; buf[435] = 0x00;
         // Word 128 (offset 256): 0x0002 = enabled, LE
         buf[256] = 0x02; buf[257] = 0x00;
-        // Word 80 (offset 160): 0x007E, LE
-        buf[160] = 0x7E; buf[161] = 0x00;
+        // Word80: ATA8 version bit, needed for the word169 feature declaration.
+        buf[160] = 0x00; buf[161] = 0x01;
         return buf;
     }
 
