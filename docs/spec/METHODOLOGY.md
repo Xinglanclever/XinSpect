@@ -495,3 +495,9 @@ NVMe Data Units Read／Written各自完整128bit零為未回報，不能作已�
 Wear與storage timeline須消費NVMe DUW狀態；全已知才稱總量，部分只列帶n/N的已知小計，全缺或加總溢出明示不可用。磨損／spare／hours與其他timeline metrics獨立保留，不將缺DUW擴成整顆磁碟無資料，也不因此更改DWPD期間／精度。
 
 PCIe摘要與聚合驗機facts依有效raw比較，不能以constructor的成功文字／severity代替；任一returned row無效時不發整組聚合facts，未知coverage明示。原生nullable status取得失敗不是觀察到零；保留已知錯誤陽性，僅兩來源都實讀零才稱clean。此政策不擴張ScanAll返回範圍或硬體覆蓋證明。
+
+## NVMe Identify量與spare有效域（R623–634）
+
+Identify TNVMCAP是完整16-byte unsigned little-endian bytes，不能截成low64或將high-only說成全零。MDTS倍率依CAP.MPSMIN最小頁；只有Identify時基底bytes未知，CC.MPS不能代替，也不能把控制器MDTS=0擴成全堆疊無限制。
+
+NVMe spare／threshold分別只在0..100作正常百分比；保留raw供診斷，PercentageUsed允許>100的既有契約不受影響。Wear／錯誤代理聚合須區分known子集、全缺及真正零，mixed顯示coverage；固定<=10仍只是既有代理，非裝置threshold或故障認證。無樣本只表示本次沒有可用樣本，不證無硬體。保留其他已知wear／DUW／hours，不因spare未知清空整組證據。

@@ -27,6 +27,11 @@ public readonly record struct NvmeHealthSnapshot(
     /// <summary>綜合溫度（°C）；讀不到時為 null——不要拿 -273 這種換算殘渣充數。</summary>
     public int? CompositeTempCelsius => CompositeTempKelvin > 0 ? CompositeTempKelvin - 273 : null;
 
+    // Keep raw spare bytes for diagnostics; only the normalized 0..100 domain is usable.
+    // PercentageUsed has a different domain and deliberately is not filtered here.
+    public byte? ValidAvailableSparePercent => NvmeHealth.ValidSparePercent(AvailableSparePercent);
+    public byte? ValidSpareThresholdPercent => NvmeHealth.ValidSparePercent(SpareThresholdPercent);
+
     // Additive metadata: old manual positional snapshots retain their explicitly supplied numeric semantics,
     // including zero. Raw Decode always sets a non-legacy state after examining the full 16-byte field.
     public NvmeDataUnitState DataUnitsReadState { get; init; }
@@ -80,6 +85,9 @@ public static class NvmeHealth
             DataUnitsWrittenState = DataUnitState(log, NvmeLogDecoder.OffDataUnitsWritten),
         };
     }
+
+    // libnvme types.h nvme_smart_log: avail_spare/spare_thresh are normalized 0..100 percentages.
+    internal static byte? ValidSparePercent(byte? raw) => raw is <= 100 ? raw : null;
 
     private static NvmeDataUnitState DataUnitState(byte[] log, int offset)
     {

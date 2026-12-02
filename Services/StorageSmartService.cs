@@ -621,6 +621,9 @@ public sealed class StorageSmartService : ObservableObject
                  : $"≈{bytes / 1e6:0} MB（{units:N0} 單位；向上取整）";
         }
 
+        static string SpareText(byte raw, byte? valid) => valid is { } value
+            ? $"{value}%" : $"未知（raw={raw}；超出 0–100%）";
+
         var warns = NvmeLogDecoder.CriticalWarnings(h.CriticalWarning);
 
         var rows = new List<SmartRow>
@@ -634,7 +637,7 @@ public sealed class StorageSmartService : ObservableObject
 
         rows.Add(new("溫度（綜合）", h.CompositeTempCelsius is { } c ? $"{c} °C" : "—", "", ""));
         rows.Add(new("可用備用空間",
-            $"{h.AvailableSparePercent}%（門檻 {h.SpareThresholdPercent}%）", "", ""));
+            $"{SpareText(h.AvailableSparePercent, h.ValidAvailableSparePercent)}（門檻 {SpareText(h.SpareThresholdPercent, h.ValidSpareThresholdPercent)}）", "", ""));
         rows.Add(new("已使用壽命（Percentage Used）", $"{h.PercentageUsed}%", "", ""));
         rows.Add(new("累計讀取（Data Units Read）", DuText(h.DataUnitsRead, h.DataUnitsReadState), "", ""));
         rows.Add(new("累計寫入（Data Units Written）", DuText(h.DataUnitsWritten, h.DataUnitsWrittenState), "", ""));
@@ -1088,7 +1091,8 @@ public sealed class StorageSmartService : ObservableObject
             return new string(chars, 0, w).Trim();
         }
 
-        ulong tnvmcap = BitConverter.ToUInt64(data, 280);   // TNVMCAP 低 64 位（單位：位元組）
+        // TNVMCAP is the full unsigned little-endian 16-byte subsystem capacity in bytes (libnvme nvme_id_ctrl).
+        var tnvmcap = new System.Numerics.BigInteger(data.AsSpan(280, 16), isUnsigned: true, isBigEndian: false);
 
         var rows = new List<SmartRow>
         {
@@ -1097,10 +1101,10 @@ public sealed class StorageSmartService : ObservableObject
             new("序號（Serial）", AsciiString(4, 20), "", ""),
             new("韌體版本（Firmware）", AsciiString(64, 8), "", ""),
             new("總命名空間數（NN）", $"{BitConverter.ToUInt32(data, 516)}", "", ""),
-            new("容量（TNVMCAP）", tnvmcap > 0 ? $"{tnvmcap:N0} 位元組（≈{tnvmcap / 1e9:0.0} GB）" : "—", "", ""),
+            new("容量（TNVMCAP）", tnvmcap > 0 ? $"{tnvmcap:N0} 位元組（≈{(double)tnvmcap / 1e9:0.0} GB）" : "—", "", ""),
             new("最大資料傳輸大小（MDTS）",
-                data[77] == 0 ? "無上限（MDTS=0）"
-                : data[77] < 32 ? $"{1UL << data[77]:N0} 頁（4 KiB 倍數，隨 CC.MPS 補正）"
+                data[77] == 0 ? "控制器未宣告 MDTS 上限（MDTS=0；不代表儲存堆疊無其他限制）"
+                : data[77] < 32 ? $"{1UL << data[77]:N0} 頁（每頁由 CAP.MPSMIN 決定；未讀 CAP，實際位元組數未知）"
                 : $"0x{data[77]:X2}（慣用範圍外，如實列原始值）", "", ""),
         };
         return rows;

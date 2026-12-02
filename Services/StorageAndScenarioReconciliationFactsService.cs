@@ -59,6 +59,8 @@ public static class StorageAndScenarioReconciliationFactsService
     {
         // Additive: legacy callers keep their explicitly supplied values, including a genuine zero.
         public NvmeDataUnitState DataUnitsWrittenState { get; init; }
+        // Preserve the nullable raw byte; unknown/out-of-domain spare is independent of wear/DUW.
+        public byte? ValidAvailableSparePercent => NvmeHealth.ValidSparePercent(AvailableSparePercent);
         public bool WrittenGiBUsable =>
             (DataUnitsWrittenState is NvmeDataUnitState.LegacyUnspecified or NvmeDataUnitState.Reported)
             && double.IsFinite(WrittenGiB) && WrittenGiB >= 0;
@@ -164,9 +166,11 @@ public static class StorageAndScenarioReconciliationFactsService
                 : writtenRows.Length == rows.Count
                     ? $"累計寫入 {totalWritten:0.#} GiB"
                     : $"寫入量可用 {writtenRows.Length}/{rows.Count} 顆的小計 {totalWritten:0.#} GiB（另 {rows.Count - writtenRows.Length} 顆不可用、未計入）";
-        byte? minSpare = rows.Where(r => r.AvailableSparePercent is not null)
-            .Select(r => r.AvailableSparePercent!.Value).DefaultIfEmpty().Min();
-        string spareText = minSpare is { } sp ? $"，最低可用備用 {sp}%" : "";
+        byte? minSpare = rows.Select(r => r.ValidAvailableSparePercent).Min();
+        int knownSpare = rows.Count(r => r.ValidAvailableSparePercent.HasValue);
+        string spareText = minSpare is { } sp
+            ? $"，最低可用備用 {sp}%（有效 {knownSpare}/{rows.Count} 顆，未知 {rows.Count - knownSpare} 顆）"
+            : $"，可用備用未知（有效 0/{rows.Count} 顆）";
 
         return new HardwareFact(WearKey, CatStorage, "儲存磨損／TBW",
             $"磁碟 {rows.Count} 顆、最高磨損 {maxUsed}%、{writtenText}{spareText}。" +
@@ -272,12 +276,21 @@ public static class StorageAndScenarioReconciliationFactsService
             return Unavailable(at, NvmeErrorKey, CatStorage, "NVMe 錯誤列舉", FactAvailability.ReadError,
                 "NVMe 健康紀錄不可讀——讀不到就是不猜");
 
-        // 以「可用備用低於門檻」作為需要留意的代理指標；不單獨宣稱「有錯誤」。
-        int lowSpare = rows.Count(r => r.AvailableSparePercent is { } sp && sp <= 10);
+        if (rows.Count == 0)
+            return Unavailable(at, NvmeErrorKey, CatStorage, "NVMe 錯誤列舉", FactAvailability.NotApplicable,
+                "本次沒有可用備用樣本——無法判斷，不代表沒有 NVMe 硬體");
+        int knownSpare = rows.Count(r => r.ValidAvailableSparePercent.HasValue);
+        if (knownSpare == 0)
+            return Unavailable(at, NvmeErrorKey, CatStorage, "NVMe 錯誤列舉", FactAvailability.Unknown,
+                $"可用備用皆未知（有效 0/{rows.Count} 顆）——無法判斷 ≤ 10% 代理指標");
+
+        // Preserve the existing fixed <=10 proxy; this is not the device-specific threshold or a fault verdict.
+        int lowSpare = rows.Count(r => r.ValidAvailableSparePercent is { } sp && sp <= 10);
+        string coverage = $"（有效 {knownSpare}/{rows.Count} 顆，未知 {rows.Count - knownSpare} 顆未計入）";
         return new HardwareFact(NvmeErrorKey, CatStorage, "NVMe 錯誤列舉",
             lowSpare > 0
-                ? $"{lowSpare} 顆磁碟的可用備用空間 ≤ 10%——這是<b>需留意</b>的訊號，不是故障判決（細節看磁碟健康頁）。"
-                : "目前沒有磁碟可用備用 ≤ 10%。讀不到錯誤記錄時不畫成「無錯誤」——沒量到不等於沒有。",
+                ? $"已知樣本中 {lowSpare} 顆磁碟的可用備用空間 ≤ 10%{coverage}——這是<b>需留意</b>的訊號，不是故障判決（細節看磁碟健康頁）。"
+                : $"已知樣本中沒有磁碟可用備用 ≤ 10%{coverage}。讀不到錯誤記錄時不畫成「無錯誤」——沒量到不等於沒有。",
             "顆", "NVMe Health Log（唯讀）", FactTrustLevel.Reported, false, at, lowSpare);
     }
 

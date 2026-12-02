@@ -1,5 +1,7 @@
 # ULTIMATE-10000 候選能力目錄
 
+R623–634 的12處NVMe Identify容量／MDTS與spare有效域／缺值投影修正已完成集中回歸：測試／CLI建置exit0（80／6警告、0錯誤），target01實跑522/522、0失敗／略過，新兩類15＋29＝44/44通過。15個所列輸入前後hash零漂移；scanner／ledger119個精確身份一致、零新增／移除，ledger未寫。來源AST 739服務／1,902 C#／859測試檔／9,254方法；完整全綠基線仍R432–441實跑12,094。原生IOCTL／WPF／硬體矩陣未跑；來源3.36，不發版／tag，R364 blocked、DWPD暫緩。詳見 ROUND-623-634-NVME-IDENTIFY-SPARE-BATCH-2026-12-02.md。
+
 R607–622 的16處NVMe磨損／時間線狀態與PCIe有效性／錯誤來源修正已完成集中回歸：測試／CLI建置exit0（80／6警告、0錯誤），target01實跑752/752、0失敗／略過，新兩類27＋47＝74/74通過。17個所列輸入前後hash零漂移；scanner／ledger119個精確身份一致、零新增／移除，ledger未寫。來源AST 739服務／1,900 C#／857測試檔／9,241方法；完整全綠基線仍R432–441實跑12,094。原生IOCTL／WPF／硬體矩陣未跑；來源3.36，不發版／tag，R364 blocked、DWPD暫緩。詳見 ROUND-607-622-PCIE-NVME-FOLLOWTHROUGH-BATCH-2026-12-02.md。
 
 R591–606 的16處ATA容量／磁區／能力位與NVMe逐欄狀態修正已完成集中回歸：測試／CLI建置exit0（80／6警告、0錯誤），target01實跑597/597、0失敗／略過，兩新類43＋16＝59/59通過。20個所列輸入前後hash零漂移；scanner／ledger119個精確身份一致、零新增／移除，ledger未寫。原生IOCTL／WPF／硬體矩陣未跑，wear與timeline兩正式消費者另批跟進。來源AST 739服務／1,898 C#／855測試檔／9,209方法；完整全綠基線仍R432–441實跑12,094。來源3.36，不發版／tag；R364 blocked、DWPD暫緩。詳見 ROUND-591-606-SMART-GEOMETRY-STATE-BATCH-2026-12-02.md。
