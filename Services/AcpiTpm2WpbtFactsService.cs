@@ -139,11 +139,20 @@ public static class AcpiTpm2WpbtFactsService
                 "沒有 WPBT 表——**那是一件好事**：這張表的作用是要求 OS "
                 + "在開機時執行韌體提供的一段程式");
 
-        // WPBT 的最小長度：表頭 36 ＋ 內容長度 4 ＋ 內容位址 8。
-        if (t.Length < 48)
-            return new HardwareFact(WpbtKey, Category, "WPBT 表", "", "", Source,
-                FactTrustLevel.Unknown, false, at, null, FactAvailability.ReadError,
-                $"WPBT 表只有 {t.Length} bytes，短於固定部分所需的 48——如實拒解");
+        // WPBT 固定區：header36＋handoff size4＋address8＋layout1＋type1＋arguments length2。
+        // Linux ACPICA actbl3.h@693c2e04e3f1d4c59af236e1211b7b8cb165a790 L747–754。
+        HardwareFact Invalid(string reason) => new(WpbtKey, Category, "WPBT 表", "", "", Source,
+            FactTrustLevel.Unknown, false, at, null, FactAvailability.ReadError, reason);
+        if (t.Length < 52)
+            return Invalid($"WPBT 表只有 {t.Length} bytes，短於固定部分所需的 52——如實拒解");
+        if (!AcpiTable.TryParseHeader(t, out var header) || header.Signature != "WPBT" ||
+            header.Length < 52 || header.Length > t.Length)
+            return Invalid("WPBT 簽章不符或宣告長度不足固定 52B／超出來源表尾——如實拒解");
+        if (!header.ChecksumValid)
+            return Invalid("WPBT 宣告範圍的校驗和不符——如實拒解");
+        ushort argumentsLength = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(t.AsSpan(50, 2));
+        if (argumentsLength > header.Length - 52)
+            return Invalid("WPBT arguments length 超出宣告表尾——如實拒解，不借用來源 buffer 的額外尾端");
 
         uint length = (uint)(t[36] | (t[37] << 8) | (t[38] << 16) | (t[39] << 24));
         ulong address = 0;

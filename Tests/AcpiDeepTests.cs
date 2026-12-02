@@ -71,7 +71,7 @@ public sealed class AcpiDeepTests
 
         Assert.Equal(2, structs.Count);
         Assert.Equal(0, structs[0].Type);
-        Assert.Equal(60, structs[0].Length);
+        Assert.Equal(56, structs[0].Length);
         Assert.Equal(1, structs[1].Type);
         Assert.Equal(48, structs[1].Length);
     }
@@ -279,25 +279,25 @@ public sealed class AcpiDeepTests
     private static byte[] HeaderOfBytes(string sig, string oemId, string oemTableId, int len)
         => BuildTable(sig, 1, oemId, oemTableId, len);
 
-    /// <summary>合成 NFIT：一筆 SPA 範圍（型別 0，60 bytes）＋一筆記憶體裝置（型別 1，48 bytes）。
+    /// <summary>合成 NFIT：一筆無 Location Cookie 的 SPA 範圍（型別 0，56 bytes）＋一筆記憶體裝置（型別 1，48 bytes）。
     /// 子結構起於表 offset 40（＝body 起點 36 之後 4 bytes）。</summary>
     private static byte[] BuildNfit(ushort spaIndex, ulong spaAddress, ulong spaLength, uint deviceHandle, ushort regionId, ushort ways, ulong regionSize)
-        => BuildTable("NFIT", 1, "OEMAAA", "NFIT0001", 40 + 60 + 48, body =>
+        => BuildTable("NFIT", 1, "OEMAAA", "NFIT0001", 40 + 56 + 48, body =>
         {
             // 子結構 0：SPA 範圍（表 40 起 → body 4 起）
             BitConverter.GetBytes((ushort)0).CopyTo(body, 4);
-            BitConverter.GetBytes((ushort)60).CopyTo(body, 6);
+            BitConverter.GetBytes((ushort)56).CopyTo(body, 6);
             BitConverter.GetBytes(spaIndex).CopyTo(body, 8);
             BitConverter.GetBytes(0x1234u).CopyTo(body, 16);       // proximity domain
             BitConverter.GetBytes(spaAddress).CopyTo(body, 36);
             BitConverter.GetBytes(spaLength).CopyTo(body, 44);
-            // 子結構 1：記憶體裝置（表 100 起 → body 64 起）
-            BitConverter.GetBytes((ushort)1).CopyTo(body, 64);
-            BitConverter.GetBytes((ushort)48).CopyTo(body, 66);
-            BitConverter.GetBytes(deviceHandle).CopyTo(body, 68);
-            BitConverter.GetBytes(regionId).CopyTo(body, 74);
-            BitConverter.GetBytes(regionSize).CopyTo(body, 80);
-            BitConverter.GetBytes(ways).CopyTo(body, 106);
+            // 子結構 1：記憶體裝置（表 96 起 → body 60 起）
+            BitConverter.GetBytes((ushort)1).CopyTo(body, 60);
+            BitConverter.GetBytes((ushort)48).CopyTo(body, 62);
+            BitConverter.GetBytes(deviceHandle).CopyTo(body, 64);
+            BitConverter.GetBytes(regionId).CopyTo(body, 70);
+            BitConverter.GetBytes(regionSize).CopyTo(body, 76);
+            BitConverter.GetBytes(ways).CopyTo(body, 102);
         });
 
     /// <summary>合成 ACPI 表：表頭 + 可選 body 寫入動作，最後補校驗和（和 mod 256 = 0）。</summary>

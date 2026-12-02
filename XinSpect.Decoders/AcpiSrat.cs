@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+
 namespace XinSpect;
 
 /// <summary>SRAT 的處理器親和結構：鄰近域、APIC/x2APIC ID、是否啟用。</summary>
@@ -8,9 +10,36 @@ public readonly record struct SratProcessorAffinity(
 public readonly record struct SratMemoryAffinity(
     uint ProximityDomain, ulong BaseAddress, ulong Length, bool Enabled);
 
-/// <summary>SRAT 的一般親和結構（型別 5）：把某個裝置／匯流排對應到鄰近域。</summary>
+/// <summary>一般啟動器的完整 16-byte 原始裝置控制代碼；Type 為韌體的判別值，不代表已解析或綁定 OS 裝置。</summary>
+public readonly record struct SratGenericDeviceHandle(byte Type, ulong Bytes0To7, ulong Bytes8To15)
+{
+    /// <summary>按表內位元組順序顯示全部 16 bytes，不作 GUID 或整數身份轉換。</summary>
+    public string RawHex
+    {
+        get
+        {
+            Span<byte> bytes = stackalloc byte[16];
+            BinaryPrimitives.WriteUInt64LittleEndian(bytes, Bytes0To7);
+            BinaryPrimitives.WriteUInt64LittleEndian(bytes[8..], Bytes8To15);
+            return Convert.ToHexString(bytes);
+        }
+    }
+}
+
+/// <summary>SRAT 型別 5：韌體宣告的親和。舊四參數 API 保留；Handle 只能承載原始控制代碼的低 32 位元。</summary>
 public readonly record struct SratGenericAffinity(
-    uint ProximityDomain, byte DeviceHandleType, uint Handle, uint Flags);
+    uint ProximityDomain, byte DeviceHandleType,
+    [property: Obsolete("Handle 僅保留原始控制代碼的低 32 位元，不是完整裝置身份；請使用 FullDeviceHandle。")]
+    uint Handle, uint Flags)
+{
+    /// <summary>解碼器填入完整原始欄位；舊四參數物件未提供時為 null，不以零補成完整身份。</summary>
+    public SratGenericDeviceHandle? FullDeviceHandle { get; init; }
+
+    /// <summary>舊 API 缺少完整控制代碼的診斷；不推斷裝置不存在。</summary>
+    public string? DeviceHandleUnavailableReason => FullDeviceHandle is null
+        ? "舊 API 僅提供低 32 位元；完整 16-byte 裝置控制代碼未提供"
+        : null;
+}
 
 /// <summary>
 /// ACPI SRAT（System Resource Affinity Table）的純解碼器：
@@ -38,47 +67,70 @@ public static class AcpiSrat
     public const byte TypeGenericAffinity = 5;
 
     /// <summary>
-    /// 走訪全部子結構（自表頭 36 bytes ＋ 保留 12 bytes 之後起）。
+    /// 走訪全部子結構（自表頭 36 bytes ＋ 固定欄位 12 bytes 之後起）。
     /// 型別與長度都是 8 位元；長度不可信即停。
     /// </summary>
-    [SpecRef("ACPI Spec r6.5, Table 5.40（SRAT）：Header 36 bytes＋Reserved u32@36、Reserved u64@40；其後每子結構 type u8@0、length u8@1")]
+    [SpecRef("ACPI 6.5 §5.2.16 Table 5.55: Header 36 bytes＋Reserved u32@36（must be 1）・Reserved u64@40；其後每子結構 type u8@0、length u8@1")]
     public static IReadOnlyList<(byte Type, byte Length, int Offset)> Structures(ReadOnlySpan<byte> table)
+        => Structures(table, out _);
+
+    /// <summary>保留可驗證的完整前綴，另回報框架錯誤；需要完整表的消費端必須檢查診斷。</summary>
+    [SpecRef("ACPI 6.5 §5.2.16 Table 5.55: 48-byte fixed prefix and length-coded affinity structures")]
+    public static IReadOnlyList<(byte Type, byte Length, int Offset)> Structures(
+        ReadOnlySpan<byte> table, out string? unavailableReason)
     {
-        if (table.Length < AcpiTable.HeaderLength + 12 || !table[..4].SequenceEqual("SRAT"u8)) return [];
+        unavailableReason = null;
+        if (table.Length < AcpiTable.HeaderLength + 12 || !table[..4].SequenceEqual("SRAT"u8))
+        {
+            unavailableReason = "SRAT 表短於固定表頭或簽章不符";
+            return [];
+        }
         var list = new List<(byte, byte, int)>();
         int off = AcpiTable.HeaderLength + 12;
-        while (off + 2 <= table.Length)
+        while (off < table.Length)
         {
+            int remaining = table.Length - off;
+            if (remaining < 2)
+            {
+                unavailableReason = "SRAT 子結構表頭不完整";
+                break;
+            }
             byte type = table[off];
             byte len = table[off + 1];
-            // len < 2 會讓位移不前進（無窮迴圈）；超出表尾代表表壞了。兩者都停。
-            if (len < 2 || off + len > table.Length) break;
+            // 用剩餘長度比較，避免 off + len 溢位；不把完整前綴冒充全表。
+            if (len < 2 || len > remaining)
+            {
+                unavailableReason = "SRAT 子結構長度無效或超出表尾";
+                break;
+            }
             list.Add((type, len, off));
             off += len;
         }
         return list;
     }
 
-    /// <summary>表頭的保留欄位（@36）——非零代表表不是我們認得的那個版本。</summary>
-    [SpecRef("ACPI Spec r6.5, Table 5.40：Reserved u32@36、Reserved u64@40")]
+    /// <summary>讀取 @36 的原始欄位：規格保留值為 1（上游稱 Table Revision）；本方法不驗證其值。</summary>
+    [SpecRef("ACPI 6.5 §5.2.16 Table 5.55：Reserved u32@36（must be 1 for backward compatibility）、Reserved u64@40")]
     public static uint? ReservedField(ReadOnlySpan<byte> table)
         => table.Length >= AcpiTable.HeaderLength + 4 && table[..4].SequenceEqual("SRAT"u8)
             ? BitConverter.ToUInt32(table[36..40])
             : null;
 
     /// <summary>
-    /// 處理器親和（型別 0，長 16）：<b>鄰近域高 8 位元在 @2、低 8 位元在 @9</b>——
-    /// 這是 SRAT 最反直覺的欄位佈局，也是它最常見的解碼錯誤來源
-    /// （看起來像兩個獨立的位元組，其實拼起來才是一個 32 位元的值）。
+    /// 處理器親和（型別 0，長 16）：鄰近域低 8 位元在 @2、高 24 位元依序在 @9..11。
+    /// 完整保留 32 位元，不把 SAPIC EID@8 或 Clock Domain@12 混入鄰近域。
     /// </summary>
-    [SpecRef("ACPI Spec r6.5, Table 5.41（Processor Local APIC/SAPIC Affinity）：Type u8@0、Length u8@1、Proximity Domain High u8@2、APIC ID u8@3、Flags u32@4、Local SAPIC EID u8@8、Proximity Domain Low u8@9、Clock Domain u32@12（共 16 bytes）")]
+    [SpecRef("ACPI 6.5 §5.2.16.1 Table 5.56（Processor Local APIC/SAPIC Affinity）：Type u8@0、Length u8@1、Proximity Domain Low u8@2、APIC ID u8@3、Flags u32@4、Local SAPIC EID u8@8、Proximity Domain High u8[3]@9..11、Clock Domain u32@12（共 16 bytes）")]
     public static IReadOnlyList<SratProcessorAffinity> ProcessorAffinities(ReadOnlySpan<byte> table)
     {
         var list = new List<SratProcessorAffinity>();
         foreach (var (type, len, off) in Structures(table))
         {
             if (type != TypeProcessorAffinity || len < 16) continue;
-            uint domain = ((uint)table[off + 2] << 8) | table[off + 9];
+            uint domain = table[off + 2]
+                | ((uint)table[off + 9] << 8)
+                | ((uint)table[off + 10] << 16)
+                | ((uint)table[off + 11] << 24);
             uint flags = BitConverter.ToUInt32(table[(off + 4)..]);
             list.Add(new SratProcessorAffinity(domain, table[off + 3], (flags & 1) != 0, false));
         }
@@ -124,19 +176,38 @@ public static class AcpiSrat
         return list;
     }
 
-    /// <summary>一般親和（型別 5，長 16）：裝置控制代碼與它的鄰近域。</summary>
-    [SpecRef("ACPI Spec r6.5, Table 5.44（Generic Initiator Affinity）：Reserved u8@2、Device Handle Type u8@3、Proximity Domain u32@4、Device Handle u32@8、Flags u32@12（共 16 bytes）")]
+    /// <summary>一般親和（型別 5，固定前綴 32 bytes）：保留完整 16-byte 控制代碼及正確旗標；畸形輸入回空。</summary>
+    [SpecRef("ACPI 6.5 §5.2.16.6 Table 5.64: Reserved u8@2、Device Handle Type u8@3、Proximity Domain u32@4、Device Handle byte[16]@8、Flags u32@24、Reserved u32@28（共 32 bytes）")]
     public static IReadOnlyList<SratGenericAffinity> GenericAffinities(ReadOnlySpan<byte> table)
+        => GenericAffinities(table, out _);
+
+    /// <summary>完整框架或型別 5 長度無效時拒絕整個一般啟動器清單；不把已解碼前綴發布為完整計數。</summary>
+    [SpecRef("ACPI 6.5 §5.2.16.6 Table 5.64: Generic Initiator Affinity length 32, 16-byte Device Handle and Flags at byte 24")]
+    public static IReadOnlyList<SratGenericAffinity> GenericAffinities(
+        ReadOnlySpan<byte> table, out string? unavailableReason)
     {
+        var structures = Structures(table, out unavailableReason);
+        if (unavailableReason is not null) return [];
         var list = new List<SratGenericAffinity>();
-        foreach (var (type, len, off) in Structures(table))
+        foreach (var (type, len, off) in structures)
         {
-            if (type != TypeGenericAffinity || len < 16) continue;
+            if (type != TypeGenericAffinity) continue;
+            if (len < 32)
+            {
+                unavailableReason = "SRAT 型別 5 一般啟動器結構短於 32 bytes；完整裝置控制代碼或旗標缺失";
+                return [];
+            }
+            byte handleType = table[off + 3];
             list.Add(new SratGenericAffinity(
-                BitConverter.ToUInt32(table[(off + 4)..]),
-                table[off + 3],
-                BitConverter.ToUInt32(table[(off + 8)..]),
-                BitConverter.ToUInt32(table[(off + 12)..])));
+                BinaryPrimitives.ReadUInt32LittleEndian(table[(off + 4)..]),
+                handleType,
+                BinaryPrimitives.ReadUInt32LittleEndian(table[(off + 8)..]),
+                BinaryPrimitives.ReadUInt32LittleEndian(table[(off + 24)..]))
+            {
+                FullDeviceHandle = new SratGenericDeviceHandle(handleType,
+                    BinaryPrimitives.ReadUInt64LittleEndian(table[(off + 8)..]),
+                    BinaryPrimitives.ReadUInt64LittleEndian(table[(off + 16)..]))
+            });
         }
         return list;
     }

@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
 using Xunit;
@@ -6,38 +7,67 @@ using XinSpect;
 
 namespace XinSpect.Tests;
 
-/// <summary>FPDT 解碼（FW-024）單元測試。重點在缺席與 0 秒的分別，以及負值不回 0。</summary>
+/// <summary>標準 FPDT pointer wire 格式與 payload 可見性；不從主表或實體位址捏造 POST 秒數。</summary>
 public class AcpiFpdtFactsTests
 {
     private static readonly DateTimeOffset At = new(2026, 10, 14, 12, 0, 0, TimeSpan.Zero);
 
-    // ── 建表工具 ─────────────────────────────────────────────────────────
-
-    private static byte[] Header(string sig, int length)
+    private static void FixChecksum(byte[] table)
     {
-        var b = new byte[36];
-        System.Text.Encoding.ASCII.GetBytes(sig).CopyTo(b, 0);
-        BitConverter.GetBytes((uint)length).CopyTo(b, 4);
-        return b;
+        table[9] = 0;
+        uint declared = BinaryPrimitives.ReadUInt32LittleEndian(table.AsSpan(4, 4));
+        int length = declared <= table.Length ? (int)declared : table.Length;
+        int sum = 0;
+        for (int i = 0; i < length; i++) sum += table[i];
+        table[9] = unchecked((byte)-sum);
     }
 
-    /// <summary>造一張 FPDT：主表頭＋一筆 FBPT＋一筆 Basic Boot 紀錄。</summary>
-    private static byte[] BuildFpdt(long resetEnd, long osLoaderLoad, long exitBootEntry, long exitBootExit)
+    private static byte[] Header(string signature, int length)
     {
-        const int fbptLen = 16 + 4 + 44;
-        var table = new byte[36 + fbptLen];
-        System.Text.Encoding.ASCII.GetBytes("FPDT").CopyTo(table, 0);
-        BitConverter.GetBytes((uint)table.Length).CopyTo(table, 4);
+        byte[] table = new byte[length];
+        System.Text.Encoding.ASCII.GetBytes(signature).CopyTo(table, 0);
+        BinaryPrimitives.WriteUInt32LittleEndian(table.AsSpan(4, 4), (uint)length);
+        table[8] = 1;
+        FixChecksum(table);
+        return table;
+    }
+
+    // Independent standard wire record: type u16=0, length u8=16, revision=1,
+    // reserved4, physical FBPT address u64=0x12345000. It contains no timestamps.
+    private static byte[] BootPointer() =>
+        [0x00, 0x00, 0x10, 0x01, 0x00, 0x00, 0x00, 0x00,
+         0x00, 0x50, 0x34, 0x12, 0x00, 0x00, 0x00, 0x00];
+
+    private static byte[] S3Pointer() =>
+        [0x01, 0x00, 0x10, 0x01, 0x00, 0x00, 0x00, 0x00,
+         0x00, 0x80, 0x67, 0x45, 0x00, 0x00, 0x00, 0x00];
+
+    private static byte[] FpdtWire(params byte[][] records)
+    {
+        byte[] table = Header("FPDT", 36 + records.Sum(r => r.Length));
+        int offset = 36;
+        foreach (byte[] record in records)
+        {
+            record.CopyTo(table, offset);
+            offset += record.Length;
+        }
+        FixChecksum(table);
+        return table;
+    }
+
+    // The old nonstandard inline fixture is retained only as a negative control.
+    private static byte[] LegacyInlineFpdt()
+    {
+        byte[] table = Header("FPDT", 100);
         System.Text.Encoding.ASCII.GetBytes("FBPT").CopyTo(table, 36);
-        BitConverter.GetBytes((uint)fbptLen).CopyTo(table, 40);
-        table[44] = 1;                                                  // Revision
-        BitConverter.GetBytes(0x00000001u).CopyTo(table, 52);           // Type = Basic Boot
-        int t = 56;                                                     // 表頭16＋型別4 之後
-        // Reserved(4) 在 t..t+3，時間欄位從 t+4 起
-        BitConverter.GetBytes(resetEnd).CopyTo(table, t + 4);
-        BitConverter.GetBytes(osLoaderLoad).CopyTo(table, t + 12);
-        BitConverter.GetBytes(exitBootEntry).CopyTo(table, t + 28);
-        BitConverter.GetBytes(exitBootExit).CopyTo(table, t + 36);
+        BinaryPrimitives.WriteUInt32LittleEndian(table.AsSpan(40, 4), 64);
+        table[44] = 1;
+        BinaryPrimitives.WriteUInt32LittleEndian(table.AsSpan(52, 4), 1);
+        BinaryPrimitives.WriteInt64LittleEndian(table.AsSpan(60, 8), 10_000_000);
+        BinaryPrimitives.WriteInt64LittleEndian(table.AsSpan(68, 8), 35_000_000);
+        BinaryPrimitives.WriteInt64LittleEndian(table.AsSpan(84, 8), 38_000_000);
+        BinaryPrimitives.WriteInt64LittleEndian(table.AsSpan(92, 8), 40_000_000);
+        FixChecksum(table);
         return table;
     }
 
@@ -67,25 +97,166 @@ public class AcpiFpdtFactsTests
         }
     }
 
-    // ── 解碼 ─────────────────────────────────────────────────────────────
+    [Fact]
+    public void 解碼_真實BootPointer只辨識階段不捏造秒數()
+    {
+        byte[] table = FpdtWire(BootPointer());
+        Assert.Equal(52, table.Length);
+        Assert.True(AcpiTable.TryParseHeader(table, out var header));
+        Assert.True(header.ChecksumValid);
+        var phase = Assert.Single(AcpiFpdtFactsService.Decode(table));
+        Assert.Equal("Firmware Basic Boot", phase.Phase);
+        Assert.Null(phase.FirmwareSeconds);
+    }
 
     [Fact]
-    public void 解碼_三個階段時長都算得出來()
+    public void 事實_BootPointer目標Payload不可見不能說不存在()
     {
-        // 時間欄位是「自開機起的絕對時間」，100 ns 單位。
-        // resetEnd 1.0s、osLoaderLoad 3.5s、exitBootEntry 3.8s、exitBootExit 4.0s
-        var table = BuildFpdt(10_000_000, 35_000_000, 38_000_000, 40_000_000);
-        var phases = AcpiFpdtFactsService.Decode(table);
-        Assert.Equal(3, phases.Count);
-        Assert.Equal("Firmware Basic Boot", phases[0].Phase);
-        Assert.Equal(2.5, phases[0].FirmwareSeconds!.Value, 3);   // 3.5 − 1.0
-        Assert.Equal(0.5, phases[1].FirmwareSeconds!.Value, 3);   // 4.0 − 3.5
-        Assert.Equal(0.2, phases[2].FirmwareSeconds!.Value, 3);   // 4.0 − 3.8
+        var f = AcpiFpdtFactsService.Collect(new FakeAcpi(FpdtWire(BootPointer())), At);
+        Assert.Equal(AcpiFpdtFactsService.PostKey, f.Key);
+        Assert.Equal(FactAvailability.NotSupported, f.Availability);
+        Assert.Equal(FactTrustLevel.Unknown, f.Trust);
+        Assert.Null(f.NumericValue);
+        Assert.Equal("", f.Value);
+        Assert.Contains("已提供 Firmware Basic Boot pointer", f.UnavailableReason);
+        Assert.Contains("IAcpiTableSource", f.UnavailableReason);
+        Assert.Contains("FBPT payload", f.UnavailableReason);
+        Assert.Contains("未解參照", f.UnavailableReason);
+        Assert.Contains("不以 0 秒代替", f.UnavailableReason);
+        Assert.DoesNotContain("沒有可解讀的 Basic Boot", f.UnavailableReason);
+        Assert.DoesNotContain("可能只有 S3", f.UnavailableReason);
+        Assert.Contains("是不同的量測點", f.UnavailableReason);
+        Assert.Contains("不定義「幾秒才算慢」", f.UnavailableReason);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void 事實_多筆Pointer與未知Record依長度走訪不漏Boot(bool bootFirst)
+    {
+        byte[] unknown = [0xFF, 0x7F, 0x04, 0x01];
+        byte[] table = bootFirst
+            ? FpdtWire(BootPointer(), unknown, S3Pointer())
+            : FpdtWire(S3Pointer(), unknown, BootPointer());
+        Assert.Single(AcpiFpdtFactsService.Decode(table));
+        var f = AcpiFpdtFactsService.Collect(new FakeAcpi(table), At);
+        Assert.Equal(FactAvailability.NotSupported, f.Availability);
+        Assert.Null(f.NumericValue);
+        Assert.Contains("已提供 Firmware Basic Boot pointer", f.UnavailableReason);
+    }
+
+    [Fact]
+    public void 事實_只有S3Pointer明列種類而不冒充BootPayload()
+    {
+        byte[] table = FpdtWire(S3Pointer());
+        Assert.Empty(AcpiFpdtFactsService.Decode(table));
+        var f = AcpiFpdtFactsService.Collect(new FakeAcpi(table), At);
+        Assert.Equal(FactAvailability.NotApplicable, f.Availability);
+        Assert.Null(f.NumericValue);
+        Assert.Contains("只有 S3 Performance Table pointer", f.UnavailableReason);
+        Assert.Contains("未列 Basic Boot pointer", f.UnavailableReason);
+    }
+
+    [Fact]
+    public void 事實_未知Record不猜成缺Boot紀錄()
+    {
+        byte[] table = FpdtWire(new byte[] { 0xFF, 0x7F, 0x04, 0x01 });
+        var f = AcpiFpdtFactsService.Collect(new FakeAcpi(table), At);
+        Assert.Equal(FactAvailability.NotSupported, f.Availability);
+        Assert.Null(f.NumericValue);
+        Assert.Contains("未識別", f.UnavailableReason);
+    }
+
+    [Theory]
+    [InlineData(4)]
+    [InlineData(8)]
+    [InlineData(35)]
+    public void 事實_FPDT簽章在但主表截斷不是缺席(int actualLength)
+    {
+        byte[] table = FpdtWire(BootPointer());
+        Array.Resize(ref table, actualLength);
+        Assert.Empty(AcpiFpdtFactsService.Decode(table));
+        var f = AcpiFpdtFactsService.Collect(new FakeAcpi(table), At);
+        Assert.Equal(FactAvailability.ReadError, f.Availability);
+        Assert.Null(f.NumericValue);
+    }
+
+    [Theory]
+    [InlineData(0u)]
+    [InlineData(35u)]
+    [InlineData(37u)]
+    [InlineData(51u)]
+    [InlineData(53u)]
+    [InlineData(uint.MaxValue)]
+    public void 事實_宣告表界限不足或超出時不從Array尾巴補紀錄(uint declaredLength)
+    {
+        byte[] table = FpdtWire(BootPointer());
+        BinaryPrimitives.WriteUInt32LittleEndian(table.AsSpan(4, 4), declaredLength);
+        FixChecksum(table);
+        var f = AcpiFpdtFactsService.Collect(new FakeAcpi(table), At);
+        Assert.Equal(FactAvailability.ReadError, f.Availability);
+        Assert.Null(f.NumericValue);
+        Assert.Empty(AcpiFpdtFactsService.Decode(table));
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(0, 3)]
+    [InlineData(0, 15)]
+    [InlineData(0, 17)]
+    [InlineData(1, 15)]
+    public void 事實_Record長度無法容納固定Pointer時如實拒解(int type, int recordLength)
+    {
+        byte[] table = FpdtWire(BootPointer());
+        BinaryPrimitives.WriteUInt16LittleEndian(table.AsSpan(36, 2), (ushort)type);
+        table[38] = (byte)recordLength;
+        FixChecksum(table);
+        Assert.True(AcpiTable.TryParseHeader(table, out var header));
+        Assert.True(header.ChecksumValid);
+        var f = AcpiFpdtFactsService.Collect(new FakeAcpi(table), At);
+        Assert.Equal(FactAvailability.ReadError, f.Availability);
+        Assert.Null(f.NumericValue);
+        Assert.Empty(AcpiFpdtFactsService.Decode(table));
+    }
+
+    [Fact]
+    public void 事實_完整BootPointer不能掩蓋尾端殘段()
+    {
+        byte[] table = FpdtWire(BootPointer(), [0x00, 0x00, 0x10]);
+        var f = AcpiFpdtFactsService.Collect(new FakeAcpi(table), At);
+        Assert.Equal(FactAvailability.ReadError, f.Availability);
+        Assert.Contains("尾端不足 4B", f.UnavailableReason);
+        Assert.Null(f.NumericValue);
+        Assert.Empty(AcpiFpdtFactsService.Decode(table));
+    }
+
+    [Fact]
+    public void 事實_宣告主表尾端以外的Pointer不算可見()
+    {
+        byte[] table = FpdtWire(BootPointer());
+        BinaryPrimitives.WriteUInt32LittleEndian(table.AsSpan(4, 4), 36);
+        FixChecksum(table);
+        Assert.Empty(AcpiFpdtFactsService.Decode(table));
+        var f = AcpiFpdtFactsService.Collect(new FakeAcpi(table), At);
+        Assert.Equal(FactAvailability.NotApplicable, f.Availability);
+        Assert.Contains("宣告範圍沒有 pointer records", f.UnavailableReason);
+        Assert.Null(f.NumericValue);
+    }
+
+    [Fact]
+    public void 事實_舊版假的InlineFBPT不能再產出成功時長()
+    {
+        byte[] table = LegacyInlineFpdt();
+        Assert.Empty(AcpiFpdtFactsService.Decode(table));
+        var f = AcpiFpdtFactsService.Collect(new FakeAcpi(table), At);
+        Assert.Equal(FactAvailability.ReadError, f.Availability);
+        Assert.Null(f.NumericValue);
+        Assert.Equal("", f.Value);
     }
 
     [Fact]
     public void 解碼_不是FPDT簽章回空()
-        => Assert.Empty(AcpiFpdtFactsService.Decode(BuildFpdt(1, 2, 3, 4).Select((b, i) => i < 4 ? (byte)'X' : b).ToArray()));
+        => Assert.Empty(AcpiFpdtFactsService.Decode(Header("DSDT", 36)));
 
     [Fact]
     public void 解碼_null或過短回空()
@@ -95,67 +266,14 @@ public class AcpiFpdtFactsTests
     }
 
     [Fact]
-    public void 解碼_只有主表沒有FBPT紀錄回空()
+    public void 事實_校驗和錯誤不能用合法Pointer前綴掩蓋()
     {
-        var table = Header("FPDT", 36);
-        Assert.Empty(AcpiFpdtFactsService.Decode(table));
-    }
-
-    [Fact]
-    public void 解碼_時間軸回捲不回零而是略過()
-    {
-        // OS 載入時間早於 reset 結束＝紀錄沒填完；出 0 秒會被讀成「很快」。
-        var table = BuildFpdt(50_000_000, 10_000_000, 0, 0);
-        var phases = AcpiFpdtFactsService.Decode(table);
-        Assert.DoesNotContain(phases, p => p.Phase == "Firmware Basic Boot");
-    }
-
-    [Fact]
-    public void 解碼_全零欄位當成未填不當成零秒()
-    {
-        var table = BuildFpdt(0, 0, 0, 0);
-        Assert.Empty(AcpiFpdtFactsService.Decode(table));
-    }
-
-    [Fact]
-    public void 解碼_紀錄長度不合理時不會卡在同一筆()
-    {
-        // 把 FBPT 的 Length 寫成 0：解碼器必須還能把 offset 往前推（用最小長度），不能無限迴圈。
-        var table = BuildFpdt(10_000_000, 35_000_000, 38_000_000, 40_000_000);
-        BitConverter.GetBytes(0u).CopyTo(table, 40);
-        var phases = AcpiFpdtFactsService.Decode(table);   // 不應拋例外或無限迴圈
-        Assert.NotNull(phases);
-    }
-
-    // ── 事實值 ───────────────────────────────────────────────────────────
-
-    [Fact]
-    public void 事實_有表時列出各階段()
-    {
-        var acpi = new FakeAcpi(BuildFpdt(10_000_000, 35_000_000, 38_000_000, 40_000_000));
-        var f = AcpiFpdtFactsService.Collect(acpi, At);
-        Assert.Equal(FactAvailability.Present, f.Availability);
-        Assert.Contains("共 3 個階段", f.Value);
-        Assert.Contains("Firmware Basic Boot 2.500 秒", f.Value);
-        Assert.Equal(2.5, f.NumericValue!.Value, 3);
-    }
-
-    [Fact]
-    public void 事實_量測點不同是常態不是矛盾()
-    {
-        var acpi = new FakeAcpi(BuildFpdt(10_000_000, 35_000_000, 38_000_000, 40_000_000));
-        var f = AcpiFpdtFactsService.Collect(acpi, At);
-        Assert.Contains("是不同的量測點", f.Value);
-        Assert.Contains("常態不是矛盾", f.Value);
-    }
-
-    [Fact]
-    public void 事實_不定義幾秒才算慢()
-    {
-        var acpi = new FakeAcpi(BuildFpdt(10_000_000, 35_000_000, 38_000_000, 40_000_000));
-        var f = AcpiFpdtFactsService.Collect(acpi, At);
-        Assert.Contains("不定義「幾秒才算慢」", f.Value);
-        Assert.Contains("拿這台機器自己的歷史比", f.Value);
+        byte[] table = FpdtWire(BootPointer());
+        table[9] ^= 1;
+        var f = AcpiFpdtFactsService.Collect(new FakeAcpi(table), At);
+        Assert.Equal(FactAvailability.ReadError, f.Availability);
+        Assert.Contains("校驗和", f.UnavailableReason);
+        Assert.Null(f.NumericValue);
     }
 
     [Fact]
@@ -200,15 +318,5 @@ public class AcpiFpdtFactsTests
         Assert.Contains(reason, f.UnavailableReason);
         Assert.Equal("", f.Value);
         Assert.False(acpi.Available);
-    }
-
-    [Fact]
-    public void 事實_單位是秒且信任度是自報()
-    {
-        var acpi = new FakeAcpi(BuildFpdt(10_000_000, 35_000_000, 38_000_000, 40_000_000));
-        var f = AcpiFpdtFactsService.Collect(acpi, At);
-        Assert.Equal("秒", f.Unit);
-        // 韌體自報 → Reported 不是 Measured。
-        Assert.Equal(FactTrustLevel.Reported, f.Trust);
     }
 }

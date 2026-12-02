@@ -65,7 +65,9 @@ public static class AcpiSratFactsService
             return [Unavailable(SummaryKey, "SRAT 彙總", at, FactAvailability.ReadError,
                 "SRAT 表短於表頭所需長度——如實拒解，不猜")];
 
-        var structures = AcpiSrat.Structures(srat);
+        var structures = AcpiSrat.Structures(srat, out var structureReason);
+        if (structureReason is not null)
+            return [Unavailable(SummaryKey, "SRAT 彙總", at, FactAvailability.ReadError, structureReason)];
         if (structures.Count == 0)
             return [Unavailable(SummaryKey, "SRAT 彙總", at, FactAvailability.ReadError,
                 "SRAT 沒有任何可走訪的子結構——宣告與資料不符")];
@@ -73,7 +75,9 @@ public static class AcpiSratFactsService
         var procs = AcpiSrat.ProcessorAffinities(srat);
         var x2 = AcpiSrat.X2ApicAffinities(srat);
         var mems = AcpiSrat.MemoryAffinities(srat);
-        var generics = AcpiSrat.GenericAffinities(srat);
+        var generics = AcpiSrat.GenericAffinities(srat, out var genericReason);
+        if (genericReason is not null)
+            return [Unavailable(SummaryKey, "SRAT 彙總", at, FactAvailability.ReadError, genericReason)];
         var counts = AcpiSrat.CountByType(srat);
 
         var facts = new List<HardwareFact>
@@ -195,12 +199,21 @@ public static class AcpiSratFactsService
     private static HardwareFact GenericFact(DateTimeOffset at, IReadOnlyList<SratGenericAffinity> generics)
     {
         string value = string.Join("、", generics.Select(g =>
-            $"控制代碼 {g.Handle}（型別 {g.DeviceHandleType}）→節點 {g.ProximityDomain}"));
+            g.FullDeviceHandle is { } handle
+                ? $"裝置控制代碼原始 16 bytes {handle.RawHex}（型別 {handle.Type}，旗標 0x{g.Flags:X8}）→節點 {g.ProximityDomain}"
+                : $"完整裝置控制代碼未提供（型別 {g.DeviceHandleType}）→節點 {g.ProximityDomain}"));
+        value += "；以上為韌體宣告，原始控制代碼尚未解析或綁定 OS 裝置身份。"
+            + "一般啟動器讓 NUMA 的描述範圍超出處理器與記憶體；不證明裝置存在或 OS 已採用此歸屬";
 
+        int incomplete = generics.Count(g => g.FullDeviceHandle is null);
+        int disabled = generics.Count(g => (g.Flags & 1) == 0);
+        int unknownTypes = generics.Count(g => g.DeviceHandleType > 1);
+        string? reason = incomplete > 0 || disabled > 0 || unknownTypes > 0
+            ? $"{incomplete} 筆未提供完整 16-byte 裝置控制代碼；{disabled} 筆韌體未設啟用旗標；{unknownTypes} 筆為未識別的裝置控制代碼型別，不能視為已確認的裝置歸屬"
+            : null;
         return new HardwareFact(GenericKey, Category, "一般啟動器歸屬", value, "個", Source,
-            FactTrustLevel.Measured, false, at, generics.Count, FactAvailability.Present,
-            "一般啟動器是「不是處理器、也不是記憶體」但仍有親和性的東西（例如 CXL 裝置、"
-            + "加速器）——它讓 NUMA 的範圍超出處理器與記憶體");
+            FactTrustLevel.Reported, false, at, reason is null ? generics.Count : null,
+            reason is null ? FactAvailability.Present : FactAvailability.Unknown, reason);
     }
 
     private static HardwareFact UnrecordedFact(DateTimeOffset at, IReadOnlyDictionary<byte, int> counts)

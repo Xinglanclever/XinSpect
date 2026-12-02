@@ -124,13 +124,16 @@ public class AcpiRootFactsTests
     }
 
     [Fact]
-    public void DSDT兩欄不同_只有64位指得到()
+    public void DSDT兩欄不同_保留兩欄且不推論根表可達性()
     {
         var f = Fact(AcpiRootFactsService.Collect(
             [Facp(dsdt: 0x0FFF_FFFF, xDsdt: 0x1_0000_0000)], DateTimeOffset.UnixEpoch),
             AcpiRootFactsService.DsdtKey);
         Assert.Contains("**32 位與 64 位欄不同**", f.Value);
         Assert.Contains("**位址在 4 GiB 以上**", f.Value);
+        Assert.Contains("差異原因未驗證", f.Value);
+        Assert.DoesNotContain("只有 XSDT 指得到", f.Value);
+        Assert.DoesNotContain("只走 RSDT 的舊 OS 看不到", f.Value);
     }
 
     [Fact]

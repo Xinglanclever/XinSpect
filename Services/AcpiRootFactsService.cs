@@ -72,7 +72,7 @@ public static class AcpiRootFactsService
             ? "這份清單裡沒有 FADT（FACP）——韌體自述的 ACPI 世代無從取得"
             : $"FADT 修訂 {fadt.Revision}"
               + (fadt.MinorVersion > 0 ? $".{fadt.MinorVersion}" : "")
-              + $"（延伸欄位{(fadt.HasExtendedFields ? "在" : "不在")}）";
+              + $"（延伸欄位{(fadt.XDsdt.HasValue ? "在" : "不在")}）";
 
         string value = $"列舉到 {tableCount} 張 ACPI 表（{signatureCount} 種簽章）：{roots}"
             + $"・{fadtFace}"
@@ -94,21 +94,26 @@ public static class AcpiRootFactsService
                 FactTrustLevel.Unknown, false, at, null, FactAvailability.ReadError,
                 "FACP 表太短或簽章不符，解析不出指標欄——不猜位址");
 
-        string agree = fadt.DsdtAgrees switch
+        string agree = fadt.XDsdt switch
         {
-            true => "32 位與 64 位欄**相同**（這張表在 4 GiB 以下，只走 32 位指標的舊 OS 也看得到）",
-            false => "**32 位與 64 位欄不同**——這張表只有 64 位欄指得到，也就是「只走 RSDT 的舊 OS 看不到它」",
             null => "只有 32 位欄（ACPI 1.0 形狀或表太短），沒有 64 位欄可比",
+            0 => "X_DSDT 為 0，依規格回用 32 位 DSDT 欄（不是位址衝突）",
+            { } x when x == fadt.Dsdt => "32 位與 64 位欄**相同**",
+            _ => "**32 位與 64 位欄不同**；保留兩欄，差異原因未驗證",
         };
         string xFields = fadt.XDsdt is { } xd && fadt.XFirmwareCtrl is { } xf
             ? $"・64 位欄：FACS 0x{xf:X}、DSDT 0x{xd:X}"
             : "";
-        string fourGiB = fadt.XDsdt is { } x
-            ? (AcpiFadt.IsBelow4GiB(x) ? "・兩者都在 4 GiB 以下" : "・**位址在 4 GiB 以上**：只有 XSDT 指得到")
-            : "";
+        ulong preferredDsdt = fadt.XDsdt is { } address && address != 0 ? address : fadt.Dsdt;
+        string fourGiB = preferredDsdt == 0
+            ? "・DSDT 欄未提供非零位址"
+            : $"・依欄位優先序的候選 DSDT 0x{preferredDsdt:X}"
+              + (AcpiFadt.IsBelow4GiB(preferredDsdt) ? " 在 4 GiB 以下" : "：**位址在 4 GiB 以上**（需 64 位指標表示）");
 
         string value = $"FADT 指到：FACS 0x{fadt.FirmwareCtrl:X}、DSDT 0x{fadt.Dsdt:X}{xFields}"
             + $"・{agree}{fourGiB}"
+            + "・欄位規則：非零且 OSPM 可用的 X_DSDT 優先；為零或未提供時回用 32 位 DSDT 欄。"
+            + "本版未驗證 OS 實際選用哪欄，也不能由欄位相同或不同推論 RSDT／XSDT 可達性"
             + "・界線一：FADT 只告訴我們**這兩張**在哪；其餘表的位址在根指標表裡，而那一層讀不到，"
             + "所以「全部表都在 4 GiB 以下」這種話本版說不出口；"
             + "・界線二：位址是實體位址，**本版不去讀那些記憶體**——說得出位址不等於看得到內容";

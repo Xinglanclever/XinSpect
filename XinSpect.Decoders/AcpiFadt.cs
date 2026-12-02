@@ -39,8 +39,8 @@ public sealed record AcpiFadtInfo(
 /// </para>
 /// <para>
 /// <b>這一格的重要性在「兩欄一致」：</b>DSDT 在 FADT 裡有兩個欄位——32 位（位移 40）
-/// 與 64 位（位移 140）。兩者相同代表這張表落在 4 GiB 以下；**不相同**則代表它只在
-/// 64 位那一欄指得到，也就是「只走 RSDT 的舊 OS 看不到這張表」那個情形。
+/// 與 64 位（位移 140）。非零且 OSPM 可用的 X_DSDT 優先，為零或未提供時回用 DSDT；
+/// 兩欄不同只代表欄位差異，不能據此推論 RSDT／XSDT 可達性或 OS 實際選用哪欄。
 /// </para>
 /// </remarks>
 public static class AcpiFadt
@@ -57,7 +57,7 @@ public static class AcpiFadt
     /// <summary>延伸欄位要完整存在所需的最小長度（<c>X_DSDT</c> 結尾）。</summary>
     public const int ExtendedMinimumLength = 148;
 
-    /// <summary>4 GiB 的界線：超過它就只有 64 位欄指得到。</summary>
+    /// <summary>4 GiB 的界線：從這個值起需要 64 位欄表示位址。</summary>
     public const ulong FourGiB = 1UL << 32;
 
     [SpecRef("ACPI Spec 6.4 §5.2.9 FADT（Fixed ACPI Description Table）：表頭 36 位元組之後，"
@@ -88,8 +88,8 @@ public static class AcpiFadt
         return new AcpiFadtInfo(sig, declared, revision, minor, firmwareCtrl, dsdt, xFirmwareCtrl, xDsdt);
     }
 
-    /// <summary>這個位址是否落在 4 GiB 以下（只有 32 位欄也指得到的範圍）。</summary>
-    [SpecRef("ACPI：RSDT 的指標是 32 位、XSDT 的是 64 位；因此 4 GiB 以上的表只有 XSDT 指得到"
-        + "（ACPI Spec 6.4 §5.2.7 XSDT）。這條界線決定「舊 OS 看不看得到某張表」")]
+    /// <summary>這個位址是否落在 4 GiB 以下（32 位欄可表示的數值範圍）。</summary>
+    [SpecRef("ACPI 6.5 Table 5.9 FADT：DSDT 是 32 位欄、X_DSDT 是 64 位欄；4 GiB 是 32 位位址表示範圍的上界。"
+        + "本方法只判斷數值範圍，不判定根表可達性、OS 選用的欄位或內容是否可讀")]
     public static bool IsBelow4GiB(ulong address) => address < FourGiB;
 }

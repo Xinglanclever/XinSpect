@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Text.Json;
 using Xunit;
 
 namespace XinSpect.Tests;
@@ -149,7 +150,10 @@ public class BatteryHealthFactsTests
                 }
                 Assert.False(string.IsNullOrWhiteSpace(fact.UnavailableReason));
                 Assert.Null(fact.NumericValue);
-                Assert.Equal("", fact.Value);
+                if (fact.Availability == FactAvailability.Unknown)
+                    Assert.False(string.IsNullOrWhiteSpace(fact.Value));
+                else
+                    Assert.Equal("", fact.Value);
             }
         }
     }
@@ -180,5 +184,93 @@ public class BatteryHealthFactsTests
         var facts = BatteryHealthFactsService.Collect(Full(), At);
         Assert.Equal(4, facts.Select(f => f.Key).Distinct(StringComparer.Ordinal).Count());
         Assert.All(facts, f => Assert.False(string.IsNullOrWhiteSpace(f.Unit)));
+    }
+
+    [Theory]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, true)]
+    public void Optional_missing_fields_and_real_cycle_zero_survive_snapshot_JSON(
+        bool designReported, bool fullReported, bool cycleReported)
+    {
+        var rows = Publish(new BatteryHealthFactsService.Sample(1,
+            designReported ? 50_000 : null, fullReported ? 45_000 : null, cycleReported ? 0 : null));
+        var expected = new[]
+        {
+            (Key: BatteryHealthFactsService.DesignKey, Missing: !designReported, Text: "未回報電池設計容量", Number: 50_000d, Trust: FactTrustLevel.Reported),
+            (Key: BatteryHealthFactsService.FullKey, Missing: !fullReported, Text: "未回報電池滿充容量", Number: 45_000d, Trust: FactTrustLevel.Reported),
+            (Key: BatteryHealthFactsService.WearKey, Missing: !designReported || !fullReported, Text: "缺設計容量或滿充容量", Number: 10d, Trust: FactTrustLevel.Derived),
+            (Key: BatteryHealthFactsService.CycleKey, Missing: !cycleReported, Text: "未回報循環次數", Number: 0d, Trust: FactTrustLevel.Reported),
+        };
+        foreach (var item in expected)
+        {
+            var row = Assert.Single(rows.EnumerateArray(), r => r.GetProperty("key").GetString() == item.Key);
+            if (item.Missing)
+            {
+                Assert.Equal("Unknown", row.GetProperty("availability").GetString());
+                Assert.Equal("Unknown", row.GetProperty("trust").GetString());
+                Assert.Equal(JsonValueKind.Null, row.GetProperty("numericValue").ValueKind);
+                Assert.Contains(item.Text, row.GetProperty("value").GetString());
+            }
+            else
+            {
+                Assert.False(row.TryGetProperty("availability", out _));
+                Assert.Equal(item.Trust.ToString(), row.GetProperty("trust").GetString());
+                Assert.Equal(item.Number, row.GetProperty("numericValue").GetDouble());
+                Assert.False(row.TryGetProperty("unavailableReason", out _));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(false, "fixture failure detail")]
+    [InlineData(true, null)]
+    public void Read_failure_and_no_battery_states_survive_snapshot_JSON(bool noBattery, string? detail)
+    {
+        var rows = Publish(noBattery ? new BatteryHealthFactsService.Sample(0, null, null, null) : null, detail);
+        foreach (var row in rows.EnumerateArray())
+        {
+            Assert.Equal(noBattery ? "NotApplicable" : "ReadError", row.GetProperty("availability").GetString());
+            Assert.Equal("Unknown", row.GetProperty("trust").GetString());
+            Assert.Equal("", row.GetProperty("value").GetString());
+            Assert.Equal(JsonValueKind.Null, row.GetProperty("numericValue").ValueKind);
+            Assert.Contains(noBattery ? "不適用" : "讀取電池資訊失敗", row.GetProperty("unavailableReason").GetString());
+            if (detail is not null)
+                Assert.Contains(detail, row.GetProperty("unavailableReason").GetString());
+        }
+    }
+
+    private static JsonElement Publish(BatteryHealthFactsService.Sample? sample, string? readFailureReason = null)
+    {
+        var facts = BatteryHealthFactsService.Collect(sample, At, readFailureReason);
+        var snapshot = HardwareSnapshotService.Create("battery-optional-missing", facts, includeSensitive: false);
+        Assert.Equal(4, facts.Count);
+        Assert.Equal(facts.Count, snapshot.Facts.Count);
+        Assert.Equal(0, HardwareSnapshotService.CountRejectedFacts(snapshot));
+        using var document = JsonDocument.Parse(HardwareSnapshotService.ToJson(snapshot));
+        var rows = document.RootElement.GetProperty("facts");
+        Assert.Equal(facts.Count, rows.GetArrayLength());
+        foreach (var row in rows.EnumerateArray())
+        {
+            var original = Assert.Single(facts, f => f.Key == row.GetProperty("key").GetString());
+            Assert.Equal(original.Availability.ToString(), row.TryGetProperty("availability", out var availability)
+                ? availability.GetString() : "Present");
+            Assert.Equal(original.Category, row.GetProperty("category").GetString());
+            Assert.Equal(original.Name, row.GetProperty("name").GetString());
+            Assert.Equal(original.Value, row.GetProperty("value").GetString());
+            Assert.Equal(original.Unit, row.GetProperty("unit").GetString());
+            Assert.Equal(original.Source, row.GetProperty("source").GetString());
+            Assert.Equal(original.Trust.ToString(), row.GetProperty("trust").GetString());
+            Assert.Equal(original.Sensitive, row.GetProperty("sensitive").GetBoolean());
+            Assert.Equal(original.MeasuredAtUtc, row.GetProperty("measuredAtUtc").GetDateTimeOffset());
+            Assert.Equal(original.NumericValue, row.GetProperty("numericValue").ValueKind == JsonValueKind.Null
+                ? (double?)null : row.GetProperty("numericValue").GetDouble());
+            Assert.Equal(original.UnavailableReason, row.TryGetProperty("unavailableReason", out var reason)
+                ? reason.GetString() : null);
+        }
+        return rows.Clone();
     }
 }

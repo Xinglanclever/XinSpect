@@ -34,10 +34,41 @@ public class AcpiTpm2WpbtFactsTests
 
     private static byte[] Wpbt(uint length, ulong address)
     {
-        var t = Table("WPBT", 48);
+        var t = Table("WPBT", 52);
         BitConverter.GetBytes(length).CopyTo(t, 0x24);
         BitConverter.GetBytes(address).CopyTo(t, 0x28);
+        t[8] = 1; // WPBT revision 1.
+        t[48] = 1; t[49] = 1; // Layout and type are part of the fixed 52B table.
+        FixWpbtChecksum(t);
         return t;
+    }
+
+    private static void FixWpbtChecksum(byte[] table)
+    {
+        table[9] = 0;
+        uint declared = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(table.AsSpan(4, 4));
+        int length = declared <= table.Length ? (int)declared : table.Length;
+        int sum = 0;
+        for (int i = 0; i < length; i++) sum += table[i];
+        table[9] = unchecked((byte)-sum);
+    }
+
+    // Independent 52B primary-layout vector, not produced by Wpbt(length, address).
+    // header36; handoff size0x2000@36; address0x100000@40; layout1/type1/zero args@48.
+    private static byte[] WpbtWire()
+    {
+        byte[] table =
+        [
+            0x57, 0x50, 0x42, 0x54, 0x34, 0x00, 0x00, 0x00,
+            0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00,
+            0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x01, 0x01, 0x00, 0x00,
+        ];
+        FixWpbtChecksum(table);
+        return table;
     }
 
     private static Dictionary<string, byte[]> Tables(params byte[][] tables)
@@ -215,6 +246,149 @@ public class AcpiTpm2WpbtFactsTests
 
         Assert.Equal(FactAvailability.ReadError, w.Availability);
         Assert.Contains("如實拒解", w.UnavailableReason);
+    }
+
+    [Fact]
+    public void WPBT_標準52B零Arguments保留既有投影與敏感標記()
+    {
+        byte[] table = WpbtWire();
+        Assert.Equal(52, table.Length);
+        Assert.True(AcpiTable.TryParseHeader(table, out var header));
+        Assert.True(header.ChecksumValid);
+        var w = AcpiTpm2WpbtFactsService.Collect(At, Tables(table))
+            .Single(f => f.Key == AcpiTpm2WpbtFactsService.WpbtKey);
+        Assert.Equal(FactAvailability.Present, w.Availability);
+        Assert.True(w.Sensitive);
+        Assert.Equal(8192d, w.NumericValue);
+        Assert.Contains("0x100000", w.Value);
+        Assert.Contains("8192 bytes", w.Value);
+    }
+
+    [Theory]
+    [InlineData(48)]
+    [InlineData(49)]
+    [InlineData(50)]
+    [InlineData(51)]
+    public void WPBT_48到51B即使宣告與校驗和正確仍是固定區截斷(int actualLength)
+    {
+        byte[] table = WpbtWire();
+        Array.Resize(ref table, actualLength);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(table.AsSpan(4, 4), (uint)actualLength);
+        FixWpbtChecksum(table);
+        Assert.True(AcpiTable.TryParseHeader(table, out var header));
+        Assert.True(header.ChecksumValid);
+        var w = AcpiTpm2WpbtFactsService.Collect(At, Tables(table))
+            .Single(f => f.Key == AcpiTpm2WpbtFactsService.WpbtKey);
+        Assert.Equal(FactAvailability.ReadError, w.Availability);
+        Assert.Null(w.NumericValue);
+        Assert.Contains("52", w.UnavailableReason);
+        Assert.Equal("", w.Value);
+    }
+
+    [Theory]
+    [InlineData(0u)]
+    [InlineData(51u)]
+    [InlineData(53u)]
+    [InlineData(uint.MaxValue)]
+    public void WPBT_宣告長度必須涵蓋固定區且不得超出來源(uint declaredLength)
+    {
+        byte[] table = WpbtWire();
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(table.AsSpan(4, 4), declaredLength);
+        FixWpbtChecksum(table);
+        var w = AcpiTpm2WpbtFactsService.Collect(At, Tables(table))
+            .Single(f => f.Key == AcpiTpm2WpbtFactsService.WpbtKey);
+        Assert.Equal(FactAvailability.ReadError, w.Availability);
+        Assert.Null(w.NumericValue);
+        Assert.Contains("宣告長度", w.UnavailableReason);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(65535)]
+    public void WPBT_Arguments宣告超出有效表尾不產出Present(int argumentsLength)
+    {
+        byte[] table = WpbtWire();
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(table.AsSpan(50, 2), (ushort)argumentsLength);
+        FixWpbtChecksum(table);
+        var w = AcpiTpm2WpbtFactsService.Collect(At, Tables(table))
+            .Single(f => f.Key == AcpiTpm2WpbtFactsService.WpbtKey);
+        Assert.Equal(FactAvailability.ReadError, w.Availability);
+        Assert.Null(w.NumericValue);
+        Assert.Contains("arguments length", w.UnavailableReason);
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(4)]
+    public void WPBT_Arguments恰在宣告表尾內仍保留合法表(int argumentsLength)
+    {
+        byte[] table = WpbtWire();
+        Array.Resize(ref table, 52 + argumentsLength);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(table.AsSpan(4, 4), (uint)table.Length);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(table.AsSpan(50, 2), (ushort)argumentsLength);
+        if (argumentsLength == 4) table[52] = 0x41; // UTF-16 A plus terminating NUL; no payload parsing.
+        FixWpbtChecksum(table);
+        var w = AcpiTpm2WpbtFactsService.Collect(At, Tables(table))
+            .Single(f => f.Key == AcpiTpm2WpbtFactsService.WpbtKey);
+        Assert.Equal(FactAvailability.Present, w.Availability);
+        Assert.Equal(8192d, w.NumericValue);
+        Assert.True(w.Sensitive);
+        Assert.Contains("0x100000", w.Value);
+    }
+
+    [Fact]
+    public void WPBT_Array附加內容不能替宣告範圍補Arguments()
+    {
+        byte[] table = WpbtWire();
+        Array.Resize(ref table, 54); // Declared length remains 52.
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(table.AsSpan(50, 2), 2);
+        FixWpbtChecksum(table);
+        var w = AcpiTpm2WpbtFactsService.Collect(At, Tables(table))
+            .Single(f => f.Key == AcpiTpm2WpbtFactsService.WpbtKey);
+        Assert.Equal(FactAvailability.ReadError, w.Availability);
+        Assert.Null(w.NumericValue);
+        Assert.Contains("arguments length", w.UnavailableReason);
+    }
+
+    [Fact]
+    public void WPBT_合法宣告表尾外的額外Buffer不參與校驗或Arguments()
+    {
+        byte[] table = WpbtWire();
+        Array.Resize(ref table, 56);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(table.AsSpan(4, 4), 54);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(table.AsSpan(50, 2), 2);
+        table[54] = 0xFF; table[55] = 0xFF;
+        FixWpbtChecksum(table);
+        var w = AcpiTpm2WpbtFactsService.Collect(At, Tables(table))
+            .Single(f => f.Key == AcpiTpm2WpbtFactsService.WpbtKey);
+        Assert.Equal(FactAvailability.Present, w.Availability);
+        Assert.Equal(8192d, w.NumericValue);
+    }
+
+    [Fact]
+    public void WPBT_校驗和錯誤如實拒解()
+    {
+        byte[] table = WpbtWire();
+        table[9] ^= 1;
+        var w = AcpiTpm2WpbtFactsService.Collect(At, Tables(table))
+            .Single(f => f.Key == AcpiTpm2WpbtFactsService.WpbtKey);
+        Assert.Equal(FactAvailability.ReadError, w.Availability);
+        Assert.Null(w.NumericValue);
+        Assert.Contains("校驗和", w.UnavailableReason);
+    }
+
+    [Fact]
+    public void WPBT_Dictionary鍵名不能替代Wire簽章()
+    {
+        byte[] table = WpbtWire();
+        table[0] = (byte)'X';
+        FixWpbtChecksum(table);
+        var w = AcpiTpm2WpbtFactsService.Collect(At,
+            new Dictionary<string, byte[]> { ["WPBT"] = table })
+            .Single(f => f.Key == AcpiTpm2WpbtFactsService.WpbtKey);
+        Assert.Equal(FactAvailability.ReadError, w.Availability);
+        Assert.Null(w.NumericValue);
     }
 
     // ── 鍵集合與目錄 ────────────────────────────────────────────────────

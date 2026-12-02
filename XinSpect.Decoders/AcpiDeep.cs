@@ -120,7 +120,7 @@ public static class AcpiDeep
     /// NFIT SPA 範圍結構（型別 0）：索引 u16@4、旗標 u16@6、鄰近域 u32@12、範圍 GUID 16B@16、
     /// 位址 u64@32、長度 u64@40。非 NFIT 或無此型別回空。
     /// </summary>
-    [SpecRef("ACPI 6.0+ NFIT SPA Range Structure（actbl2.h acpi_nfit_system_address）：header 4B＋range_index u16@4＋flags u16@6＋reserved u32@8＋proximity_domain u32@12＋range_guid[16]@16＋address u64@32＋length u64@40（60B 結構）")]
+    [SpecRef("ACPI 6.5 §5.2.26.2 Table 5.128 NFIT SPA Range Structure：header 4B＋range_index u16@4＋flags u16@6＋reserved u32@8＋proximity_domain u32@12＋range_guid[16]@16＋address u64@32＋length u64@40＋memory_mapping u64@48（基本欄位 56B）；flags bit2 置位時 location_cookie u64@56 亦須完整（64B）")]
     public static IReadOnlyList<NfitSpaRange> NfitSpaRanges(ReadOnlySpan<byte> table)
     {
         var list = new List<NfitSpaRange>();
@@ -130,13 +130,17 @@ public static class AcpiDeep
             ushort type = BitConverter.ToUInt16(table[off..(off + 2)]);
             ushort len = BitConverter.ToUInt16(table[(off + 2)..(off + 4)]);
             if (len < 4 || off + len > table.Length) break;
-            if (type == 0 && len >= 60)
-                list.Add(new NfitSpaRange(
-                    BitConverter.ToUInt16(table[(off + 4)..(off + 6)]),
-                    BitConverter.ToUInt16(table[(off + 6)..(off + 8)]),
-                    BitConverter.ToUInt32(table[(off + 12)..(off + 16)]),
-                    BitConverter.ToUInt64(table[(off + 32)..(off + 40)]),
-                    BitConverter.ToUInt64(table[(off + 40)..(off + 48)])));
+            if (type == 0 && len >= 56)
+            {
+                ushort flags = BitConverter.ToUInt16(table[(off + 6)..(off + 8)]);
+                if ((flags & 0x4) == 0 || len >= 64)
+                    list.Add(new NfitSpaRange(
+                        BitConverter.ToUInt16(table[(off + 4)..(off + 6)]),
+                        flags,
+                        BitConverter.ToUInt32(table[(off + 12)..(off + 16)]),
+                        BitConverter.ToUInt64(table[(off + 32)..(off + 40)]),
+                        BitConverter.ToUInt64(table[(off + 40)..(off + 48)])));
+            }
             off += len;
         }
         return list;

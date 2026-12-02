@@ -105,7 +105,7 @@ public static class BatteryHealthFactsService
     {
         if (value is not { } mwh)
         {
-            return Unavailable(key, name, "", "mWh", at, FactAvailability.Unknown,
+            return Unavailable(key, name, $"尚未確認（未回報{name}）", "mWh", at, FactAvailability.Unknown,
                 "電池存在，但這一欄沒有回報（不是 0 mWh）——部分機型的 ACPI 不提供。", FactTrustLevel.Unknown);
         }
 
@@ -117,7 +117,7 @@ public static class BatteryHealthFactsService
     {
         if (sample.DesignMwh is not { } design || sample.FullMwh is not { } full)
         {
-            return Unavailable(WearKey, "電池損耗", "", "%", at, FactAvailability.Unknown,
+            return Unavailable(WearKey, "電池損耗", "尚未確認（缺設計容量或滿充容量）", "%", at, FactAvailability.Unknown,
                 "缺設計容量或滿充容量，算不出損耗——不給 0%。", FactTrustLevel.Unknown);
         }
 
@@ -138,7 +138,7 @@ public static class BatteryHealthFactsService
     {
         if (sample.CycleCount is not { } cycles)
         {
-            return Unavailable(CycleKey, "電池循環次數", "", "次", at, FactAvailability.Unknown,
+            return Unavailable(CycleKey, "電池循環次數", "尚未確認（未回報循環次數）", "次", at, FactAvailability.Unknown,
                 "電池存在，但沒有回報循環次數——「沒揭露」不等於「0 次」。", FactTrustLevel.Unknown);
         }
 

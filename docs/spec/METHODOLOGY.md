@@ -398,3 +398,13 @@ BatteryHealth 的單一 scalar 只在單電池、各可用類別為唯一非空�
 Wi-Fi 連線品質換算的 RSSI 是約值（quality/2−100 dBm），不是直接量測；畫面以約值符號與既有說明揭露。只有目前 association 的 BSSID 可提供對應 channel，同 SSID 不能證成同 AP。原生回覆狀態、604-byte connection 與 BSS 整批結構界限在複製前驗證；未新增漫遊新鮮度或任意原生指標安全保證。
 
 NTFS index-record 大小由 boot sector 的0x44欄位取得，與0x40的MFT編碼分開。CXL CEDT Type1 CFMWS 固定區、目標陣列及編碼交錯路數按來源解讀；截斷、不支援或校驗錯誤為 ReadError／null numeric，不把已解碼前綴冒充完整零／完整數量。有效視窗只是 Reported 韌體宣告，不能代表 online 記憶體或完整 CXL 硬體支援；原 HwSuppVer 相容屬性沒有對應 CFMWS 來源，明示不可用。
+
+## ACPI 格式與缺值投影（R456–470）
+
+DMAR 使用 6-byte scope header 與逐個 PCI path，HAW 先擴寬再加一，INCLUDE_ALL 只作用於同 segment；沒有全機裝置清冊時，覆蓋仍 Unknown／null numeric。ATSR 的顯式 scopes 不等於停用；bit2 只描述平台 opt-in 宣告，不保證隔離實際啟用。畸形／截斷表不發布完整前綴成功。
+
+SRAT processor domain 保留完整低8＋高24；generic 固定32 bytes、raw16 handle與Flags@24。完整 raw 欄位是 Reported 韌體宣告，沒有解析成已驗證 OS 裝置身份。舊 uint Handle 僅低32位，明示不完整；舊 positional API 不冒充完整內容相容。
+
+NFIT SPA 無 cookie 前綴56 bytes，宣告 cookie 至少64；既有較長前綴容忍不是完整相容性驗證。DSDT 的零 X_DSDT 保留32位 fallback，非零 X_DSDT 仍受 OSPM 可用性條件限制；不由欄位差異推論實體根表可達性或實際 OS 選擇。
+
+電池來源存在但選用滿充／磨耗／循環值缺少時，Unknown 保持非空說明與 null numeric，不因空字串被模型改為 ReadError。FPDT 只辨識表內 performance pointers；來源未提供獨立 FBPT payload 時 NotSupported，不把指標或缺資料換成秒數。兩個公開 FPDT layout 常數值按正確格式修正，未新增實體記憶體讀取。WPBT 必須完整52-byte固定區並符合宣告表尾／參數界限；未驗證 handoff image 內容。
