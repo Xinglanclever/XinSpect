@@ -257,9 +257,7 @@ public sealed class UsbLinkService : ObservableObject
 
         // _V2：埠支援的協定與裝置能力旗標。USB 2.0 的舊集線器不支援這個查詢，失敗就當沒有，不推測。
         uint flags = 0, protocols = 0;
-        var v2 = new byte[16];
-        BitConverter.TryWriteBytes(v2.AsSpan(0), port);
-        BitConverter.TryWriteBytes(v2.AsSpan(4), v2.Length);             // Length
+        var v2 = CreateV2Request(port);
         bool hasV2 = DeviceIoControl(hub, IoctlConnInfoExV2, v2, (uint)v2.Length, v2, (uint)v2.Length, out uint got, 0)
                      && got >= v2.Length;
         if (hasV2)
@@ -268,24 +266,40 @@ public sealed class UsbLinkService : ObservableObject
             flags = BitConverter.ToUInt32(v2, 12);
         }
 
-        var (verdict, severity) = UsbLinkDecoder.Judge(info.Speed, flags, protocols, hasV2);
         var cfg = ConfigDescriptor(hub, port);
         string where = $"{location}／埠 {port}";
 
-        rows.Add(new UsbPortRow(
-            where, depth,
-            DeviceName(hub, port, info) ?? "（裝置沒有回報名稱）",
-            $"VID {info.Vid:X4} ・ PID {info.Pid:X4}",
-            UsbLinkDecoder.UsbVersionText(info.BcdUsb),
-            UsbLinkDecoder.ClassName(info.DeviceClass),
-            UsbLinkDecoder.OperatingText(info.Speed, flags, hasV2),
-            UsbLinkDecoder.CapableText(flags, hasV2),
-            UsbLinkDecoder.PortText(protocols),
-            UsbLinkDecoder.PowerText(cfg?.MaxPowerRaw ?? -1, cfg?.Attributes ?? 0, info.Speed == 3),
-            verdict, severity));
+        rows.Add(CreateRow(info, flags, protocols, hasV2, cfg, where, depth,
+            DeviceName(hub, port, info)));
 
         if (info.IsHub && ChildHubName(hub, port) is { } child)
             WalkHub($@"\\.\{child}", where, depth + 1, rows, c);
+    }
+
+    /// <summary>V2 的輸入必須選定查詢協定；保留其餘保留位為零。純 managed，供實讀與回歸共用。</summary>
+    [SpecRef("Microsoft IOCTL_USB_GET_NODE_CONNECTION_INFORMATION_EX_V2 Input buffer: caller must set SupportedUsbProtocols; Usb300=1 required on Windows 8; USBView enum.c sets Usb300 before DeviceIoControl")]
+    internal static byte[] CreateV2Request(int port)
+    {
+        var request = new byte[16];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(request, port);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(request.AsSpan(4), request.Length);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(request.AsSpan(8), 1u << 2);
+        return request;
+    }
+
+    /// <summary>實讀後的純 managed 投影；名稱與描述元由呼叫端提供，本方法不開啟裝置。</summary>
+    internal static UsbPortRow CreateRow(UsbConnectionInfo info, uint flags, uint protocols, bool hasV2,
+        (int MaxPowerRaw, byte Attributes)? config, string location, int depth, string? name)
+    {
+        var (verdict, severity) = UsbLinkDecoder.Judge(info.Speed, flags, protocols, hasV2);
+        return new UsbPortRow(location, depth, name ?? "（裝置沒有回報名稱）",
+            $"VID {info.Vid:X4} ・ PID {info.Pid:X4}",
+            UsbLinkDecoder.UsbVersionText(info.BcdUsb), UsbLinkDecoder.ClassName(info.DeviceClass),
+            UsbLinkDecoder.OperatingText(info.Speed, flags, hasV2),
+            UsbLinkDecoder.CapableText(flags, hasV2), UsbLinkDecoder.PortText(protocols),
+            UsbLinkDecoder.PowerText(config?.MaxPowerRaw ?? -1, config?.Attributes ?? 0,
+                UsbLinkDecoder.IsOperatingSuperSpeed(info.Speed, flags, hasV2)),
+            verdict, severity) { HasCapabilityComparison = hasV2 };
     }
 
     // ── 描述元與名稱 ────────────────────────────────────────────────────────

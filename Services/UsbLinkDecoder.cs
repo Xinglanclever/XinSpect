@@ -6,7 +6,7 @@ namespace XinSpect;
 /// <param name="Location">拓樸位置，例如「控制器 2／埠 3／埠 1」——後面那層是外接集線器的埠。</param>
 /// <param name="Depth">縮排層級：0 是根集線器上的裝置，每經過一層外接集線器加一。</param>
 /// <param name="Name">裝置自己回報的字串描述元；問不到就退回 VID／PID。</param>
-/// <param name="OperatingText">現在真的跑在什麼速度。</param>
+/// <param name="OperatingText">目前回報的速度等級（非吞吐量量測）。</param>
 /// <param name="CapableText">裝置自己宣告的能力（由集線器的 _V2 查詢回報）。</param>
 /// <param name="PortText">這個埠支援的協定——分辨「埠只有 2.0」與「線材只有 2.0」的關鍵。</param>
 public sealed record UsbPortRow(
@@ -14,6 +14,9 @@ public sealed record UsbPortRow(
     string OperatingText, string CapableText, string PortText, string PowerText,
     string Verdict, int Severity)
 {
+    /// <summary>是否取得能力比對資料；既有明確建構的列保留原契約，實讀投影必須明確填值。</summary>
+    public bool HasCapabilityComparison { get; init; } = true;
+
     /// <summary>版面第二行：把位置、版本、類別、代碼、供電併成一串，XAML 不必寫 MultiBinding。</summary>
     public string DetailText => $"{Location} ・ {UsbVersion} ・ {ClassText} ・ {IdText} ・ {PowerText}";
 }
@@ -66,23 +69,28 @@ public static class UsbLinkDecoder
         _ => $"代碼 {code}",
     };
 
+    /// <summary>V2 的任一 operating 旗標皆表示目前為 SuperSpeed 或更高；保留舊 speed3 輸入相容性。</summary>
+    internal static bool IsOperatingSuperSpeed(byte speed, uint flags, bool hasV2)
+        => speed == 3 || (hasV2 && (flags & (OperatingSs | OperatingSsp)) != 0);
+
     /// <summary>
-    /// 現在真的跑在什麼速度。5 Gb/s 與 10 Gb/s 在 <c>Speed</c> 欄位裡是同一個值（都算超高速），
-    /// 要靠 _V2 旗標才分得出來；集線器沒回報就只說「超高速」，不猜是哪一級。
+    /// EX.Speed 最高只支援 HighSpeed；目前 SuperSpeed 等級以 V2 operating 旗標判讀。
+    /// OrHigher 只提供下限等級，不能宣稱精確 5／10 Gb/s 或裝置的最高速率。
     /// </summary>
+    [SpecRef("Microsoft USB_NODE_CONNECTION_INFORMATION_EX Speed only supports up to UsbHighSpeed; EX_V2_FLAGS OperatingAtSuperSpeedOrHigher / PlusOrHigher; Windows-driver-samples usb/usbview/enum.c and display.c (observed 2026-12-02)")]
     public static string OperatingText(byte speed, uint flags, bool hasV2)
     {
-        if (speed != 3) return SpeedName(speed);
-        if (!hasV2) return "超高速（5 Gb/s 以上，集線器沒回報是哪一級）";
-        return (flags & OperatingSsp) != 0 ? "10 Gb/s（SuperSpeedPlus）" : "5 Gb/s（SuperSpeed）";
+        if (hasV2 && (flags & OperatingSsp) != 0) return "10 Gb/s 以上（SuperSpeedPlus）";
+        if (hasV2 && (flags & OperatingSs) != 0) return "5 Gb/s 以上（SuperSpeed）";
+        return speed == 3 ? "超高速（5 Gb/s 以上，集線器沒回報是哪一級）" : SpeedName(speed);
     }
 
-    /// <summary>裝置自己宣告的能力。集線器不支援 _V2 時如實說沒回報——這欄不能拿現況填。</summary>
+    /// <summary>裝置回報的能力下限等級。沒有 V2 時如實保留未知；不拿現況代填能力。</summary>
     public static string CapableText(uint flags, bool hasV2)
     {
         if (!hasV2) return "—（集線器沒有回報裝置能力）";
-        if ((flags & CapableSsp) != 0) return "10 Gb/s（SuperSpeedPlus）";
-        if ((flags & CapableSs) != 0) return "5 Gb/s（SuperSpeed）";
+        if ((flags & CapableSsp) != 0) return "10 Gb/s 以上（SuperSpeedPlus）";
+        if ((flags & CapableSs) != 0) return "5 Gb/s 以上（SuperSpeed）";
         return "480 Mb/s 以下（不是 USB 3.x 裝置）";
     }
 
@@ -96,25 +104,23 @@ public static class UsbLinkDecoder
         return parts.Count == 0 ? "—" : "USB " + string.Join("／", parts);
     }
 
-    /// <summary>
-    /// 能力對現況的判讀。掉到 USB 2.0 是 10 倍的落差（嚴重度 2），並且分清楚是埠的關係還是線材的
-    /// 關係；支援 10 Gb/s 只跑 5 Gb/s 是差一級（嚴重度 1），多半是埠本身就只到 5 Gb/s，不是故障。
-    /// 沒有能力資訊時不下任何結論。
-    /// </summary>
+    /// <summary>只比對回報的速度等級，不把 OrHigher 門檻當精確最高速率；缺少 V2 時不下結論。</summary>
     public static (string Text, int Severity) Judge(byte speed, uint flags, uint protocols, bool hasV2)
     {
         if (!hasV2)
             return ($"這個集線器沒有回報裝置能力，只知道目前是 {OperatingText(speed, flags, false)}——無從比對。", 0);
 
-        if ((flags & CapableSs) != 0 && (flags & OperatingSs) == 0)
+        bool capableSs = (flags & (CapableSs | CapableSsp)) != 0;
+        bool operatingSs = (flags & (OperatingSs | OperatingSsp)) != 0;
+        if (capableSs && !operatingSs)
             return ((protocols & Usb300) != 0
-                ? "⚠ 裝置支援 USB 3.x、這個埠也支援，卻只跑在 480 Mb/s——多半是線材（或延長線）裡只有 USB 2.0 的那幾條線。"
-                : "⚠ 裝置支援 USB 3.x，但這個埠只有 USB 2.0，所以只能跑 480 Mb/s——換到支援 3.x 的埠才拿得到 5 Gb/s。", 2);
+                ? $"⚠ 裝置支援 USB 3.x、這個埠也支援，卻只跑在 {OperatingText(speed, flags, true)}——多半是線材（或延長線）裡只有 USB 2.0 的那幾條線。"
+                : $"⚠ 裝置支援 USB 3.x，但這個埠只有 USB 2.0，目前為 {OperatingText(speed, flags, true)}——換到支援 3.x 的埠再比對。", 2);
 
         if ((flags & CapableSsp) != 0 && (flags & OperatingSsp) == 0)
-            return ("裝置支援 10 Gb/s（SuperSpeedPlus），目前跑在 5 Gb/s——這個埠或線材只到 5 Gb/s，不是故障。", 1);
+            return ("裝置回報支援 10 Gb/s 以上（SuperSpeedPlus），目前只回報 SuperSpeed 等級——不能單憑這些旗標確定埠或線材的精確上限或判定故障。", 1);
 
-        return ($"目前速度已達裝置能力（{OperatingText(speed, flags, true)}）。", 0);
+        return ($"目前未見已回報的速度等級落差（{OperatingText(speed, flags, true)}）；旗標未提供裝置精確最高速率。", 0);
     }
 
     /// <summary>裝置描述元的 <c>bcdUSB</c>：高位元組是主版本，低位元組的高四位是次版本。</summary>
@@ -228,17 +234,13 @@ public static class UsbLinkDecoder
         if (rows.Count == 0)
             return "沒有讀到任何 USB 裝置。這不代表這台機器沒有 USB 埠或沒接東西——也可能是集線器不接受查詢。";
 
-        int total = rows.Count, down = rows.Count(r => r.Severity >= 2), oneStep = rows.Count(r => r.Severity == 1);
-
-        if (down > 0)
-            return $"{down} 個裝置支援 USB 3.x 卻只跑在 480 Mb/s（共 {total} 個裝置）"
-                 + (oneStep > 0 ? $"，另有 {oneStep} 個支援 10 Gb/s 但只跑到 5 Gb/s。" : "。")
-                 + "下面逐列寫了是埠的關係還是線材的關係。";
-
-        if (oneStep > 0)
-            return $"共 {total} 個裝置，其中 {oneStep} 個支援 10 Gb/s、目前跑在 5 Gb/s"
-                 + "——埠或線材只到 5 Gb/s，其餘已達裝置能力。";
-
-        return $"共 {total} 個裝置，目前速度全部已達裝置能力。";
+        int total = rows.Count;
+        int unknown = rows.Count(r => !r.HasCapabilityComparison);
+        int down = rows.Count(r => r.HasCapabilityComparison && r.Severity >= 2);
+        int oneStep = rows.Count(r => r.HasCapabilityComparison && r.Severity == 1);
+        int matched = total - unknown - down - oneStep;
+        string text = $"共 {total} 個裝置：{down} 個低於回報的 SuperSpeed 能力等級、{oneStep} 個未達回報的 SuperSpeedPlus 能力等級、{matched} 個未見已回報速度等級落差。";
+        if (unknown > 0) text += $"另有 {unknown} 個裝置未回報能力，無從比對。";
+        return text + "旗標只表示速度等級，不能證明已達精確最高速率。";
     }
 }

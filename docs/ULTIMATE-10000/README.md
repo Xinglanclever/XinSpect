@@ -1,5 +1,7 @@
 # ULTIMATE-10000 候選能力目錄
 
+R497–506 的10處USB請求／速度級別／缺值摘要及SMBIOS Type17序號計數修正已完成集中驗證：測試／CLI建置exit0，target01實跑347/347、0失敗／略過，含USB新25與Type17新20案。18個所列輸入前後hash零漂移；scanner／ledger身份125完全一致，零新增／移除。來源739服務／1,876 C#／833測試檔／8,985方法；完整全綠基線仍R432–441的12,094。本批只補必要收尾守門，不重跑full。來源3.36，不發版／tag；R364 blocked、DWPD暫緩。詳見 ROUND-497-506-USB-SERIAL-TRUTH-BATCH-2026-12-02.md。
+
 R483–496 的14處AER來源／NVMe身份及發布／SMBIOS Type19範圍修正已完成集中驗證：target01測試／CLI建置exit0，335項334通過／1個Type19新測試hex常數失敗、0略過；只按獨立算式補正測試後，close01重建測試exit0、Type19與來源／公開文件／scanner守門68/68通過。原失敗保留，不將兩輪合併冒充全套全綠。18個所列輸入各輪前後hash零漂移，scanner／ledger身份125完全一致。來源739服務／1,874 C#／831測試檔／8,959方法；完整全綠基線仍R432–441的12,094。版本3.36，不發版／tag；R364 blocked、DWPD暫緩。詳見 ROUND-483-496-SOURCE-IDENTITY-RANGE-BATCH-2026-12-02.md。
 
 R471–482 的12處TPM回應／日誌／有限重放修正已完成集中驗證：target01編譯遇新測試缺System.IO的兩個CS0246，尚未執行測試；只補引用後target02測試／CLI建置exit0、實跑516/516、0失敗／略過，新增三包共187個展開案例均通過。28個所列輸入前後hash零漂移，scanner／ledger身份均125、零新增／移除。完整全綠基線仍為R432–441實跑12,094；本批不重跑full；close01沿用相同產物，來源／公開文件／scanner守門43/43通過。來源AST 739服務／1,871 C#／828測試檔／8,921方法，版本3.36，不發版／tag；R364 blocked、DWPD暫緩。詳見 ROUND-471-482-TPM-FORMAT-REPLAY-BATCH-2026-12-02.md。

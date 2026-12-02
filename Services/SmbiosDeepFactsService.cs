@@ -61,7 +61,10 @@ public static class SmbiosDeepFactsService
 
         // ── SB-003 Type 17 記憶體裝置 ────────────────────────────────────
         var dimms = byType.TryGetValue(17, out var s17) ? s17.Where(s => s.Length >= 0x15).ToList() : [];
-        int withSerial = dimms.Count(s => s.Length > 0x18 && s.ByteAt(0x18) > 0 && Str(s, 0x18).Length > 0 && !SmbiosService.IsPlaceholder(Str(s, 0x18)));
+        // 有無只判原始解析字串；Str 的破折號 fallback／placeholder 顯示註記不能當作序號。
+        int withSerial = dimms.Count(s => s.Length > 0x18
+            && s.GetString(s.ByteAt(0x18)) is string serial
+            && !SmbiosService.IsPlaceholder(serial));
         facts.Add(new HardwareFact("sb.dim.count", Category, "記憶體裝置數",
             dimms.Count.ToString(CultureInfo.InvariantCulture), "條", "SMBIOS Type 17", FactTrustLevel.Measured, false, at, dimms.Count));
         facts.Add(new HardwareFact("sb.dim.serial.count", Category, "回報序號的記憶體條數",

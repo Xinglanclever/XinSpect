@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 
 namespace XinSpect;
 
@@ -2167,6 +2167,14 @@ public static partial class EnglishStrings
         ["⚠ 裝置支援 USB 3.x，但這個埠只有 USB 2.0，所以只能跑 480 Mb/s——換到支援 3.x 的埠才拿得到 5 Gb/s。"] = "Warning: the device supports USB 3.x, but this port supports only USB 2.0, limiting the link to 480 Mb/s. Use a USB 3.x port for 5 Gb/s.",
         ["裝置支援 10 Gb/s（SuperSpeedPlus），目前跑在 5 Gb/s——這個埠或線材只到 5 Gb/s，不是故障。"] = "The device supports 10 Gb/s (SuperSpeedPlus), but is running at 5 Gb/s. The port or cable is limited to 5 Gb/s; this is not a fault.",
         ["目前速度已達裝置能力（{0}）。"] = "Current speed matches the device capability ({0}).",
+        ["5 Gb/s 以上（SuperSpeed）"] = "5 Gb/s or higher (SuperSpeed)",
+        ["10 Gb/s 以上（SuperSpeedPlus）"] = "10 Gb/s or higher (SuperSpeedPlus)",
+        ["⚠ 裝置支援 USB 3.x、這個埠也支援，卻只跑在 {0}——多半是線材（或延長線）裡只有 USB 2.0 的那幾條線。"] = "Warning: both the device and port support USB 3.x, but the current link is {0}. The cable or extension may contain only USB 2.0 wiring.",
+        ["⚠ 裝置支援 USB 3.x，但這個埠只有 USB 2.0，目前為 {0}——換到支援 3.x 的埠再比對。"] = "Warning: the device supports USB 3.x, but this port supports only USB 2.0. The current link is {0}; compare again using a USB 3.x port.",
+        ["裝置回報支援 10 Gb/s 以上（SuperSpeedPlus），目前只回報 SuperSpeed 等級——不能單憑這些旗標確定埠或線材的精確上限或判定故障。"] = "The device reports 10 Gb/s or higher capability (SuperSpeedPlus), but currently reports only the SuperSpeed tier. These flags alone cannot determine the exact port or cable limit or establish a fault.",
+        ["目前未見已回報的速度等級落差（{0}）；旗標未提供裝置精確最高速率。"] = "No mismatch is seen in the reported speed tiers ({0}); the flags do not provide the exact maximum device rate.",
+        ["共 {0} 個裝置：{1} 個低於回報的 SuperSpeed 能力等級、{2} 個未達回報的 SuperSpeedPlus 能力等級、{3} 個未見已回報速度等級落差。旗標只表示速度等級，不能證明已達精確最高速率。"] = "{0} devices: {1} below the reported SuperSpeed capability tier, {2} below the reported SuperSpeedPlus tier, and {3} without an observed reported-tier mismatch. The flags indicate tiers and do not prove operation at the exact maximum rate.",
+        ["共 {0} 個裝置：{1} 個低於回報的 SuperSpeed 能力等級、{2} 個未達回報的 SuperSpeedPlus 能力等級、{3} 個未見已回報速度等級落差。另有 {4} 個裝置未回報能力，無從比對。旗標只表示速度等級，不能證明已達精確最高速率。"] = "{0} devices: {1} below the reported SuperSpeed capability tier, {2} below the reported SuperSpeedPlus tier, and {3} without an observed reported-tier mismatch. Capability data is unavailable for {4} other devices, so they cannot be compared. The flags indicate tiers and do not prove operation at the exact maximum rate.",
         ["—（裝置沒回報鏈路能力）"] = "Unavailable: device did not report link capabilities",
         ["—（讀不到目前鏈路狀態）"] = "Unavailable: current link status could not be read",
         ["⚠ 寬度只有 x{0}，這張卡本身支援 x{1}——多半是插槽走線、M.2 佔用通道或 BIOS 分流設定，通常不會自己恢復。"] = "Warning: negotiated width is x{0}; the card supports x{1}. Slot wiring, lanes shared with M.2, or BIOS bifurcation may be limiting it; it usually will not recover by itself.",

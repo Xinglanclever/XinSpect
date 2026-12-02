@@ -43,7 +43,12 @@ public static class ScenarioSecondWaveFactsService
     /// （裝置數, 掉到 USB 2.0 者, 差一級者, 線材造成的數, 埠造成的數）。
     /// 後兩者由 <see cref="UsbLinkDecoder.Judge"/> 的結論分類——兩者處置不同。
     /// </summary>
-    public sealed record UsbSlowState(int Devices, int DownTo2, int OneStep, int ByCable, int ByPort);
+    public sealed record UsbSlowState(int Devices, int DownTo2, int OneStep, int ByCable, int ByPort)
+    {
+        // Additive defaults preserve the explicitly supplied positional-state contract.
+        public int UnknownComparisons { get; init; }
+        public bool UsesReportedSpeedTiers { get; init; }
+    }
 
     /// <summary>（渲染端點數, 有 APO 處理鏈的端點數, APO 元件總數, 預設端點可讀）。</summary>
     public sealed record AudioState(int RenderEndpoints, int WithApo, int ApoComponents, bool DefaultReadable);
@@ -69,9 +74,10 @@ public static class ScenarioSecondWaveFactsService
     /// </summary>
     public static UsbSlowState SummarizeUsb(IReadOnlyList<UsbPortRow> rows)
     {
-        int down = 0, one = 0, byCable = 0, byPort = 0;
+        int down = 0, one = 0, byCable = 0, byPort = 0, unknown = 0;
         foreach (var r in rows)
         {
+            if (!r.HasCapabilityComparison) { unknown++; continue; }
             if (r.Severity >= 2)
             {
                 down++;
@@ -81,7 +87,8 @@ public static class ScenarioSecondWaveFactsService
             }
             else if (r.Severity == 1) one++;
         }
-        return new UsbSlowState(rows.Count, down, one, byCable, byPort);
+        return new UsbSlowState(rows.Count, down, one, byCable, byPort)
+            { UnknownComparisons = unknown, UsesReportedSpeedTiers = true };
     }
 
     // ── SG-008 USB 為什麼慢 ───────────────────────────────────────────────
@@ -104,6 +111,17 @@ public static class ScenarioSecondWaveFactsService
                 "沒有讀到任何 USB 裝置。<b>這不代表速度正常</b>——也可能是集線器不接受查詢、" +
                 "或目前沒有外接裝置。要回答「為什麼慢」需要先有裝置可比。",
                 "個", Source, FactTrustLevel.Reported, false, at, 0);
+
+        // Rows expose threshold flags, not an exact maximum or a throughput diagnosis.
+        // ReadUsbSlow remains unbound; this branch is the existing managed/injected row path.
+        if (v.UsesReportedSpeedTiers || v.UnknownComparisons > 0)
+            return new HardwareFact(UsbSlowKey, Cat, "USB 為什麼慢",
+                $"USB 裝置 {v.Devices} 個・未回報能力而無從比對的 {v.UnknownComparisons} 個・" +
+                $"低於回報 SuperSpeed 等級的 {v.DownTo2} 個・未達回報 SuperSpeedPlus 等級的 {v.OneStep} 個。" +
+                "這些旗標只比較速度等級，未提供精確最高速率；即使沒有等級落差，也不能排除 USB 路徑造成的延遲或吞吐量限制。" +
+                "本項不測吞吐量，只導航至 USB 鏈路真相頁的逐列資料。",
+                "個", Source, FactTrustLevel.Reported, false, at,
+                v.DownTo2 == 0 && v.OneStep == 0 ? v.Devices : v.DownTo2);
 
         if (v.DownTo2 == 0 && v.OneStep == 0)
             return new HardwareFact(UsbSlowKey, Cat, "USB 為什麼慢",

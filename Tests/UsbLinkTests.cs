@@ -15,7 +15,7 @@ namespace XinSpect.Tests;
 /// </summary>
 public class UsbLinkTests
 {
-    /// <summary>V2 旗標：bit0 目前 SuperSpeed、bit1 能力 SuperSpeed、bit2 目前 SuperSpeedPlus、bit3 能力 SuperSpeedPlus。</summary>
+    /// <summary>V2 旗標：bit0/1 目前／能力 SuperSpeedOrHigher，bit2/3 目前／能力 SuperSpeedPlusOrHigher。</summary>
     private const uint OpSs = 1, CapSs = 2, OpSsp = 4, CapSsp = 8;
 
     /// <summary>埠支援的協定：bit0 USB 1.1、bit1 USB 2.0、bit2 USB 3.0。</summary>
@@ -41,7 +41,7 @@ public class UsbLinkTests
     // ── 目前模式 ────────────────────────────────────────────────────────────
 
     [Fact]
-    public void 目前模式_五與十Gb要靠V2旗標才分得出來()
+    public void 目前模式_五與十Gb以上等級要靠V2旗標()
     {
         Assert.Contains("5 Gb/s", UsbLinkDecoder.OperatingText(3, OpSs | CapSs, true));
         Assert.Contains("10 Gb/s", UsbLinkDecoder.OperatingText(3, OpSs | CapSs | OpSsp | CapSsp, true));
@@ -66,7 +66,7 @@ public class UsbLinkTests
     // ── 裝置能力與埠能力 ────────────────────────────────────────────────────
 
     [Fact]
-    public void 裝置能力_旗標說支援十Gb就寫十Gb()
+    public void 裝置能力_旗標回報十Gb以上等級()
     {
         Assert.Contains("10 Gb/s", UsbLinkDecoder.CapableText(CapSs | CapSsp, true));
         Assert.Contains("5 Gb/s", UsbLinkDecoder.CapableText(CapSs, true));
@@ -120,13 +120,13 @@ public class UsbLinkTests
     }
 
     [Fact]
-    public void 判讀_支援十Gb只跑五Gb是差一級不是故障()
+    public void 判讀_支援更高等級但未運行時不確定根因()
     {
         var (text, severity) = UsbLinkDecoder.Judge(3, OpSs | CapSs | CapSsp, Port30, true);
         Assert.Equal(1, severity);
         Assert.DoesNotContain("⚠", text);
         Assert.Contains("10 Gb/s", text);
-        Assert.Contains("不是故障", text);
+        Assert.Contains("不能單憑", text);
     }
 
     [Fact]
@@ -149,11 +149,11 @@ public class UsbLinkTests
     }
 
     [Fact]
-    public void 判讀_相符時說已達裝置能力並附上目前速度()
+    public void 判讀_相符時只說未見等級落差並附現況()
     {
         var (text, severity) = UsbLinkDecoder.Judge(3, OpSs | CapSs | OpSsp | CapSsp, Port30, true);
         Assert.Equal(0, severity);
-        Assert.Contains("已達裝置能力", text);
+        Assert.Contains("未見已回報", text);
         Assert.Contains("10 Gb/s", text);
     }
 
@@ -162,7 +162,7 @@ public class UsbLinkTests
     {
         var (text, severity) = UsbLinkDecoder.Judge(2, 0, Port11 | Port20, true);
         Assert.Equal(0, severity);
-        Assert.Contains("已達裝置能力", text);
+        Assert.Contains("未見已回報的速度等級落差", text);
     }
 
     // ── 版本與類別 ──────────────────────────────────────────────────────────
@@ -376,7 +376,7 @@ public class UsbLinkTests
         ]);
         Assert.Contains("1 個", text);
         Assert.Contains("共 3 個", text);
-        Assert.Contains("480 Mb/s", text);
+        Assert.Contains("低於回報的 SuperSpeed", text);
     }
 
     [Fact]
@@ -386,7 +386,7 @@ public class UsbLinkTests
             Row(OpSs | CapSs | CapSsp, Port30),
             Row(OpSs | CapSs | OpSsp | CapSsp, Port30),
         ]);
-        Assert.Contains("10 Gb/s", text);
+        Assert.Contains("SuperSpeedPlus", text);
         Assert.DoesNotContain("⚠", text);
     }
 
@@ -397,7 +397,8 @@ public class UsbLinkTests
             Row(OpSs | CapSs | OpSsp | CapSsp, Port30),
             Row(0, Port20, speed: 2),
         ]);
-        Assert.Contains("已達裝置能力", text);
+        Assert.Contains("2 個未見已回報速度等級落差", text);
+        Assert.DoesNotContain("無從比對", text);
         Assert.Contains("共 2 個", text);
     }
 

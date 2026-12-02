@@ -427,3 +427,11 @@ AER選用來源取+34h的兩個16-bit欄位，以Root Error Status received旗�
 NVMe宣告／APST與所選row及generation綁定，切換或替換inventory立即撤銷；舊read／measure／progress不發布到新選擇。服務作業仍保有busy直至其await完成，失效不等於底層原生I/O硬取消。仍依WPF caller-thread慣例；row-session身份不能證明同一PhysicalDrive槽位未曾hotplug替換。
 
 SMBIOS Type19逐列驗0Fh基本長度、成對sentinel及1Fh擴充欄，再驗起訖。unsigned超出既有signed-long模型明示NotSupported，格式錯誤為ReadError，不clamp成零。decimal保留inclusive大小與加總；壞列不納入且列明排除，全部壞列不輸出成功零合計。範圍合計含重疊，不是OS可用容量或實體拓撲驗證。
+
+## USB回報級別與序號缺值（R497–506）
+
+V2請求使用16-byte結構，明選SupportedUsbProtocols.Usb300；只有成功且足長回應才接受能力旗標。EX.Speed只能支持到HighSpeed，V2 operating SS／SSP旗標決定目前回報級別及bMaxPower的8mA單位；非SS為2mA。bMaxPower是描述元宣告上限，並非實測耗電。OrHigher表示速度門檻，不是精確最高值或吞吐量。
+
+未知能力不得因severity0合併成成功。頁面與managed row-derived摘要保留未知計數；沒有級別差距仍不能排除USB延遲／吞吐量限制。Scenario default ReadUsbSlow仍未接線；明確supplied舊state保留既有文字／numeric相容契約，不作新producer證據。未增加原生呼叫、硬取消或平台認證。
+
+Type17序號存在計數使用raw GetString及既有placeholder政策；缺索引、缺字串或placeholder不由顯示fallback／裝飾文字轉成真實序號。其他facts及全域placeholder政策保持；只計存在，不公開序號內容。
