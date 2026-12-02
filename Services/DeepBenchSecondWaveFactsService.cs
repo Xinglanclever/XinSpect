@@ -58,7 +58,10 @@ public static class DeepBenchSecondWaveFactsService
     public delegate (int FactCount, int SensitiveCount)? RawPackProbe();
     public delegate (int Machines, int Metrics)? MatrixProbe();
     public delegate bool? NightlyProbe();
-    /// <summary>（目標, 樣本數, p50 ms, p95 ms, 抖動 ms, 損失率）——<b>目標由使用者指定，未指定＝不出網</b>。</summary>
+    /// <summary>（目標, 樣本數, p50 ms, p95 ms, 抖動 ms, 損失率）——<b>目標由使用者指定，未指定＝不出網</b>。
+    /// 樣本數須大於 0；三個毫秒統計須有限且非負；損失率須為有限的 0–1 比例，含兩端點。</summary>
+    /// <remarks>Samples 只表示呼叫端摘要所宣告的樣本數，本介面不定義為送出數、回覆數或相鄰差數；
+    /// 不從分位數次序或損失率推定其他欄位，null 與探針例外維持原 opt-in 未量測狀態。</remarks>
     public delegate (string Target, int Samples, double P50Ms, double P95Ms, double JitterMs, double LossRate)? JitterProbe();
 
     public static IReadOnlyList<HardwareFact> Collect(DateTimeOffset at,
@@ -444,6 +447,21 @@ public static class DeepBenchSecondWaveFactsService
                 "未指定時不報「抖動 0 ms」：0 代表量到很穩，與「沒量」是完全不同的兩件事");
 
         var (target, samples, p50, p95, jitter, loss) = s.Value;
+        HardwareFact Invalid(string reason)
+            => new(JitterKey, CatNet, "本機抖動量測", "", "ms", "使用者指定的目標（opt-in 出網，白名單）",
+                FactTrustLevel.Unknown, false, at, null, FactAvailability.ReadError, reason);
+
+        if (samples <= 0)
+            return Invalid("抖動摘要樣本數必須大於 0；零或負樣本不代表量到零抖動");
+        if (!double.IsFinite(p50) || p50 < 0)
+            return Invalid("抖動摘要 p50 必須是有限且非負的毫秒值");
+        if (!double.IsFinite(p95) || p95 < 0)
+            return Invalid("抖動摘要 p95 必須是有限且非負的毫秒值");
+        if (!double.IsFinite(jitter) || jitter < 0)
+            return Invalid("抖動摘要抖動必須是有限且非負的毫秒值");
+        if (!double.IsFinite(loss) || loss < 0 || loss > 1)
+            return Invalid("抖動摘要損失率必須是 0 至 1 之間的有限比例");
+
         // 樣本太少時 p95 幾乎沒有統計意義，這件事要在值裡看得見。
         string sampleNote = samples < MinJitterSamples
             ? $"<b>樣本僅 {samples} 個（低於 {MinJitterSamples}）——p95 與抖動的統計意義有限</b>，只作方向參考"

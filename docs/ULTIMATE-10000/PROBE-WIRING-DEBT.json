@@ -75,7 +75,7 @@
     "File": "Services/BaselineForecastFactsService.cs",
     "Member": "BaselineForecastFactsService.SeasonFact",
     "Rule": "constant-default-probe",
-    "Fingerprint": "70fdbfa5d8902ee6390c5e29dfde391f85e01031506379a8d02c20b1607748df",
+    "Fingerprint": "28b48107f115874e36e1a626c995bafdd9eb756c94b5aa1ba6862b0698e5d344",
     "Status": "pending-review",
     "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
   },
@@ -203,7 +203,7 @@
     "File": "Services/DeepBenchSecondWaveFactsService.cs",
     "Member": "DeepBenchSecondWaveFactsService.JitterFact",
     "Rule": "constant-default-probe",
-    "Fingerprint": "dffaf74c0f9c581d14771551b412684af0f40a30b82abc245b8fbb3fdfd7ffb5",
+    "Fingerprint": "86c8b5e451b12cd4dfd9f851912063235bed203789922ed5366d15ebf0288b6a",
     "Status": "pending-review",
     "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
   },
@@ -291,7 +291,7 @@
     "File": "Services/DevDiagAndCorrelationFactsService.cs",
     "Member": "DevDiagAndCorrelationFactsService.PatternFact",
     "Rule": "constant-default-probe",
-    "Fingerprint": "219ef59b0d019e1d4d57b92cebf53d6299092c4d1be71c3b61291a11c1540eec",
+    "Fingerprint": "a340da4136b8284669fecd7dbcdff2b117d53f6fff97e008e45ebc0eaf16e1b8",
     "Status": "pending-review",
     "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
   },

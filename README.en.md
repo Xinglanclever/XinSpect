@@ -170,16 +170,16 @@ Every number here can be counted on a clean checkout. **How you count is part of
 | XAML files (including dialogs and controls) | 87 | `ls Views/*.xaml` |
 | Help entries | 287 | Members of `Entries` in `Nav/HelpCatalog.cs` |
 | Service files | 739 | `find Services -name '*.cs' \| wc -l` |
-| Global C# files | 1,893 | Count all `*.cs`, excluding build, publish, work and dependency directories |
+| Global C# files | 1,896 | Count all `*.cs`, excluding build, publish, work and dependency directories |
 | Latest full test run | 12,094 | R432–441 development tree, December 2, 2026 |
 | Project test baseline | 12,094 | `TestSuiteBaseline.ProjectTests` in `Tests/TestSuiteBaseline.cs` |
-| Test source inventory | 850 test files; 8,114 Fact methods (including 7 FsCheck Properties) + 1,054 Theory methods = 9,168 methods | Source-tree and AST counts; not runtime cases |
+| Test source inventory | 853 test files; 8,126 Fact methods (including 7 FsCheck Properties) + 1,068 Theory methods = 9,194 methods | Source-tree and AST counts; not runtime cases |
 | CLI Execute case labels | 54 | `grep -c 'case "' XinSpectCli/Program.cs` |
 | Changelog entries | 141 | Members of `Entries` in `Nav/ChangelogCatalog.cs` |
 
 Of 1,225 catalogue keys, most are reachable on mainstream platforms; special chipsets, OEM BIOSes, virtual machines and older platforms fall back to the six states. The fact catalogue (1,225 keys) spans hardware, operating system, security, diagnostics, provenance and governance — it is a catalogue, not a count of hardware readings. All 1,225 keys are listed with provenance in the Chinese encyclopedia.
 
-Source snapshot (December 2, 2026, local development tree): 739 service files, 1,893 C# files and 850 test files; 8,114 public instance Fact methods (including 7 FsCheck Properties) and 1,054 Theory methods, 9,168 in total. These AST counts are neither runtime cases nor an ULTIMATE-10000 completion rate. The latest full regression (R432–441 development tree) ran 12,094 cases; source counts are separate evidence.
+Source snapshot (December 2, 2026, local development tree): 739 service files, 1,896 C# files and 853 test files; 8,126 public instance Fact methods (including 7 FsCheck Properties) and 1,068 Theory methods, 9,194 in total. These AST counts are neither runtime cases nor an ULTIMATE-10000 completion rate. The latest full regression (R432–441 development tree) ran 12,094 cases; source counts are separate evidence.
 
 **What this table does not prove.** A catalogue key is not a hardware reading; the review catalogue (116 items in v3.17, 111 in v3.18) is not a count of confirmed defects and not a third-party audit.
 

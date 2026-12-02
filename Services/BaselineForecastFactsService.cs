@@ -129,9 +129,29 @@ public static class BaselineForecastFactsService
                     ? "沒有日夜分離的歷史樣本——季節要資料，不憑空生一個模式出來"
                     : $"只涵蓋 {s.DaysCovered} 天，未達 {MinSeasonDays} 天門檻——樣本短於兩週，分不出季節與雜訊");
 
-        double day = s.DayMeans.DefaultIfEmpty(0).Average();
-        double night = s.NightMeans.DefaultIfEmpty(0).Average();
+        if (s.DayMeans is null || s.NightMeans is null)
+            return Unavailable(at, SeasonKey, "季節模式", FactAvailability.ReadError,
+                "日間或夜間樣本集合缺失——無法計算日夜均溫");
+
+        if (s.DayMeans.Count == 0 || s.NightMeans.Count == 0)
+            return Unavailable(at, SeasonKey, "季節模式", FactAvailability.NotApplicable,
+                s.DayMeans.Count == 0 && s.NightMeans.Count == 0
+                    ? "日間與夜間都沒有樣本——無法計算日夜溫差，不以 0 補值"
+                    : s.DayMeans.Count == 0
+                        ? "日間沒有樣本——無法計算日夜溫差，不以夜間或 0 補值"
+                        : "夜間沒有樣本——無法計算日夜溫差，不以日間或 0 補值");
+
+        if (s.DayMeans.Any(x => !double.IsFinite(x)) || s.NightMeans.Any(x => !double.IsFinite(x)))
+            return Unavailable(at, SeasonKey, "季節模式", FactAvailability.ReadError,
+                "日間或夜間樣本含非有限值——不計算日夜均溫");
+
+        double day = s.DayMeans.Average();
+        double night = s.NightMeans.Average();
         double spread = day - night;
+        if (!double.IsFinite(day) || !double.IsFinite(night) || !double.IsFinite(spread))
+            return Unavailable(at, SeasonKey, "季節模式", FactAvailability.ReadError,
+                "日夜均溫或溫差不是有限值——不發布季節模式");
+
         string reading = Math.Abs(spread) < 1.0
             ? "日夜差不到 1 °C——這台機器的散熱與環境在取樣期內沒有明顯日夜差"
             : spread > 0

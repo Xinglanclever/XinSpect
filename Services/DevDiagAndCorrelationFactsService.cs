@@ -190,19 +190,52 @@ public static class DevDiagAndCorrelationFactsService
         try { s = (probe ?? (() => null))(); }
         catch { s = null; }
 
-        if (s is null || s.Samples.Count < BaselineLearningService.MinSamples)
+        if (s is null)
             return Unavailable(at, PatternKey, CatBl, "負載模式分類", FactAvailability.NotApplicable,
-                s is null
-                    ? "沒有負載樣本——不適用（分群要資料）"
-                    : $"樣本 {s.Samples.Count} 點，未達 {BaselineLearningService.MinSamples} 點門檻——樣本不足就不分群");
+                "沒有負載樣本——不適用（分群要資料）");
+
+        if (s.Samples is null)
+            return Unavailable(at, PatternKey, CatBl, "負載模式分類", FactAvailability.ReadError,
+                "負載樣本集合缺失——無法判讀分群結果");
+
+        if (s.Samples.Count < BaselineLearningService.MinSamples)
+            return Unavailable(at, PatternKey, CatBl, "負載模式分類", FactAvailability.NotApplicable,
+                $"樣本 {s.Samples.Count} 點，未達 {BaselineLearningService.MinSamples} 點門檻——樣本不足就不分群");
+
+        if (s.Sizes is null || s.Centers is null)
+            return Unavailable(at, PatternKey, CatBl, "負載模式分類", FactAvailability.ReadError,
+                "分群的樣本數或中心值集合缺失——無法判讀分群結果");
+
+        if (s.Clusters < 0)
+            return Unavailable(at, PatternKey, CatBl, "負載模式分類", FactAvailability.ReadError,
+                "分群數不可為負數——無法判讀分群結果");
+
+        if (s.Sizes.Any(size => size < 0))
+            return Unavailable(at, PatternKey, CatBl, "負載模式分類", FactAvailability.ReadError,
+                "各群樣本數不可為負數——無法判讀分群結果");
+
+        if (s.Centers.Any(center => !double.IsFinite(center)))
+            return Unavailable(at, PatternKey, CatBl, "負載模式分類", FactAvailability.ReadError,
+                "分群中心值含非有限值——無法判讀分群結果");
 
         if (s.Clusters <= 1)
             return Unavailable(at, PatternKey, CatBl, "負載模式分類", FactAvailability.NotApplicable,
                 "所有樣本落在同一群——這台機器在取樣期間只有一種負載型態，沒有可區分的模式");
 
+        if (s.Centers.Count == 0 || s.Centers.Count != s.Clusters || s.Sizes.Count != s.Clusters)
+            return Unavailable(at, PatternKey, CatBl, "負載模式分類", FactAvailability.ReadError,
+                "分群數與中心值、各群樣本數的集合長度不一致——不補群或截斷資料");
+
+        if (s.Samples.Any(sample => !double.IsFinite(sample)))
+            return Unavailable(at, PatternKey, CatBl, "負載模式分類", FactAvailability.ReadError,
+                "負載樣本含非有限值——不發布分群結果");
+
         string detail = string.Join("、", s.Centers.Select((c, i) =>
             $"群{i + 1} 中心 {c:0.#}（{s.Sizes[i]} 點）"));
         double spread = s.Centers.Max() - s.Centers.Min();
+        if (!double.IsFinite(spread))
+            return Unavailable(at, PatternKey, CatBl, "負載模式分類", FactAvailability.ReadError,
+                "群間距不是有限值——不發布分群結果");
 
         return new HardwareFact(PatternKey, CatBl, "負載模式分類",
             $"樣本 {s.Samples.Count} 點・分為 {s.Clusters} 群・群間距 {spread:0.#}。{detail}。" +

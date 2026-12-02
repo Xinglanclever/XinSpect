@@ -477,3 +477,9 @@ CfgMigrate／I18n未接入結果提供者時為NotSupported／Unknown trust／nu
 Knowledge／Corpus與Radar／Zoom／Theme未接入結果提供者為NotSupported，不造離線包版本／雜湊、已知空集合、雷達覆蓋、歷史樣本或主題。已供應null沿各producer原契約：Radar為NotApplicable，其餘ReadError；Corpus真零與Radar真零軸仍N/A。有效來源是caller回報、Reported，未獨驗身份／範圍／來源更新時間；沒有新增包驗證、UI或provider接線。
 
 遙測p50／p95只從SelfTelemetry既有有界ReloadInto掃描耗時樣本，以HistorySeries既有線性插值分位helper推導，不以平均代替。空集合先判斷，負數／非有限耗時不發布數字；本機推導Derived，caller摘要Reported。Session預設關閉、Summary平均API與存檔／ring不變；不表示全app、每頁或全部歷史的效能驗收。
+
+## 季節／分群與抖動摘要的有效樣本（R581–590）
+
+Season的日夜任一空集合不是0°C，足夠日數但缺一側仍N/A；null／非有限樣本與溢出ReadError，真零／負攝氏／不等長群有效。Pattern的multi-group須有相符非空的中心／size向量，缺集合／負數／非有限資料不能發布分群；保留不足樣本與非負0／1群N/A，不新增size加總或負載範圍規則。
+
+Jitter有供應摘要時樣本數須正，p50／p95／jitter有限非負，loss有限且介於0..1；錯誤ReadError／nullnumeric。有效零、loss端點及1–19樣本警語保留；無供應／null／throw仍原opt-in N/A。未新增網路、provider或default loader接線，未重定義原Measured／ms或跨欄統計政策。
