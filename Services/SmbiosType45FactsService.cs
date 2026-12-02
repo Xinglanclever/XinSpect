@@ -16,11 +16,11 @@ namespace XinSpect;
 /// <list type="bullet">
 ///   <item>0x04 組件名、0x05 韌體版本（字串索引）；0x06 版本格式、0x08 韌體 ID 格式（位元組）——
 ///     <b>dmidecode 也沒有解這兩個列舉</b>，本服務同樣只帶原始十六進位、不解讀（收錄表沒有出處不硬編）。</item>
-///   <item>0x07 韌體 ID、0x09 發行日、0x0A 製造商、0x0B 最低支援版本（字串索引）；0x0C 映像大小（QWORD bytes，0＝未回報）。</item>
+///   <item>0x07 韌體 ID、0x09 發行日、0x0A 製造商、0x0B 最低支援版本（字串索引）；0x0C 映像大小（QWORD bytes，FFFFFFFFFFFFFFFFh＝未知，0 是有效值）。</item>
 ///   <item>0x14 特性（WORD）：bit0＝Updatable、bit1＝Write-Protect（§7.46.3）。</item>
 ///   <item>0x16 狀態（BYTE，§7.46.4：0x01 其他、0x02 未知、0x03 已停用、0x04 已啟用、0x05 不存在、
 ///     0x06 待機離線、0x07 待機備援、0x08 不可用離線）。</item>
-///   <item>0x17 關聯組件數＋0x18 起逐個 WORD 控制代碼；最短需要 0x18。</item>
+///   <item>0x17 關聯組件數＋0x18 起逐個 WORD 控制代碼；固定區最短 0x18，另須完整容納宣告數量的關聯 WORD。</item>
 /// </list>
 ///
 /// <para>
@@ -99,7 +99,7 @@ public static class SmbiosType45FactsService
         if (e.Unusable)
             return new HardwareFact(key, Category, $"韌體組件 {index}", "", "", Source,
                 FactTrustLevel.Unknown, false, at, null, FactAvailability.ReadError,
-                $"Type 45 結構長度 {e.RawLength} bytes，短於本解碼器所需的最小 0x18——如實拒解，不猜");
+                $"Type 45 結構長度 {e.RawLength} bytes，未涵蓋固定 0x18 bytes 及宣告關聯組件所需的完整 WORD 陣列——如實拒解，不猜");
 
         var parts = new List<string>();
         if (e.ComponentName is { } n) parts.Add($"組件名 {n}");
@@ -108,7 +108,7 @@ public static class SmbiosType45FactsService
         if (e.ReleaseDate is { } r) parts.Add($"發行日 {r}");
         if (e.Manufacturer is { } m) parts.Add($"製造商 {m}");
         if (e.LowestSupportedVersion is { } l) parts.Add($"最低支援版本 {l}");
-        parts.Add(e.ImageSizeBytes is { } sz && sz > 0 ? $"映像大小 {sz.ToString("#,0", CultureInfo.InvariantCulture)} bytes" : "映像大小未回報");
+        parts.Add(e.ImageSizeBytes is { } sz ? $"映像大小 {sz.ToString("#,0", CultureInfo.InvariantCulture)} bytes" : "映像大小未回報");
         parts.Add($"Updatable {Bit(e.Characteristics.HasFlag(FwCharacteristics.Updatable))}、Write-Protect {Bit(e.Characteristics.HasFlag(FwCharacteristics.WriteProtect))}");
         parts.Add($"狀態 {StateName(e.StateRaw)}");
         if (e.VersionFormatRaw is byte vf) parts.Add($"版本格式 0x{vf:X2}（未收錄對照表，不解讀）");
@@ -137,9 +137,12 @@ public static class SmbiosType45FactsService
         string pdevSide;
         if (inv is null)
         {
-            matched = 0; t45Unmatched = versions.Count; diskUnrepresented = 0;
-            pdevSide = "**周邊韌體盤點（pdev.fw.version 的來源）列舉失敗——對照面缺一半**，"
-                + "只陳述 Type 45 那一半（交集無從計起，如實標）";
+            return new HardwareFact(CrossKey, Category, "Type 45 × 周邊韌體版本對照",
+                $"Type 45 韌體組件 {entries.Count} 筆（其中自述版本 {versions.Count} 筆）× "
+                + "**周邊韌體盤點（pdev.fw.version 的來源）列舉失敗——對照面缺一半**，"
+                + "只陳述 Type 45 那一半（交集無從計起，如實標）",
+                "筆", Source, FactTrustLevel.Unknown, false, at, null, FactAvailability.ReadError,
+                "周邊磁碟韌體盤點未回傳結果或讀取失敗，交集無從計起；不推定任一側未匹配數");
         }
         else
         {
@@ -211,15 +214,15 @@ public static class SmbiosType45FactsService
         _ => $"0x{code:X2}（規格未收錄）",
     };
 
-    /// <summary>Type 45 → 韌體組件（純函式）。最短需要 0x18；不足＝Unusable，不猜。</summary>
-    [SpecRef("SMBIOS Specification 3.5.0 Table 132（§7.46 Firmware Inventory Information），位移核對 dmidecode 3.x "
+    /// <summary>Type 45 → 韌體組件（純函式）。需固定 0x18 及宣告關聯 WORD 陣列；不足＝Unusable，不猜。</summary>
+    [SpecRef("DMTF DSP0134 3.8.0 Table 133（§7.46 Firmware Inventory Information），位移核對 dmidecode 3.x "
         + "dmi_decode case 45：0x04 組件名（字串）、0x05 版本（字串）、0x06 版本格式、0x07 韌體 ID（字串）、"
         + "0x08 韌體 ID 格式、0x09 發行日（字串）、0x0A 製造商（字串）、0x0B 最低支援版本（字串）、"
-        + "0x0C 映像大小（QWORD bytes，0＝未回報）、0x14 特性（WORD：bit0 Updatable、bit1 Write-Protect）、"
+        + "0x0C 映像大小（QWORD bytes，FFFFFFFFFFFFFFFFh＝未知，0 是有效值）、0x14 特性（WORD：bit0 Updatable、bit1 Write-Protect）、"
         + "0x16 狀態（BYTE，§7.46.4 代碼 01h–08h）、0x17 關聯組件數（BYTE）、0x18 起逐個 WORD 控制代碼")]
     internal static FirmwareComponent Decode(SmbiosStruct s)
     {
-        if (s.Length < 0x18)
+        if (s.Length < 0x18 || s.Length < 0x18 + 2 * s.ByteAt(0x17))
             return new FirmwareComponent(true, s.Length, null, null, null, null, null, null, null,
                 null, FwCharacteristics.None, 0, []);
 
@@ -229,7 +232,7 @@ public static class SmbiosType45FactsService
         byte assocCount = s.ByteAt(0x17);
 
         var handles = new List<ushort>();
-        for (int i = 0; i < assocCount && 0x18 + (i + 1) * 2 <= s.Length; i++)
+        for (int i = 0; i < assocCount; i++)
             handles.Add(s.WordAt(0x18 + i * 2));
 
         return new FirmwareComponent(false, s.Length,
@@ -240,7 +243,7 @@ public static class SmbiosType45FactsService
             TrimOrNull(s.GetString(s.ByteAt(0x09))),
             TrimOrNull(s.GetString(s.ByteAt(0x0A))),
             TrimOrNull(s.GetString(s.ByteAt(0x0B))),
-            imageSize, characteristics, state, handles);
+            imageSize == ulong.MaxValue ? null : imageSize, characteristics, state, handles);
     }
 
     private static string? TrimOrNull(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();

@@ -1,5 +1,7 @@
 # XinSpect Agent Instructions
 
+R507–516 的10處SMBIOS Type45大小／關聯／盤點、結構政策及Type39／41短資料修正已完成集中驗證：測試／CLI建置exit0，target01實跑286/286、0失敗／略過，三類新案32＋9＋19＝60/60。18個所列輸入前後hash零漂移，scanner／ledger125個精確身份完全一致，零新增／移除、ledger未寫。來源739服務／1,879 C#／836測試檔／9,008方法；完整全綠基線仍R432–441的12,094。本批只補必要收尾守門、不重跑full。來源3.36，不發版／tag；R364 blocked、DWPD暫緩。詳見 ROUND-507-516-SMBIOS-POLICY-BATCH-2026-12-02.md。
+
 R497–506 的10處USB請求／速度級別／缺值摘要及SMBIOS Type17序號計數修正已完成集中驗證：測試／CLI建置exit0，target01實跑347/347、0失敗／略過，含USB新25與Type17新20案。18個所列輸入前後hash零漂移；scanner／ledger身份125完全一致，零新增／移除。來源739服務／1,876 C#／833測試檔／8,985方法；完整全綠基線仍R432–441的12,094。本批只補必要收尾守門，不重跑full。來源3.36，不發版／tag；R364 blocked、DWPD暫緩。詳見 ROUND-497-506-USB-SERIAL-TRUTH-BATCH-2026-12-02.md。
 
 R483–496 的14處AER來源／NVMe身份及發布／SMBIOS Type19範圍修正已完成集中驗證：target01測試／CLI建置exit0，335項334通過／1個Type19新測試hex常數失敗、0略過；只按獨立算式補正測試後，close01重建測試exit0、Type19與來源／公開文件／scanner守門68/68通過。原失敗保留，不將兩輪合併冒充全套全綠。18個所列輸入各輪前後hash零漂移，scanner／ledger身份125完全一致。來源739服務／1,874 C#／831測試檔／8,959方法；完整全綠基線仍R432–441的12,094。版本3.36，不發版／tag；R364 blocked、DWPD暫緩。詳見 ROUND-483-496-SOURCE-IDENTITY-RANGE-BATCH-2026-12-02.md。

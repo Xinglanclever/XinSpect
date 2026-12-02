@@ -10,10 +10,8 @@ namespace XinSpect.Tests;
 /// SMBIOS Type 44 與結構政策事實的守門（ULTIMATE-1000 階段二 P2-029 後半／P2-030／P2-031）。
 ///
 /// <para>
-/// <b>這一組的核心是「結構長度」的兩種方向：</b>
-/// 比規範<b>長</b>是常態（韌體用了較新的欄位），比規範<b>短</b>才嚴重
-/// ——短代表欄位被截掉，而解碼器對那些位移的讀取會落到字串表或表尾，
-/// <b>而那些值看起來仍然像值</b>。
+/// 比較本服務最小前綴參考的兩個方向：較長保留 Unknown，較短為 ReadError。
+/// 這不是版本相依的完整格式檢查，也不能推定解碼器已讀或尚未讀取哪些欄位。
 /// </para>
 /// </summary>
 public class SmbiosStructureFactsTests
@@ -58,7 +56,7 @@ public class SmbiosStructureFactsTests
     [Fact]
     public void 沒有尾巴欄位時要標Present()
     {
-        // Type 0 的規範長度是 0x12，剛好給 0x12。
+        // Type 0 的最小前綴參考是 0x12，剛好給 0x12。
         var t0 = Struct(0, new byte[0x12]);
         var facts = SmbiosStructureFactsService.Collect(At, () => [t0]);
         var t = facts.Single(f => f.Key == SmbiosStructureFactsService.TrailingKey);
@@ -68,9 +66,9 @@ public class SmbiosStructureFactsTests
     }
 
     [Fact]
-    public void 比規範長要標Unknown並說出解碼器只讀到哪裡()
+    public void 超出最小前綴參考要標Unknown並限縮解讀()
     {
-        // Type 1 規範長度 0x08，給 0x1B（UUID）。
+        // Type 1 最小前綴參考 0x08，給合法的較長格式 0x1B。
         var t1 = Struct(1, new byte[0x1B]);
         var facts = SmbiosStructureFactsService.Collect(At, () => [t1]);
         var t = facts.Single(f => f.Key == SmbiosStructureFactsService.TrailingKey);
@@ -81,32 +79,32 @@ public class SmbiosStructureFactsTests
         Assert.Null(t.NumericValue);
         Assert.Contains("原本帶了數字 1", t.UnavailableReason);
         Assert.Contains("Type 1", t.Value);
-        Assert.Contains("沒讀到」會被誤當成「沒有那個欄位", t.UnavailableReason);
+        Assert.Contains("不是未解碼欄位數", t.UnavailableReason);
     }
 
     [Fact]
-    public void 比規範短要標讀取失敗並說那比多出欄位嚴重()
+    public void 短於最小前綴參考要標讀取失敗()
     {
-        // Type 9 規範長度 0x0C，只給 0x08。
+        // Type 9 最小前綴參考 0x0C，只給 0x08。
         var t9 = Struct(9, new byte[0x08]);
         var facts = SmbiosStructureFactsService.Collect(At, () => [t9]);
         var t = facts.Single(f => f.Key == SmbiosStructureFactsService.TrailingKey);
 
         Assert.Equal(FactAvailability.ReadError, t.Availability);
-        Assert.Contains("**短於規範長度**", t.UnavailableReason);
-        Assert.Contains("那些值看起來仍然像值", t.UnavailableReason);
+        Assert.Contains("短於本服務的最小前綴參考", t.UnavailableReason);
+        Assert.Contains("不代表已證實解碼器越界", t.UnavailableReason);
     }
 
     [Fact]
     public void 沒有已知規範長度的型別時要標不適用()
     {
-        // Type 99 不在 SpecLength 裡。
+        // Type 99 不在 MinimumPrefixLength 裡。
         var facts = SmbiosStructureFactsService.Collect(At,
             () => [Struct(99, new byte[0x10])]);
         var t = facts.Single(f => f.Key == SmbiosStructureFactsService.TrailingKey);
 
         Assert.Equal(FactAvailability.NotApplicable, t.Availability);
-        Assert.Contains("憑印象填規範長度會製造假的超出", t.UnavailableReason);
+        Assert.Contains("未列入參考的型別不做長度比較", t.UnavailableReason);
     }
 
     // ── P2-031：邊界 ────────────────────────────────────────────────────

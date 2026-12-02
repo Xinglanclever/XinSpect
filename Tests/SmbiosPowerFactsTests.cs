@@ -179,15 +179,18 @@ public class SmbiosPowerFactsTests
     }
 
     [Fact]
-    public void 功率欄位不足時要略過而不是當零()
+    public void 功率欄位不足時要保留格式錯誤而不是缺席()
     {
         // 長度 0x0C 的 Type 39 沒有功率欄位（@0x0C 是 u16 需要 0x0E）。
         var s = Struct(39, new byte[0x0C]);
         var facts = SmbiosPowerFactsService.Collect(At, () => [s]);
         var c = facts.Single(f => f.Key == SmbiosPowerFactsService.PsuCountKey);
 
-        // 長度不足 0x10 的結構不列入——那不是「0 台」，是「這一筆讀不出來」。
-        Assert.Equal(FactAvailability.NotApplicable, c.Availability);
+        // 有 Type 39 但不足最短 0x10，不是缺席，也不能發布完整數量。
+        Assert.Equal(FactAvailability.ReadError, c.Availability);
+        Assert.Null(c.NumericValue);
+        Assert.Contains("Type 39", c.UnavailableReason);
+        Assert.Contains("長度不足", c.UnavailableReason);
     }
 
     // ── Type 41 ─────────────────────────────────────────────────────────

@@ -19,9 +19,9 @@ namespace XinSpect;
 ///
 /// <para>
 /// <b>界線：這些是「表的自我一致性」檢查，不是「表有沒有說謊」。</b>
-/// 一個結構的長度比規範多 8 個位元組，代表韌體用了較新的規格欄位
-/// ——那通常是好事；<b>但讀者必須知道自己的解碼器只讀到哪裡</b>，
-/// 否則「沒讀到的欄位」會被誤當成「沒有那個欄位」。
+/// 格式區長度只與本服務列出的最小前綴參考比較。超出此前綴可能是合法欄位，
+/// 不代表那些欄位尚未解碼；未超出也不證明完整格式或所有欄位都有效。
+/// 本服務沒有取得表的 SMBIOS 版本，不能取代版本相依的完整格式驗證。
 /// </para>
 /// </summary>
 public static class SmbiosStructureFactsService
@@ -32,14 +32,15 @@ public static class SmbiosStructureFactsService
     public const string BoundsKey = "sb.bounds.ok";
 
     /// <summary>
-    /// SMBIOS 各型別的規範最小長度（不含字串表）。
-    /// 只列本專案有解碼器的型別——**沒列到的型別不參與尾巴統計**，
-    /// 因為「規範長度是多少」我們沒有依據，憑印象填會製造假的「超出」。
+    /// 本服務採用的格式區最小前綴參考長度（含 4-byte 標頭，不含字串表）。
+    /// 這是固定的舊版前綴對照，不是各版完整長度，也不是解碼器讀取上限；
+    /// 沒列到的型別不參與比較。Type 7 的 0Fh 來自 SMBIOS 2.0，
+    /// 後續 2.1／3.1 的 13h／1Bh 格式仍可合法超出這個參考。
     /// </summary>
-    private static readonly Dictionary<byte, int> SpecLength = new()
+    private static readonly Dictionary<byte, int> MinimumPrefixLength = new()
     {
         [0] = 0x12, [1] = 0x08, [2] = 0x08, [3] = 0x09,
-        [4] = 0x1A, [7] = 0x13, [9] = 0x0C,
+        [4] = 0x1A, [7] = 0x0F, [9] = 0x0C,
         [11] = 0x05, [16] = 0x0F, [17] = 0x15, [19] = 0x0F,
         [32] = 0x0B, [39] = 0x10, [42] = 0x05, [43] = 0x1B,
     };
@@ -81,38 +82,38 @@ public static class SmbiosStructureFactsService
 
     private static HardwareFact Trailing(DateTimeOffset at, IReadOnlyList<SmbiosStruct> structs)
     {
-        // 只統計「規範長度已知」的型別。
-        var measured = structs.Where(s => SpecLength.ContainsKey(s.Type)).ToList();
+        // 只比較本服務參考表已列出的型別；計數單位是結構，不是欄位。
+        var measured = structs.Where(s => MinimumPrefixLength.ContainsKey(s.Type)).ToList();
         if (measured.Count == 0)
-            return new HardwareFact(TrailingKey, Category, "結構尾巴欄位數",
-                "沒有任何型別的規範長度是已知的", "個", "SMBIOS 結構長度對照",
+            return new HardwareFact(TrailingKey, Category, "超出參考前綴的結構數",
+                "沒有任何型別列入本服務的最小前綴參考", "個", "SMBIOS 最小前綴參考長度對照",
                 FactTrustLevel.Derived, false, at, 0, FactAvailability.NotApplicable,
-                "本服務只對「規範長度已知」的型別做比較——憑印象填規範長度會製造假的超出");
+                "未列入參考的型別不做長度比較；這不表示它們沒有額外欄位或符合完整規範");
 
-        var over = measured.Where(s => s.Length > SpecLength[s.Type]).ToList();
-        var under = measured.Where(s => s.Length < SpecLength[s.Type]).ToList();
+        var over = measured.Where(s => s.Length > MinimumPrefixLength[s.Type]).ToList();
+        var under = measured.Where(s => s.Length < MinimumPrefixLength[s.Type]).ToList();
 
         string value = over.Count == 0
-            ? $"{measured.Count} 個有規範長度的結構都沒有尾巴欄位"
+            ? $"{measured.Count} 個已列參考型別的結構都未超出最小前綴參考"
             : string.Join("、", over.GroupBy(s => s.Type)
                 .Select(g => $"Type {g.Key}（{g.Count()} 個，最多多 "
-                    + $"{g.Max(s => s.Length - SpecLength[g.Key])} bytes）"));
+                    + $"{g.Max(s => s.Length - MinimumPrefixLength[g.Key])} bytes）"));
 
-        return new HardwareFact(TrailingKey, Category, "結構尾巴欄位數", value, "個",
-            "SMBIOS 結構長度對照（只含本專案有解碼器的型別）",
+        return new HardwareFact(TrailingKey, Category, "超出參考前綴的結構數", value, "個",
+            "SMBIOS 最小前綴參考長度對照（不是版本相依的完整格式或解碼覆蓋率驗證）",
             FactTrustLevel.Derived, false, at, over.Count,
             under.Count > 0 ? FactAvailability.ReadError
                 : over.Count > 0 ? FactAvailability.Unknown
                 : FactAvailability.Present,
             under.Count > 0
-                ? $"{under.Count} 個結構**短於規範長度**"
+                ? $"{under.Count} 個結構短於本服務的最小前綴參考"
                   + $"（{string.Join("、", under.GroupBy(s => s.Type).Select(g => $"Type {g.Key}"))}）"
-                  + "——那比多出欄位嚴重：短於規範代表欄位被截掉，"
-                  + "而本解碼器對那些位移的讀取會落到字串表或表尾，那些值看起來仍然像值"
+                  + "；此比較未通過，不代表已證實解碼器越界或讀入字串表，"
+                  + "也未驗證宣告的 SMBIOS 版本與各型別完整格式"
                 : over.Count > 0
-                    ? "結構比規範長是常態（韌體用了較新的規格欄位）——"
-                      + "但讀者必須知道解碼器只讀到規範長度為止，"
-                      + "否則「沒讀到」會被誤當成「沒有那個欄位」"
+                    ? "超出最小前綴參考可能包含合法的後續版本或可選欄位；"
+                      + "此計數是結構數，不是未解碼欄位數，"
+                      + "也不能證明解碼器讀取上限或完整格式符合規範"
                     : null);
     }
 
@@ -127,8 +128,9 @@ public static class SmbiosStructureFactsService
         // 控制代碼重複：SMBIOS 要求每個結構的控制代碼唯一，重複代表表本身有問題。
         var dupHandles = structs.GroupBy(s => s.Handle).Where(g => g.Count() > 1).ToList();
 
-        // 同型別多個單一實例型別（0／1／2／3／32 在規格上只該有一個）。
-        byte[] singleton = [0, 1, 2, 3, 32];
+        // Type 0／1／32 的單一實例限制；Type 2／3 可有多個基板／機箱。
+        // 此處不驗證 Type 2 的 contained-handle 清單或完整機箱拓撲。
+        byte[] singleton = [0, 1, 32];
         var duplicated = singleton
             .Where(t => structs.Count(s => s.Type == t) > 1)
             .ToList();

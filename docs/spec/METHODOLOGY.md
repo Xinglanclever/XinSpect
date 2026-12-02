@@ -435,3 +435,11 @@ V2請求使用16-byte結構，明選SupportedUsbProtocols.Usb300；只有成功�
 未知能力不得因severity0合併成成功。頁面與managed row-derived摘要保留未知計數；沒有級別差距仍不能排除USB延遲／吞吐量限制。Scenario default ReadUsbSlow仍未接線；明確supplied舊state保留既有文字／numeric相容契約，不作新producer證據。未增加原生呼叫、硬取消或平台認證。
 
 Type17序號存在計數使用raw GetString及既有placeholder政策；缺索引、缺字串或placeholder不由顯示fallback／裝飾文字轉成真實序號。其他facts及全域placeholder政策保持；只計存在，不公開序號內容。
+
+## SMBIOS 格式與完整性政策（R507–516）
+
+Type45的UINT64_MAX映像大小為未知，合法零顯示0 bytes。關聯handle必須完整容納count指定的WORD陣列；未來尾部可接受，不由長度反推個數。缺少／失敗磁碟盤點使交叉結果ReadError／Unknown信任／null numeric，不偽造匹配或未匹配計數；成功空盤點仍可為成功零。版本可用子集與Ordinal匹配政策保持。
+
+Type2／3允許多筆，重複handle與0／1／32 singleton仍檢查。Type7參照最短前綴為0Fh，較長只描述長度差，不證明較新韌體、未解碼欄位或decoder越界。既有cache詳細producer仍有13h門檻，非本批補齊。
+
+Type39最短10h、Type41最短0Bh。已觀察但短於門檻的列不可當成缺席，也不可令合法倖存子集發布完整數量／合計；只使受影響家族ReadError／Unknown信任／null numeric，合法明細明示部分保留。另一家族及全合法行為保持，未將舊sb.psu單鍵納入或宣稱全表驗證。這些是韌體宣告與格式政策，不是硬體量測或平台認證。

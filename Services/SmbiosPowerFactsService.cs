@@ -51,13 +51,16 @@ public static class SmbiosPowerFactsService
         var psus = byType.TryGetValue(39, out var s39) ? s39.Where(s => s.Length >= 0x10).ToList() : [];
         var onboard = byType.TryGetValue(41, out var s41) ? s41.Where(s => s.Length >= 0x0B).ToList() : [];
 
+        int malformedPsus = (s39?.Count ?? 0) - psus.Count;
+        int malformedOnboard = (s41?.Count ?? 0) - onboard.Count;
+
         return
         [
-            PsuCount(at, psus),
-            PsuDetail(at, psus),
-            PsuPower(at, psus),
-            OnboardCount(at, onboard),
-            OnboardDetail(at, onboard),
+            WithLengthError(PsuCount(at, psus), 39, malformedPsus),
+            WithLengthError(PsuDetail(at, psus), 39, malformedPsus, preserveDetail: true),
+            WithLengthError(PsuPower(at, psus), 39, malformedPsus),
+            WithLengthError(OnboardCount(at, onboard), 41, malformedOnboard),
+            WithLengthError(OnboardDetail(at, onboard), 41, malformedOnboard, preserveDetail: true),
         ];
     }
 
@@ -216,6 +219,23 @@ public static class SmbiosPowerFactsService
     };
 
     // ── 共用 ────────────────────────────────────────────────────────────
+
+    // 短結構不能當成缺席，也不能讓可解讀的子集冒充完整清單／合計。
+    [SpecRef("DMTF DSP0134 3.8.0 Table 116: Type 39 minimum 10h; Table 120: Type 41 length 0Bh.")]
+    private static HardwareFact WithLengthError(HardwareFact fact, int type, int malformedCount,
+        bool preserveDetail = false)
+    {
+        if (malformedCount == 0) return fact;
+        return fact with
+        {
+            Value = preserveDetail && fact.Availability == FactAvailability.Present
+                ? "僅列可解讀的部分資料：" + fact.Value : "",
+            Trust = FactTrustLevel.Unknown,
+            NumericValue = null,
+            Availability = FactAvailability.ReadError,
+            UnavailableReason = $"SMBIOS Type {type} 有 {malformedCount} 筆結構長度不足，清單未完整解讀；不能發布完整數量或合計",
+        };
+    }
 
     private static string Str(SmbiosStruct s, int offset)
     {
