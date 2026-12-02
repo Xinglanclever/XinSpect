@@ -376,3 +376,7 @@ DirectX 預設保留 Win32_VideoController 盤點，4096 列／五秒單調鐘�
 Exhaust 預設只盤點 System 中指定 provider 的保留事件，以 at 的 UTC 截止時間查詢，最多 500 筆及一筆已驗證釋放的 lookahead，
 兩秒單調鐘協作式預算。ID 2004 只作低虛擬記憶體警告，不推論實體 RAM、控制代碼耗盡或根因；預設摘要 Unknown、numeric null。
 兩路徑保留操作及清理錯誤，不保證同步原生呼叫可硬取消；未完成逐卡能力或完整資源分類矩陣。
+
+## 2026-12-02 R415–431 批次來源政策
+
+EvidenceExport 十摘要與 OfflineAnalysis 六摘要只投影提供者回報；缺提供者、失敗及已回報空集合分清。Diff 用 long 的 Derived 僅代表本地加總。WriteBlock 保留有限頂層檔名字串掃描，缺範圍、零檔、讀取／清理錯誤不可轉成成功；其結果不是安全認證。保留舊 public API 及 supplied-null Evtx／Raw NotApplicable，按批次執行定向回歸，原始失敗如實保存。
