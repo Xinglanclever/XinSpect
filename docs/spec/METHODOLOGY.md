@@ -471,3 +471,9 @@ VCDB bit7對YCbCr可選量化、bit6對RGB；PT／IT／CE三組是掃描行為�
 CfgMigrate／I18n未接入結果提供者時為NotSupported／Unknown trust／null numeric；supplied null、負數與實際錯誤按producer契約處理，真零及false不當缺值。有效結果是呼叫端回報，未獨立驗證往返或安裝包。GX-010正式reader的查詢／列舉／屬性／清理失敗不再轉成功零盤點；只有完整成功空列舉支持0。Collect保留既有有界worker與直接拒權分類，不提供底層硬取消。
 
 頻寬頁只用既有WMI列表內全部CapacityGB>0模組的正設定速率，不能用額定能力補缺值；任一缺設定就停用理論上限／效率對照而保留實測頻寬。完整回報仍依最低設定速率與每模組一通道假設推算；不是即時控制器速度、實體盤點完整性或來源新鮮度認證。此為benchmark假設，不套用另一條CLI memory.rate同速發布規則；量測公式／工作負載未改。
+
+## 知識／圖表摘要與掃描分位數（R569–580）
+
+Knowledge／Corpus與Radar／Zoom／Theme未接入結果提供者為NotSupported，不造離線包版本／雜湊、已知空集合、雷達覆蓋、歷史樣本或主題。已供應null沿各producer原契約：Radar為NotApplicable，其餘ReadError；Corpus真零與Radar真零軸仍N/A。有效來源是caller回報、Reported，未獨驗身份／範圍／來源更新時間；沒有新增包驗證、UI或provider接線。
+
+遙測p50／p95只從SelfTelemetry既有有界ReloadInto掃描耗時樣本，以HistorySeries既有線性插值分位helper推導，不以平均代替。空集合先判斷，負數／非有限耗時不發布數字；本機推導Derived，caller摘要Reported。Session預設關閉、Summary平均API與存檔／ring不變；不表示全app、每頁或全部歷史的效能驗收。

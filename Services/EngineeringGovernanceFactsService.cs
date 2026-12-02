@@ -76,29 +76,71 @@ public static class EngineeringGovernanceFactsService
 
     public static HardwareFact P95Fact(DateTimeOffset at, LatencyProbe? probe = null)
     {
+        const string name = "效能 p95 儀表";
+        string source = probe is null
+            ? "SelfTelemetry.Scans（ReloadInto 掃描耗時紀錄的本機有界副本，唯讀）"
+            : "呼叫端延遲分位摘要提供者（樣本範圍／方法／來源更新時間未驗證）";
         (double P50, double P95, int Samples)? s;
         try { s = (probe ?? ReadLatency)(); }
-        catch { s = null; }
+        catch (Exception error)
+        {
+            bool denied = error is UnauthorizedAccessException or System.Security.SecurityException
+                || error is System.Management.ManagementException { ErrorCode: System.Management.ManagementStatus.AccessDenied }
+                || error is System.ComponentModel.Win32Exception { NativeErrorCode: 5 }
+                || error.HResult == unchecked((int)0x80070005);
+            return new HardwareFact(P95Key, Cat, name, "", "ms", source,
+                FactTrustLevel.Unknown, false, at, null,
+                denied ? FactAvailability.InsufficientPrivilege : FactAvailability.ReadError,
+                $"延遲樣本或分位摘要{(denied ? "拒絕存取" : "讀取失敗")}（{error.GetType().Name}）；未取得可發布的分位數");
+        }
 
         if (s is null)
-            return new HardwareFact(P95Key, Cat, "效能 p95 儀表", "", "", "SelfTelemetry（本機，唯讀）",
+            return new HardwareFact(P95Key, Cat, name, "", "ms", source,
                 FactTrustLevel.Unknown, false, at, null, FactAvailability.NotApplicable,
-                "遙測預設關閉、沒有樣本——如實說沒有資料，不給 0 冒充");
+                "未取得延遲樣本摘要；遙測預設關閉，沒有樣本時如實說沒有資料，不給 0 冒充");
 
         var (p50, p95, n) = s.Value;
-        return new HardwareFact(P95Key, Cat, "效能 p95 儀表",
+        if (!double.IsFinite(p50) || !double.IsFinite(p95) || p50 < 0 || p95 < 0 || n < 0)
+            return new HardwareFact(P95Key, Cat, name, "", "ms", source,
+                FactTrustLevel.Unknown, false, at, null, FactAvailability.ReadError,
+                "延遲分位摘要包含非有限或負的耗時，或負樣本數；拒絕發布分位數");
+        if (n == 0)
+            return new HardwareFact(P95Key, Cat, name, "", "ms", source,
+                FactTrustLevel.Unknown, false, at, null, FactAvailability.NotApplicable,
+                "提供者回報沒有樣本；遙測預設關閉，沒有樣本時如實說沒有資料，不給 0 冒充");
+
+        return new HardwareFact(P95Key, Cat, name,
+            (probe is null ? "既有本機 ReloadInto 掃描耗時紀錄：" : "提供者回報：") +
             $"樣本 {n} 次：p50 {p50:0.#} ms、p95 {p95:0.#} ms。" +
             "p95 比平均更能反映「慢的那一次」；遙測預設關閉，需使用者明確啟用才收集，" +
-            "且只記數字與時間、不上傳。",
-            "ms", "SelfTelemetry（本機，唯讀）", FactTrustLevel.Measured, false, at, p95);
+            "且只記數字與時間、不上傳。" +
+            (probe is null
+                ? "僅由既有 ReloadInto 掃描耗時樣本計算，不代表整個應用程式冷啟動或每頁延遲；"
+                : "本項只陳述呼叫端分位摘要，樣本身份、範圍、計算方法與來源更新時間未獨立驗證；") +
+            "MeasuredAtUtc 為本次投影時間，不代表最後樣本或來源更新時間。",
+            "ms", source, probe is null ? FactTrustLevel.Derived : FactTrustLevel.Reported, false, at, p95);
     }
 
     private static (double, double, int)? ReadLatency()
     {
-        var summary = SelfTelemetry.Session.Summary();
-        if (summary is null) return null;
-        // 遙測只有平均，無分位數——以平均同時代表 p50/p95 是錯的，故只回樣本與平均，p95 = 平均（標明近似）
-        return (summary.AvgDurationMs, summary.AvgDurationMs, summary.Scans);
+        return SummarizeLatency(SelfTelemetry.Session.Scans);
+    }
+
+    // Pure calculation over the existing bounded copy; invalid samples are not silently filtered.
+    internal static (double P50, double P95, int Samples)? SummarizeLatency(IReadOnlyList<TelemetryScan> scans)
+    {
+        if (scans is null) throw new ArgumentNullException(nameof(scans));
+        int count = scans.Count;
+        if (count == 0) return null; // HistorySeries.Percentile(empty) returns 0; that is not a sample.
+        var durations = new double[count];
+        for (int i = 0; i < count; i++)
+        {
+            var scan = scans[i];
+            if (scan is null || !double.IsFinite(scan.DurationMs) || scan.DurationMs < 0)
+                throw new ArgumentException("Scan durations must be finite and nonnegative.", nameof(scans));
+            durations[i] = scan.DurationMs;
+        }
+        return (HistorySeries.Percentile(durations, 50), HistorySeries.Percentile(durations, 95), count);
     }
 
     // ── EG-006 版號語意凍結 ────────────────────────────────────────────
@@ -242,18 +284,39 @@ public static class EngineeringGovernanceFactsService
 
     public static HardwareFact KnowledgeFact(DateTimeOffset at, KnowledgeProbe? probe = null)
     {
+        const string name = "知識表離線包";
+        const string source = "呼叫端知識包摘要提供者（包範圍／雜湊方法／來源更新時間未驗證）";
+        if (probe is null)
+            return new HardwareFact(KnowledgeKey, Cat, name, "", "", "知識包摘要提供者（未接入）",
+                FactTrustLevel.Unknown, false, at, null, FactAvailability.NotSupported,
+                "本版未接入知識包摘要提供者；本次未執行包盤點或內容雜湊驗證，不能確認包版本或雜湊狀態");
+
         (string PackVersion, bool HasHash)? s;
-        try { s = (probe ?? (() => ("v1", true)))(); }
-        catch { s = null; }
+        try { s = probe(); }
+        catch (Exception error)
+        {
+            bool denied = error is UnauthorizedAccessException or System.Security.SecurityException
+                || error is System.Management.ManagementException { ErrorCode: System.Management.ManagementStatus.AccessDenied }
+                || error is System.ComponentModel.Win32Exception { NativeErrorCode: 5 }
+                || error.HResult == unchecked((int)0x80070005);
+            return new HardwareFact(KnowledgeKey, Cat, name, "", "", source,
+                FactTrustLevel.Unknown, false, at, null,
+                denied ? FactAvailability.InsufficientPrivilege : FactAvailability.ReadError,
+                $"知識包摘要提供者{(denied ? "拒絕存取" : "讀取失敗")}（{error.GetType().Name}）；知識包狀態不可讀");
+        }
 
         if (s is null)
-            return Unavailable(at, KnowledgeKey, Cat, "知識表離線包", FactAvailability.ReadError, "知識包不可讀");
+            return new HardwareFact(KnowledgeKey, Cat, name, "", "", source,
+                FactTrustLevel.Unknown, false, at, null, FactAvailability.ReadError,
+                "知識包摘要提供者未回傳結果；知識包狀態不可讀");
 
         var (version, hasHash) = s.Value;
-        return new HardwareFact(KnowledgeKey, Cat, "知識表離線包",
-            $"離線包 {version}、內容雜湊{(hasHash ? "有" : "無")}。知識表<b>離線出貨、無更新通道</b>——" +
-            "快照日期必印、查無不代填；沒有自動更新是刻意的（零網路原則）。",
-            "", "知識包（唯讀）", FactTrustLevel.Reported, false, at, null);
+        return new HardwareFact(KnowledgeKey, Cat, name,
+            $"提供者回報：離線包 {version}、內容雜湊{(hasHash ? "有" : "無")}。知識表<b>離線出貨、無更新通道</b>——" +
+            "快照日期必印、查無不代填；沒有自動更新是刻意的（零網路原則）。" +
+            "包身份與範圍、雜湊算法與驗證方法及來源更新時間未獨立驗證；本項未執行包盤點或雜湊驗證，" +
+            "MeasuredAtUtc 為本次投影時間，不代表來源更新時間。",
+            "", source, FactTrustLevel.Reported, false, at, null);
     }
 
     // ── EG-007 倉庫衛生 ────────────────────────────────────────────────
@@ -349,23 +412,48 @@ public static class EngineeringGovernanceFactsService
 
     public static HardwareFact CorpusFact(DateTimeOffset at, CorpusProbe? probe = null)
     {
+        const string name = "corpus 貢獻包 v2";
+        const string source = "呼叫端貢獻包摘要提供者（樣本範圍／遮蔽方法／來源更新時間未驗證）";
+        if (probe is null)
+            return new HardwareFact(CorpusKey, Cat, name, "", "筆", "貢獻包摘要提供者（未接入）",
+                FactTrustLevel.Unknown, false, at, null, FactAvailability.NotSupported,
+                "本版未接入貢獻包摘要提供者；本次未執行樣本盤點或遮蔽檢查，不能確認樣本數或遮蔽狀態");
+
         (int Samples, bool Redacted)? s;
-        try { s = (probe ?? (() => (0, true)))(); }
-        catch { s = null; }
+        try { s = probe(); }
+        catch (Exception error)
+        {
+            bool denied = error is UnauthorizedAccessException or System.Security.SecurityException
+                || error is System.Management.ManagementException { ErrorCode: System.Management.ManagementStatus.AccessDenied }
+                || error is System.ComponentModel.Win32Exception { NativeErrorCode: 5 }
+                || error.HResult == unchecked((int)0x80070005);
+            return new HardwareFact(CorpusKey, Cat, name, "", "筆", source,
+                FactTrustLevel.Unknown, false, at, null,
+                denied ? FactAvailability.InsufficientPrivilege : FactAvailability.ReadError,
+                $"貢獻包摘要提供者{(denied ? "拒絕存取" : "讀取失敗")}（{error.GetType().Name}）；貢獻包狀態不可讀");
+        }
 
         if (s is null)
-            return Unavailable(at, CorpusKey, Cat, "corpus 貢獻包 v2", FactAvailability.ReadError, "貢獻包狀態不可讀");
+            return new HardwareFact(CorpusKey, Cat, name, "", "筆", source,
+                FactTrustLevel.Unknown, false, at, null, FactAvailability.ReadError,
+                "貢獻包摘要提供者未回傳結果；貢獻包狀態不可讀");
 
         var (samples, redacted) = s.Value;
+        if (samples < 0)
+            return new HardwareFact(CorpusKey, Cat, name, "", "筆", source,
+                FactTrustLevel.Unknown, false, at, null, FactAvailability.ReadError,
+                "貢獻包摘要提供者回報負樣本數；拒絕發布計數");
         if (samples == 0)
-            return new HardwareFact(CorpusKey, Cat, "corpus 貢獻包 v2", "", "", "匿名化抽樣器（唯讀宣告）",
+            return new HardwareFact(CorpusKey, Cat, name, "", "筆", source,
                 FactTrustLevel.Unknown, false, at, null, FactAvailability.NotApplicable,
-                "沒有可抽樣的樣本——不建構空包");
+                "提供者回報沒有可抽樣的樣本——不建構空包；本次投影未獨立驗證樣本範圍、遮蔽方法或來源更新時間");
 
-        return new HardwareFact(CorpusKey, Cat, "corpus 貢獻包 v2",
-            $"可抽樣 {samples} 筆、身份鍵{(redacted ? "已遮蔽" : "未遮蔽（不應發生）")}。" +
-            "<b>只出遮蔽版、上傳通路刻意不實作</b>（資料主權）；本項只陳述抽樣器狀態。",
-            "筆", "匿名化抽樣器（唯讀）", FactTrustLevel.Reported, false, at, samples);
+        return new HardwareFact(CorpusKey, Cat, name,
+            $"提供者回報：可抽樣 {samples} 筆、身份鍵{(redacted ? "已遮蔽" : "未遮蔽（不應發生）")}。" +
+            "<b>只出遮蔽版、上傳通路刻意不實作</b>（資料主權）；本項只陳述抽樣器狀態。" +
+            "樣本身份與範圍、計數與遮蔽方法及來源更新時間未獨立驗證；本項未執行抽樣、遮蔽或上傳，" +
+            "MeasuredAtUtc 為本次投影時間，不代表來源更新時間。",
+            "筆", source, FactTrustLevel.Reported, false, at, samples);
     }
 
     // ──────────────────────────── helper ────────────────────────────

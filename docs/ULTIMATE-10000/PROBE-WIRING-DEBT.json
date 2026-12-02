@@ -312,22 +312,6 @@
     "Reason": "R389 擴充掃描命中 Read 成員回傳 ternary／switch expression 的非 null/default 常數分支；尚未核實可達性、來源與六態，不是已確認缺陷、完成能力或核准豁免。"
   },
   {
-    "File": "Services/EngineeringGovernanceFactsService.cs",
-    "Member": "EngineeringGovernanceFactsService.CorpusFact",
-    "Rule": "constant-default-probe",
-    "Fingerprint": "b548dc3207cdc3be8407f02a451770b534c5d5563654d8caf6e52c6f6ca4b1fc",
-    "Status": "pending-review",
-    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
-  },
-  {
-    "File": "Services/EngineeringGovernanceFactsService.cs",
-    "Member": "EngineeringGovernanceFactsService.KnowledgeFact",
-    "Rule": "constant-default-probe",
-    "Fingerprint": "3be955ac6fd4f915765e53fb70039cb152bb295accaedfc815e0aaa78f841b98",
-    "Status": "pending-review",
-    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
-  },
-  {
     "File": "Services/FileSystemVolumeFactsService.cs",
     "Member": "FileSystemVolumeFactsService.RefsFact",
     "Rule": "constant-default-probe",
@@ -929,25 +913,9 @@
   },
   {
     "File": "Services/VisualizationFactsService.cs",
-    "Member": "VisualizationFactsService.ThemeFact",
-    "Rule": "constant-default-probe",
-    "Fingerprint": "0ff2bb8991ca2c381265973ad21f1b9ce5d1c20c7ca4d6c05dca96790cdbd9fb",
-    "Status": "pending-review",
-    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
-  },
-  {
-    "File": "Services/VisualizationFactsService.cs",
     "Member": "VisualizationFactsService.TreeFact",
     "Rule": "constant-default-probe",
     "Fingerprint": "c7a180d9e9e50c35502dfef46a39f7e2e1ec1bd676e003678cc90d3461859895",
-    "Status": "pending-review",
-    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
-  },
-  {
-    "File": "Services/VisualizationFactsService.cs",
-    "Member": "VisualizationFactsService.ZoomFact",
-    "Rule": "constant-default-probe",
-    "Fingerprint": "1d622a66b49513020f37737dcd1a3e545eedd2bcc1527693a8fe77dcb843d926",
     "Status": "pending-review",
     "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
   },

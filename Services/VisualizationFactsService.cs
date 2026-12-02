@@ -97,47 +97,82 @@ public static class VisualizationFactsService
 
     public static HardwareFact RadarFact(DateTimeOffset at, RadarProbe? probe = null)
     {
-        (int Axes, int WithValues)? s;
-        try { s = (probe ?? (() => ReadRadar()))(); }
-        catch { s = null; }
+        const string source = "呼叫端雷達圖摘要提供者（軸範圍／有值定義／來源更新時間未驗證）";
+        HardwareFact Missing(FactAvailability availability, string reason, bool noProvider = false)
+            => new(RadarKey, Cat, "能力雷達圖", "", "",
+                noProvider ? "呼叫端雷達圖摘要提供者（未接入）" : source,
+                FactTrustLevel.Unknown, false, at, null, availability, reason);
+        if (probe is null)
+            return Missing(FactAvailability.NotSupported,
+                "未接入雷達圖摘要提供者；本次未取得能力軸與有值狀態，不能由鍵目錄推定資料覆蓋", noProvider: true);
 
-        if (s is null || s.Value.Axes == 0)
-            return new HardwareFact(RadarKey, Cat, "能力雷達圖", "", "", "CapabilityMatrixService（呈現層）",
-                FactTrustLevel.Unknown, false, at, null, FactAvailability.NotApplicable,
-                "沒有能力矩陣資料——不畫空雷達圖");
+        (int Axes, int WithValues)? s;
+        try { s = probe(); }
+        catch (Exception error)
+        {
+            bool denied = error is UnauthorizedAccessException or System.Security.SecurityException
+                || error is System.Management.ManagementException { ErrorCode: System.Management.ManagementStatus.AccessDenied }
+                || error is System.ComponentModel.Win32Exception { NativeErrorCode: 5 }
+                || error.HResult == unchecked((int)0x80070005);
+            return Missing(denied ? FactAvailability.InsufficientPrivilege : FactAvailability.ReadError,
+                denied ? "雷達圖摘要提供者拒絕存取；未取得可用結果" : "雷達圖摘要提供者讀取失敗；未取得可用結果");
+        }
+
+        if (s is null)
+            return Missing(FactAvailability.NotApplicable, "雷達圖摘要提供者未回傳資料——不畫空雷達圖");
 
         var (axes, withValues) = s.Value;
+        if (axes < 0 || withValues < 0)
+            return Missing(FactAvailability.ReadError, "雷達圖摘要提供者回報負的軸數或有值軸數；拒絕發布計數");
+        if (axes == 0)
+            return Missing(FactAvailability.NotApplicable, "雷達圖摘要提供者回報能力軸為0——不畫空雷達圖");
         return new HardwareFact(RadarKey, Cat, "能力雷達圖",
-            $"能力軸 {axes} 條、有值 {withValues} 條。" +
-            "<b>缺席不讀成不支援</b>（與能力矩陣同口徑）：沒有值的軸在圖上是缺口，不是 0 分——" +
-            "雷達圖是分布呈現，不是評分。",
-            "軸", "能力矩陣（呈現層）", FactTrustLevel.Derived, false, at, withValues);
-    }
-
-    private static (int, int) ReadRadar()
-    {
-        // 有值軸數以事實鍵目錄的 cap.* 為準；呈現層預設回實際可列舉數（此處無橫向依賴 → 0）
-        int cap = FactKeyCatalog.Keys.Count(k => k.StartsWith("cap.", StringComparison.Ordinal));
-        return (cap, cap);
+            $"提供者回報：能力軸 {axes} 條、有值 {withValues} 條。" +
+            "<b>缺席不讀成不支援</b>：沒有值的軸在圖上是缺口，不是 0 分——" +
+            "雷達圖是分布呈現，不是評分。" +
+            "本摘要未獨立取得能力矩陣或驗證軸狀態；軸範圍、有值定義與來源更新時間未驗證，" +
+            "MeasuredAtUtc 為本次投影時間。",
+            "軸", source, FactTrustLevel.Reported, false, at, withValues);
     }
 
     // ── VR-006 歷史圖縮放 ──────────────────────────────────────────────
 
     public static HardwareFact ZoomFact(DateTimeOffset at, ZoomProbe? probe = null)
     {
+        const string source = "呼叫端歷史圖縮放摘要提供者（樣本範圍／視窗定義／來源更新時間未驗證）";
+        HardwareFact Missing(FactAvailability availability, string reason, bool noProvider = false)
+            => new(ZoomKey, Cat, "歷史圖縮放", "", "",
+                noProvider ? "呼叫端歷史圖縮放摘要提供者（未接入）" : source,
+                FactTrustLevel.Unknown, false, at, null, availability, reason);
+        if (probe is null)
+            return Missing(FactAvailability.NotSupported,
+                "未接入歷史圖縮放摘要提供者；本次未取得歷史樣本與縮放狀態，不能確認樣本數為零", noProvider: true);
+
         (int Samples, int MinWindow)? s;
-        try { s = (probe ?? (() => (0, 2)))(); }
-        catch { s = null; }
+        try { s = probe(); }
+        catch (Exception error)
+        {
+            bool denied = error is UnauthorizedAccessException or System.Security.SecurityException
+                || error is System.Management.ManagementException { ErrorCode: System.Management.ManagementStatus.AccessDenied }
+                || error is System.ComponentModel.Win32Exception { NativeErrorCode: 5 }
+                || error.HResult == unchecked((int)0x80070005);
+            return Missing(denied ? FactAvailability.InsufficientPrivilege : FactAvailability.ReadError,
+                denied ? "歷史圖縮放摘要提供者拒絕存取；未取得可用結果" : "歷史圖縮放摘要提供者讀取失敗；未取得可用結果");
+        }
 
         if (s is null)
-            return Unavailable(at, ZoomKey, Cat, "歷史圖縮放", FactAvailability.ReadError, "縮放狀態不可讀");
+            return Missing(FactAvailability.ReadError, "歷史圖縮放摘要提供者未回傳結果；縮放狀態不可讀");
 
         var (samples, minWindow) = s.Value;
+        if (samples < 0 || minWindow < 0)
+            return Missing(FactAvailability.ReadError, "歷史圖縮放摘要提供者回報負的樣本數或最小視窗點數；拒絕發布計數");
         return new HardwareFact(ZoomKey, Cat, "歷史圖縮放",
-            $"可縮放樣本 {samples} 點、最小視窗 {minWindow} 點。" +
+            $"提供者回報：可縮放樣本 {samples} 點、最小視窗 {minWindow} 點。" +
             "縮放是<b>檢視</b>不是重新量測——放大不會增加樣本數；樣本少時縮到底仍看不出趨勢，" +
-            "本項如實陳述樣本量，不假裝放大有意義。",
-            "點", "歷史倉（呈現層）", FactTrustLevel.Reported, false, at, samples);
+            "本項如實陳述樣本量，不假裝放大有意義。" +
+            "本摘要未獨立讀取歷史倉或驗證圖表狀態；樣本範圍、視窗定義與來源更新時間未驗證，" +
+            "MeasuredAtUtc 為本次投影時間。",
+            "點", source, FactTrustLevel.Reported, false, at, samples);
     }
 
     // ── VR-007 多軸對照圖 ──────────────────────────────────────────────
@@ -165,18 +200,37 @@ public static class VisualizationFactsService
 
     public static HardwareFact ThemeFact(DateTimeOffset at, ThemeProbe? probe = null)
     {
+        const string source = "呼叫端圖表主題摘要提供者（圖表範圍／主題定義／來源更新時間未驗證）";
+        HardwareFact Missing(FactAvailability availability, string reason, bool noProvider = false)
+            => new(ThemeKey, Cat, "圖表主題匯出", "", "",
+                noProvider ? "呼叫端圖表主題摘要提供者（未接入）" : source,
+                FactTrustLevel.Unknown, false, at, null, availability, reason);
+        if (probe is null)
+            return Missing(FactAvailability.NotSupported,
+                "未接入圖表主題摘要提供者；本次未取得主題名稱與深淺色狀態，不能以預設值代填", noProvider: true);
+
         (string Name, bool Dark)? s;
-        try { s = (probe ?? (() => ("Default", false)))(); }
-        catch { s = null; }
+        try { s = probe(); }
+        catch (Exception error)
+        {
+            bool denied = error is UnauthorizedAccessException or System.Security.SecurityException
+                || error is System.Management.ManagementException { ErrorCode: System.Management.ManagementStatus.AccessDenied }
+                || error is System.ComponentModel.Win32Exception { NativeErrorCode: 5 }
+                || error.HResult == unchecked((int)0x80070005);
+            return Missing(denied ? FactAvailability.InsufficientPrivilege : FactAvailability.ReadError,
+                denied ? "圖表主題摘要提供者拒絕存取；未取得可用結果" : "圖表主題摘要提供者讀取失敗；未取得可用結果");
+        }
 
         if (s is null)
-            return Unavailable(at, ThemeKey, Cat, "圖表主題匯出", FactAvailability.ReadError, "主題不可讀");
+            return Missing(FactAvailability.ReadError, "圖表主題摘要提供者未回傳結果；主題不可讀");
 
         var (name, dark) = s.Value;
         return new HardwareFact(ThemeKey, Cat, "圖表主題匯出",
-            $"目前主題「{name}」（{(dark ? "深色" : "淺色")}）。" +
-            "主題匯出只產生<b>描述字串</b>，不落檔、不上傳；主題不影響資料——換主題不會改變任何事實值。",
-            "", "主題設定（呈現層）", FactTrustLevel.Reported, false, at, dark ? 1 : 0);
+            $"提供者回報：圖表主題「{name}」（{(dark ? "深色" : "淺色")}）。" +
+            "主題匯出只產生<b>描述字串</b>，不落檔、不上傳；主題不影響資料——換主題不會改變任何事實值。" +
+            "本摘要未獨立讀取或驗證目前圖表／應用主題；名稱、深淺色旗標、圖表範圍與來源更新時間未驗證，" +
+            "MeasuredAtUtc 為本次投影時間。",
+            "", source, FactTrustLevel.Reported, false, at, dark ? 1 : 0);
     }
 
     // ── VR-001 桑基資料流圖 ────────────────────────────────────────────

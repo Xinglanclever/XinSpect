@@ -1,5 +1,7 @@
 # ULTIMATE-10000 候選能力目錄
 
+R569–580 的12處知識／圖表提供者及遙測分位數修正已完成集中回歸：測試／CLI建置exit0（80／6警告、0錯誤），target01實跑540項、539通過／1個舊ledger失敗、0略過，新增三類49＋60＋50＝159/159通過。15個所列輸入前後hash零漂移；按實際export精確移除Knowledge／Corpus／Theme／Zoom四舊身份，ledger123→119、零新增，其餘metadata／順序與13個by-design不變。原始失敗保留，必要收尾另記。來源AST 739服務／1,893 C#／850測試檔／9,168方法；完整全綠基線仍R432–441實跑12,094。來源3.36，不發版／tag；R364 blocked、DWPD暫緩。詳見 ROUND-569-580-GOVERNANCE-VIZ-BATCH-2026-12-02.md。
+
 R555–568 的14處提供者結果、GPU盤點與記憶體設定速率修正已完成集中回歸：測試／CLI建置exit0，target01實跑378項、377通過／1個舊ledger失敗、0略過，新三類52＋63＋15＝130/130通過。18個所列輸入前後hash零漂移；按實際export移除CfgMigrate／I18n兩舊身份，並只更新MemBandwidth既有安全catch的body指紋、保留pending-review與metadata，ledger125→123、無新member/rule。原始失敗保留，必要收尾另記。來源739服務／1,890 C#／847測試檔／9,136方法；完整全綠基線仍R432–441實跑12,094。來源3.36，不發版／tag；R364 blocked、DWPD暫緩。詳見 ROUND-555-568-PROVIDER-RATE-BATCH-2026-12-02.md。
 
 R539–554 的16處EDID CTA解碼與呈現修正已完成集中驗證：測試／CLI建置exit0，target01實跑351/351、0失敗／略過，兩類新案75＋46＝121/121。14個所列輸入前後hash零漂移，scanner／ledger125個精確身份一致，零新增／移除、ledger未寫。來源739服務／1,887 C#／844測試檔／9,105方法；完整全綠基線仍R432–441實跑12,094。本批只補必要收尾、不重跑full。來源3.36，不發版／tag；R364 blocked、DWPD暫緩。詳見 ROUND-539-554-EDID-CTA-BATCH-2026-12-02.md。
