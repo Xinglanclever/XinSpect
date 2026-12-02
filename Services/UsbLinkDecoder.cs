@@ -197,10 +197,10 @@ public static class UsbLinkDecoder
     {
         if (buf.Length < 4 || buf[1] != 3) return null;
 
-        int len = Math.Min(buf[0], buf.Length);
-        if (len < 4) return null;
+        int len = buf[0];
+        if (len < 4 || len > buf.Length || (len & 1) != 0) return null;
 
-        string s = Encoding.Unicode.GetString(buf[2..(len & ~1)]).Trim('\0', ' ', '\t');
+        string s = Encoding.Unicode.GetString(buf[2..len]).Trim('\0', ' ', '\t');
         return string.IsNullOrWhiteSpace(s) ? null : s;
     }
 

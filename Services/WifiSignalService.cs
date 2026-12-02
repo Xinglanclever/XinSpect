@@ -3,13 +3,13 @@ using System.Text;
 
 namespace XinSpect;
 
-/// <summary>一列 Wi-Fi 訊號資訊：介面名稱、SSID、RSSI、速率、認證。頻道 0＝讀不到不猜。</summary>
+/// <summary>一列 Wi-Fi 訊號資訊：介面名稱、SSID、品質換算的約略 RSSI、速率、認證。頻道 0＝讀不到不猜。</summary>
 public sealed record WifiSignalRow(
     string InterfaceName, string Ssid, string Bssid,
     int Rssi, int Channel, string LinkSpeed, string Auth, bool Connected);
 
 /// <summary>
-/// Wi-Fi 即時訊號診斷：Native WiFi API（wlanapi.dll）直讀目前連線的 RSSI／速率／認證。
+/// Wi-Fi 即時訊號診斷：Native WiFi API（wlanapi.dll）讀取連線品質／速率／認證；RSSI 依品質線性換算，並非直接量測。
 /// 原生資料以位元組平移解析，避免 Managed struct layout 差一個 padding 就讀越界。
 /// 全部零特權、不啟動子行程、不上網。
 /// </summary>
@@ -17,7 +17,7 @@ public static class WifiSignalService
 {
     private const int DescriptionChars = 256;
     private const int InterfaceInfoSize = 16 + DescriptionChars * 2 + 4; // 532
-    private const int ConnectionAttributesSize = 608;
+    private const int ConnectionAttributesSize = 604; // state(4) + mode(4) + WCHAR profile[256](512) + association(68) + security(16)
 
     [DllImport("wlanapi.dll", SetLastError = true)]
     private static extern int WlanOpenHandle(uint clientVersion, IntPtr reserved, out uint negotiatedVersion, out IntPtr handle);
@@ -73,18 +73,20 @@ public static class WifiSignalService
                         continue;
                     }
 
-                    if (WlanQueryInterface(h, ref guid, WlanQueryConnection, IntPtr.Zero,
-                        out uint dataSize, out IntPtr connPtr, IntPtr.Zero) != 0 ||
-                        dataSize < ConnectionAttributesSize)
-                    {
-                        if (connPtr != IntPtr.Zero) WlanFreeMemory(connPtr);
-                        continue;
-                    }
+                    int status = WlanQueryInterface(h, ref guid, WlanQueryConnection, IntPtr.Zero,
+                        out uint dataSize, out IntPtr connPtr, IntPtr.Zero);
                     try
                     {
-                        rows.Add(ParseConnection(info.Description, connPtr, h, guid));
+                        if (connPtr == IntPtr.Zero) continue;
+                        var row = ReadConnection(info.Description, status, dataSize, size =>
+                        {
+                            var data = new byte[size];
+                            Marshal.Copy(connPtr, data, 0, size);
+                            return data;
+                        }, () => EnumBssList(h, guid));
+                        if (row is not null) rows.Add(row);
                     }
-                    finally { WlanFreeMemory(connPtr); }
+                    finally { if (connPtr != IntPtr.Zero) WlanFreeMemory(connPtr); }
                 }
             }
             finally { WlanFreeMemory(listPtr); }
@@ -107,30 +109,34 @@ public static class WifiSignalService
         return new(new Guid(guidBytes), description, ReadUInt32(p, 16 + DescriptionChars * 2));
     }
 
-    private static WifiSignalRow ParseConnection(string interfaceName, IntPtr p, IntPtr handle, Guid guid)
+    // The production copy and parser share this status/size gate; injected tests never need native pointers.
+    internal static WifiSignalRow? ReadConnection(string interfaceName, int status, uint dataSize,
+        Func<int, byte[]> copyData, Func<IEnumerable<WifiBssEntry>> readBss)
     {
-        // WLAN_CONNECTION_ATTRIBUTES 開頭是 ULONG state，後面緊接 WLAN_INTERFACE_INFO。
-        int info = 4;
-        int assoc = info + InterfaceInfoSize; // 536
-        int security = assoc + 56;            // 584
-        uint ssidLength = Math.Min(ReadUInt32(p, assoc), 32u);
-        var ssidBytes = new byte[ssidLength];
-        for (uint i = 0; i < ssidLength; i++) ssidBytes[i] = Marshal.ReadByte(p, assoc + 4 + (int)i);
-        string ssid = Encoding.UTF8.GetString(ssidBytes);
-        uint signalQuality = ReadUInt32(p, assoc + 48);
-        uint txRate = ReadUInt32(p, assoc + 52);
-        uint securityEnabled = ReadUInt32(p, security);
-        uint authAlgorithm = ReadUInt32(p, security + 4);
+        if (status != 0 || dataSize < ConnectionAttributesSize) return null;
+        byte[] data = copyData(ConnectionAttributesSize);
+        if (data.Length != ConnectionAttributesSize) return null;
+        if (ReadUInt32(data, 0) is not (1 or 2)) return null;
 
-        // 頻道與 BSSID 來自 BSS list：頻率是量到的、換算是查表公式（WifiBssDecoder），
-        // 找不到對應項就回 0／空——不拿連線名稱或 RSSI 冒充。
-        string bssid = "";
+        // SDK wlanapi.h: state, connection mode, WCHAR profile[256], association@520, security@588.
+        const int assoc = 520;
+        const int security = 588;
+        uint ssidLength = Math.Min(ReadUInt32(data, assoc), 32u);
+        string ssid = Encoding.UTF8.GetString(data, assoc + 4, (int)ssidLength);
+        string bssid = string.Join(":", data.Skip(assoc + 40).Take(6).Select(b => b.ToString("X2")));
+        uint signalQuality = ReadUInt32(data, assoc + 56);
+        if (signalQuality > 100) return null;
+        uint txRate = ReadUInt32(data, assoc + 64);
+        uint securityEnabled = ReadUInt32(data, security);
+        uint authAlgorithm = ReadUInt32(data, security + 8); // bOneXEnabled is at +4, not auth.
+
+        // BSSID is connection evidence. Only a BSS row with that identity may supply its channel.
+        // Same SSID is not proof of the same AP; no match keeps the connection BSSID and unknown channel.
         int channel = 0;
-        foreach (var bss in EnumBssList(handle, guid))
+        foreach (var bss in readBss())
         {
-            if (bss.Ssid == ssid)
+            if (string.Equals(bss.Bssid, bssid, StringComparison.OrdinalIgnoreCase))
             {
-                bssid = bss.Bssid;
                 channel = bss.Channel;
                 break;
             }
@@ -140,7 +146,7 @@ public static class WifiSignalService
             interfaceName,
             ssid,
             bssid,
-            (int)signalQuality - 100,
+            (int)(signalQuality / 2) - 100, // SDK linear interpolation: quality 0..100 -> approximate -100..-50 dBm; integer truncation.
             channel,
             txRate > 0 ? $"{txRate / 1000.0:F0} Mbps" : "—",
             securityEnabled != 0 ? AuthText(authAlgorithm) : "Open",
@@ -150,24 +156,45 @@ public static class WifiSignalService
     /// <summary>列舉 BSS list（現有基地台掃描結果）；無線電關閉或查詢失敗回空——呼叫方以 0／空如實呈現。</summary>
     private static List<WifiBssEntry> EnumBssList(IntPtr handle, Guid guid)
     {
-        var entries = new List<WifiBssEntry>();
         // 參數：pDot11Ssid=null（不過濾）、dot11BssType=infrastructure(1)、bSecurityEnabled=false。
-        if (WlanGetNetworkBssList(handle, ref guid, IntPtr.Zero, 1, false, IntPtr.Zero, out IntPtr listPtr) != 0)
-            return entries;
+        int status = WlanGetNetworkBssList(handle, ref guid, IntPtr.Zero, 1, false, IntPtr.Zero, out IntPtr listPtr);
         try
         {
-            uint count = ReadUInt32(listPtr, 0);
-            IntPtr first = listPtr + 8;
-            for (uint i = 0; i < count; i++)
+            if (listPtr == IntPtr.Zero) return [];
+            return ReadBssList(status, (offset, size) =>
             {
-                var buf = new byte[WifiBssDecoder.EntrySize];
-                Marshal.Copy(first + (int)(i * WifiBssDecoder.EntrySize), buf, 0, buf.Length);
-                if (WifiBssDecoder.DecodeEntry(buf) is { } e) entries.Add(e);
-            }
+                var data = new byte[size];
+                Marshal.Copy(listPtr + offset, data, 0, size);
+                return data;
+            });
         }
-        finally { WlanFreeMemory(listPtr); }
+        finally { if (status == 0 && listPtr != IntPtr.Zero) WlanFreeMemory(listPtr); }
+    }
+
+    // SDK WLAN_BSS_LIST has byte size@0 and item count@4; validate the entire fixed-entry region before any entry copy.
+    internal static List<WifiBssEntry> ReadBssList(int status, Func<int, int, byte[]> copyData)
+    {
+        var entries = new List<WifiBssEntry>();
+        if (status != 0) return entries;
+        byte[] header = copyData(0, 8);
+        if (header.Length != 8) return entries;
+        uint totalSize = ReadUInt32(header, 0);
+        uint count = ReadUInt32(header, 4);
+        if (totalSize < 8 || totalSize > int.MaxValue ||
+            (ulong)count * WifiBssDecoder.EntrySize > totalSize - 8u) return entries;
+        for (uint i = 0; i < count; i++)
+        {
+            int offset = checked(8 + (int)(i * WifiBssDecoder.EntrySize));
+            byte[] data = copyData(offset, WifiBssDecoder.EntrySize);
+            if (data.Length != WifiBssDecoder.EntrySize) return []; // Do not retain a partial inventory.
+            if (WifiBssDecoder.DecodeEntry(data) is not { } entry) return [];
+            entries.Add(entry);
+        }
         return entries;
     }
+
+    private static uint ReadUInt32(byte[] data, int offset)
+        => (uint)(data[offset] | data[offset + 1] << 8 | data[offset + 2] << 16 | data[offset + 3] << 24);
 
     private static uint ReadUInt32(IntPtr p, int offset)
     {
@@ -200,4 +227,3 @@ public static class WifiSignalService
         _ => $"Unknown({auth})",
     };
 }
-

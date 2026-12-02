@@ -40,7 +40,11 @@ public static class BatteryHealthFactsService
     /// 一筆電池樣本：顆數（0＝沒有電池）、以及三個可能沒回報的欄位。
     /// 欄位用可空型別，因為「沒回報」與「回報 0」是不同的斷言。
     /// </summary>
-    public sealed record Sample(int Batteries, long? DesignMwh, long? FullMwh, long? CycleCount);
+    public sealed record Sample(int Batteries, long? DesignMwh, long? FullMwh, long? CycleCount)
+    {
+        // Reader-only scope evidence; the public positional constructor and deconstruction stay intact.
+        internal string? ScalarUnavailableReason { get; init; }
+    }
 
     /// <summary>把樣本攤成四把事實。</summary>
     /// <param name="sample"><c>null</c> 代表讀取本身失敗。</param>
@@ -71,6 +75,20 @@ public static class BatteryHealthFactsService
                 Unavailable(FullKey, "電池滿充容量", "", "mWh", at, FactAvailability.NotApplicable, reason, FactTrustLevel.Unknown),
                 Unavailable(WearKey, "電池損耗", "", "%", at, FactAvailability.NotApplicable, reason, FactTrustLevel.Unknown),
                 Unavailable(CycleKey, "電池循環次數", "", "次", at, FactAvailability.NotApplicable, reason, FactTrustLevel.Unknown),
+            ];
+        }
+
+        if (sample.Batteries > 1 || !string.IsNullOrWhiteSpace(sample.ScalarUnavailableReason))
+        {
+            string reason = sample.ScalarUnavailableReason
+                ?? "偵測到多顆電池；目前健康欄位是單一電池純量，未選取或聚合任一顆，不發布容量、損耗或循環數值。";
+            const string value = "尚未確認（無法建立單一電池範圍）";
+            return
+            [
+                Unavailable(DesignKey, "電池設計容量", value, "mWh", at, FactAvailability.Unknown, reason, FactTrustLevel.Unknown),
+                Unavailable(FullKey, "電池滿充容量", value, "mWh", at, FactAvailability.Unknown, reason, FactTrustLevel.Unknown),
+                Unavailable(WearKey, "電池損耗", value, "%", at, FactAvailability.Unknown, reason, FactTrustLevel.Unknown),
+                Unavailable(CycleKey, "電池循環次數", value, "次", at, FactAvailability.Unknown, reason, FactTrustLevel.Unknown),
             ];
         }
 

@@ -41,7 +41,7 @@ public class NtfsBootSectorFactsTests
         BinaryPrimitives.WriteUInt64LittleEndian(b.AsSpan(0x30, 8), mftLcn);
         BinaryPrimitives.WriteUInt64LittleEndian(b.AsSpan(0x38, 8), mftMirrLcn);
         b[0x40] = unchecked((byte)clustersPerMftRecord);
-        b[0x41] = unchecked((byte)clustersPerIndexBuffer);
+        b[0x44] = unchecked((byte)clustersPerIndexBuffer);
         BinaryPrimitives.WriteUInt64LittleEndian(b.AsSpan(0x48, 8), serial);
         BinaryPrimitives.WriteUInt16LittleEndian(b.AsSpan(0x1FE, 2), endMarker ? (ushort)0xAA55 : (ushort)0);
         return b;
@@ -139,6 +139,25 @@ public class NtfsBootSectorFactsTests
         Assert.Equal(4096L, NtfsBootSectorDecoder.Parse(Sector(clustersPerIndexBuffer: 1))!.BytesPerIndexBuffer);
     }
 
+    [Theory]
+    [InlineData((sbyte)1, 4096L)]
+    [InlineData((sbyte)-12, 4096L)]
+    [InlineData((sbyte)0, null)]
+    public void 索引緩衝區_從0x44取號誌_相鄰保留位元組不影響大小(sbyte indexSize, long? expectedBytes)
+    {
+        byte[] sector = Sector(clustersPerIndexBuffer: indexSize);
+        // NTFS_BOOT: record_size@0x40 + unused6[3] + index_size@0x44 + unused7[3] + serial@0x48.
+        sector[0x41] = 2; sector[0x42] = 0x7F; sector[0x43] = 0xF6;
+        sector[0x45] = 0x55; sector[0x46] = 0xAA; sector[0x47] = 0x33;
+
+        var b = NtfsBootSectorDecoder.Parse(sector)!;
+        Assert.Equal(indexSize, b.ClustersPerIndexBuffer);
+        Assert.Equal(expectedBytes, b.BytesPerIndexBuffer);
+        Assert.Equal((sbyte)-10, b.ClustersPerMftRecord);
+        Assert.Equal(1024L, b.BytesPerMftRecord);
+        Assert.Equal(0x1122334455667788UL, b.VolumeSerialNumber);
+    }
+
     // ── 服務：正常路徑 ──────────────────────────────────────────────────
 
     [Fact]
@@ -156,6 +175,21 @@ public class NtfsBootSectorFactsTests
         Assert.Contains("備份開機磁區在卷尾，本版未讀", f.Value);
         Assert.Contains("卷序號刻意不列", f.Value);
         Assert.Contains("不宣稱", f.Value);
+    }
+
+    [Fact]
+    public void BPB事實_索引緩衝區投影使用0x44而不是保留位元組()
+    {
+        byte[] sector = Sector(clustersPerIndexBuffer: 1);
+        sector[0x41] = 2; sector[0x42] = 0x7F; sector[0x43] = 0xF6;
+        sector[0x45] = 0x55; sector[0x46] = 0xAA; sector[0x47] = 0x33;
+        var f = Bpb(NtfsBootSectorFactsService.Collect(DateTimeOffset.UnixEpoch, Read(sector), Driver()));
+
+        Assert.Equal(FactAvailability.Present, f.Availability);
+        Assert.Equal(2_000_000d, f.NumericValue);
+        Assert.Contains("每索引緩衝區 4096 B（號誌欄 1）", f.Value);
+        Assert.DoesNotContain("每索引緩衝區 8192 B", f.Value);
+        Assert.Contains("每 MFT 記錄 1024 B（號誌欄 -10）", f.Value);
     }
 
     [Fact]

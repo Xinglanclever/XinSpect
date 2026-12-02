@@ -388,3 +388,13 @@ XsRegProbe 握手先確認完整 24 bytes；MSR 必須有完整 frame 且同槽�
 AppCompat 與 EFI signature list 按剩餘長度驗證，先拒絕溢位、過短表頭與非法入口位移，再窄化或索引；保留已驗證前綴與正常欄位。GPU 虛擬顯示摘要只描述本次完整 WMI 列舉的名稱／PNPDeviceID 啟發式，並不驗證實體／虛擬身份；查詢、列舉或清理失敗不冒充成功零。Timer resolution 保留原生 status，僅成功 status 與正 resolution 顯示毫秒；100ns 單位低於 10,000 才是低於 1ms，不據此判定要求程式。
 
 上述合成／注入回歸驗證對應邏輯，不代表真 WMI、COM、韌體、驅動或全平台硬體矩陣已驗收。
+
+## 讀取格式、量與來源身份（R442–455）
+
+PMBus 的 READ_VOUT 依來源實際提供且受支援的 VOUT_MODE 以 Linear16 解讀，不以 Linear11 猜值。核心 DPC／ISR 的最大值取同一列之和；idle 聚合排除計數倒退的樣本分母。USB 字串描述元只在宣告長度為偶數且未超出實收區域時解讀。
+
+BatteryHealth 的單一 scalar 只在單電池、各可用類別為唯一非空且相同 InstanceName 時投影；多電池、重複或缺乏身份不混合容量與循環值。scope 未確認時維持 Unknown、非空狀態與 null numeric；真正循環0仍有效。這不是跨時刻原子快照或新硬體採集器。
+
+Wi-Fi 連線品質換算的 RSSI 是約值（quality/2−100 dBm），不是直接量測；畫面以約值符號與既有說明揭露。只有目前 association 的 BSSID 可提供對應 channel，同 SSID 不能證成同 AP。原生回覆狀態、604-byte connection 與 BSS 整批結構界限在複製前驗證；未新增漫遊新鮮度或任意原生指標安全保證。
+
+NTFS index-record 大小由 boot sector 的0x44欄位取得，與0x40的MFT編碼分開。CXL CEDT Type1 CFMWS 固定區、目標陣列及編碼交錯路數按來源解讀；截斷、不支援或校驗錯誤為 ReadError／null numeric，不把已解碼前綴冒充完整零／完整數量。有效視窗只是 Reported 韌體宣告，不能代表 online 記憶體或完整 CXL 硬體支援；原 HwSuppVer 相容屬性沒有對應 CFMWS 來源，明示不可用。

@@ -122,7 +122,7 @@ public static class CoreTimeDecoder
         }
         if (regressed == cur.Length) return "—（所有計數器都回退，取樣不可信，不做推論）";
 
-        double perLpPerSec = sum / (double)cur.Length / seconds;
+        double perLpPerSec = sum / (double)(cur.Length - regressed) / seconds;
         string note = regressed > 0 ? $"（{regressed} 顆的計數器回退，已排除）" : "";
         return $"平均每顆邏輯處理器每秒閒置 {perLpPerSec / 1e6:N1} 百萬週期{note}；"
              + "單位是 TSC 週期而非時間，反映閒置時的實際時脈，不能與上表的百分比互相換算。";
@@ -146,7 +146,7 @@ public static class CoreTimeDecoder
                  + $"DPC 最高 {dpc.Name}（{dpc.DpcPercent:0.00}%）・"
                  + $"中斷最高 {isr.Name}（{isr.InterruptPercent:0.00}%）。";
 
-        double worst = dpc.DpcPercent + isr.InterruptPercent;
+        double worst = rows.Max(r => r.DpcPercent + r.InterruptPercent);
         if (worst >= 10.0)
             s += "⚠ 單顆的 DPC＋中斷合計已超過一成，通常代表某個驅動的中斷處理過長——"
                + "可用「DPC／ISR 延遲排行」卡片找出是哪個驅動。";

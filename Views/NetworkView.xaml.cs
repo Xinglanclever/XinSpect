@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Controls;
 namespace XinSpect;
 public partial class NetworkView : UserControl { public NetworkView() => InitializeComponent();
@@ -8,7 +8,7 @@ public partial class NetworkView : UserControl { public NetworkView() => Initial
         WifiRows.ItemsSource = rows.Select(r => new
         {
             r.InterfaceName, r.Ssid, r.LinkSpeed, r.Auth,
-            RssiText = r.Connected ? $"{r.Rssi} dBm" : "—",
+            RssiText = r.Connected ? $"≈{r.Rssi}" : "—",
             ChannelText = r.Channel > 0 ? r.Channel.ToString() : "—",
             QualityText = r.Connected ? WifiSignalService.Interpret(r.Rssi) : "未連線",
         }).ToList();

@@ -36,16 +36,23 @@ public class WifiBssDecoderTests
     public void BSS項目_金標向量_依wlanapih手算()
     {
         // 手算 WLAN_BSS_ENTRY（offset 依 wlanapi.h）：
-        // 0: uSSIDLength=6、4..10 "HomeAP"；48..54 BSSID；64: lRssi=-58；68: uLinkQuality=72；
-        // 96: ulChCenterFrequency=5180000 kHz。
+        // Windows SDK 10.0.26100.0 wlanapi.h:516–536: ULONG uPhyId@36 (not ULONGLONG).
+        // SSID@0(36), BSSID@40, RSSI@56, quality@60, center frequency@92 (kHz).
+        // Distinct adjacent fields make the former shared wrong offsets fail this vector.
         var entry = new byte[WifiBssDecoder.EntrySize];
         WriteU32(entry, 0, 6);
         System.Text.Encoding.UTF8.GetBytes("HomeAP").CopyTo(entry, 4);
         byte[] bssid = [0x9A, 0x3B, 0x8F, 0xC3, 0xC8, 0x32];
-        bssid.CopyTo(entry, 48);
-        WriteI32(entry, 64, -58);
-        WriteU32(entry, 68, 72);
-        WriteU32(entry, 96, 5180000);
+        WriteU32(entry, 36, 0x11223344);
+        bssid.CopyTo(entry, 40);
+        WriteU32(entry, 48, 1); // BSS type, not BSSID.
+        WriteU32(entry, 52, 7); // PHY type, not BSSID.
+        WriteI32(entry, 56, -58);
+        WriteU32(entry, 60, 72);
+        WriteU32(entry, 64, 0x00640001); // In-reg-domain/beacon bytes, not RSSI.
+        WriteU32(entry, 68, 99); // Alignment bytes, not link quality.
+        WriteU32(entry, 92, 5180000);
+        WriteU32(entry, 96, 1); // Rate-set length, not center frequency.
 
         var e = WifiBssDecoder.DecodeEntry(entry);
         Assert.NotNull(e);
@@ -59,12 +66,13 @@ public class WifiBssDecoderTests
     [Fact]
     public void BSS項目_過短拒解_頻率不明頻道歸零_SSID截斷到32()
     {
-        Assert.Null(WifiBssDecoder.DecodeEntry(new byte[99]));
+        Assert.Null(WifiBssDecoder.DecodeEntry(new byte[95]));
+        Assert.NotNull(WifiBssDecoder.DecodeEntry(new byte[96]));
 
         var unmapped = new byte[WifiBssDecoder.EntrySize];
         WriteU32(unmapped, 0, 3);
         System.Text.Encoding.UTF8.GetBytes("abc").CopyTo(unmapped, 4);
-        WriteU32(unmapped, 96, 2400000); // 頻段外
+        WriteU32(unmapped, 92, 2400000); // 頻段外
         var e = WifiBssDecoder.DecodeEntry(unmapped);
         Assert.NotNull(e);
         Assert.Equal(0, e!.Channel);     // 換不出頻道不猜

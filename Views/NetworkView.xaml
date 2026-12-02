@@ -157,7 +157,7 @@
                         </StackPanel>
                     </Grid>
                     <TextBlock Style="{StaticResource FieldLabel}" Margin="0,4,0,6" TextWrapping="Wrap"
-                               Text="Native WiFi API 直讀 RSSI／速率／認證類型。RSSI 解讀：-30 極佳・-55 良好・-67 可用・-75 偏弱。"/>
+                               Text="Native WiFi API 讀取連線品質／速率／認證類型。RSSI 欄位單位為 dBm；≈ 表示依品質值線性換算的約值，並非直接量測。RSSI 解讀：-30 極佳・-55 良好・-67 可用・-75 偏弱。"/>
                     <ItemsControl x:Name="WifiRows">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
@@ -168,7 +168,7 @@
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Style="{StaticResource FieldLabel}" Text="{Binding InterfaceName}" TextTrimming="CharacterEllipsis"/>
                                     <TextBlock Grid.Column="1" Style="{StaticResource FieldValue}" Text="{Binding Ssid}"/>
-                                    <TextBlock Grid.Column="2" Style="{StaticResource FieldValue}" Text="{Binding RssiText}" HorizontalAlignment="Right" FontFamily="Consolas"/>
+                                    <TextBlock Grid.Column="2" Style="{StaticResource FieldValue}" Text="{Binding RssiText}" HorizontalAlignment="Right" FontFamily="Consolas" ToolTip="RSSI 約值（dBm）：由 Native WiFi 連線品質線性換算，並非直接量測。"/>
                                     <TextBlock Grid.Column="3" Style="{StaticResource FieldValue}" Text="{Binding ChannelText}" HorizontalAlignment="Right" FontFamily="Consolas"/>
                                     <TextBlock Grid.Column="4" Style="{StaticResource FieldValue}" Text="{Binding LinkSpeed}" HorizontalAlignment="Right"/>
                                     <TextBlock Grid.Column="5" Style="{StaticResource FieldValue}" Text="{Binding Auth}" HorizontalAlignment="Right"/>

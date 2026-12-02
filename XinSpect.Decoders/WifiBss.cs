@@ -8,8 +8,8 @@ public sealed record WifiBssEntry(string Ssid, string Bssid, int Rssi, uint Link
 /// <summary>
 /// WLAN_BSS_ENTRY 的純解碼器（ITER44）：頻道由 BSS list 的中心頻率換算——頻率是量到的、
 /// 換算是查表公式，兩步都有據；頻率落在任何等差之外就回 0（呼叫方顯示 —，不猜）。
-/// 佈局依 wlanapi.h 手算：sizeof=360（DOT11_SSID 36＋uPhyId 8 對齊到 40＋BSSID 48＋RSSI 64＋
-/// LinkQuality 68＋中心頻率 96，單位 kHz）。
+/// 佈局依 Windows SDK 10.0.26100.0 wlanapi.h：sizeof=360（DOT11_SSID 36＋ULONG uPhyId@36＋
+/// BSSID@40＋RSSI@56＋LinkQuality@60＋中心頻率@92，單位 kHz）。
 /// </summary>
 public static class WifiBssDecoder
 {
@@ -17,16 +17,16 @@ public static class WifiBssDecoder
     public const int EntrySize = 360;
 
     /// <summary>解單一 BSS 項目。緩衝過短（不足解到中心頻率欄）回 null。</summary>
-    [SpecRef("Microsoft wlanapi.h：WLAN_BSS_ENTRY 佈局（sizeof=360）——dot11Ssid(DOT11_SSID 36)＋uPhyId(ULONGLONG 對齊 offset 40)＋dot11Bssid(6, offset 48)＋lRssi(offset 64)＋uLinkQuality(offset 68)＋ulChCenterFrequency(offset 96, kHz)")]
+    [SpecRef("Microsoft Windows SDK 10.0.26100.0 wlanapi.h:516–536：WLAN_BSS_ENTRY sizeof=360；dot11Ssid(DOT11_SSID 36)、uPhyId(ULONG, offset 36)、dot11Bssid(6, offset 40)、lRssi(offset 56)、uLinkQuality(offset 60)、ulChCenterFrequency(offset 92, kHz)")]
     public static WifiBssEntry? DecodeEntry(byte[] entry)
     {
-        if (entry.Length < 100) return null;
+        if (entry.Length < 96) return null;
         uint ssidLen = Math.Min(ReadU32(entry, 0), 32);
         string ssid = Encoding.UTF8.GetString(entry, 4, (int)ssidLen).TrimEnd('\0');
-        string bssid = $"{entry[48]:X2}:{entry[49]:X2}:{entry[50]:X2}:{entry[51]:X2}:{entry[52]:X2}:{entry[53]:X2}";
-        int rssi = BitConverter.ToInt32(entry, 64);
-        uint quality = ReadU32(entry, 68);
-        int channel = CenterFrequencyToChannel(ReadU32(entry, 96)) ?? 0;
+        string bssid = $"{entry[40]:X2}:{entry[41]:X2}:{entry[42]:X2}:{entry[43]:X2}:{entry[44]:X2}:{entry[45]:X2}";
+        int rssi = unchecked((int)ReadU32(entry, 56));
+        uint quality = ReadU32(entry, 60);
+        int channel = CenterFrequencyToChannel(ReadU32(entry, 92)) ?? 0;
         return new WifiBssEntry(ssid, bssid, rssi, quality, channel);
     }
 

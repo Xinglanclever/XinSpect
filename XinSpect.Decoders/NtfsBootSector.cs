@@ -86,7 +86,9 @@ public static class NtfsBootSectorDecoder
         + "0x15 u8 媒體描述符／0x18 u16 每磁軌扇區／0x1A u16 磁頭數／0x1C u32 隱藏扇區／"
         + "0x24 u32 0x00800080（NTFS 標記）／0x28 u64 總扇區／0x30 u64 MFT 起始 LCN／"
         + "0x38 u64 MFTMirr 起始 LCN／0x40 i8 每 MFT 記錄叢數（負值＝2^|n| 位元組）／"
-        + "0x41 i8 每索引緩衝區叢數／0x48 u64 卷序號／0x50 u32 校驗和欄／0x1FE u16 0xAA55 結尾標記；小端序。"
+        + "0x44 i8 每索引緩衝區叢數／0x48 u64 卷序號／0x50 u32 校驗和欄／0x1FE u16 0xAA55 結尾標記；小端序。"
+        + "索引欄位交叉核對：Linux NTFS3 fs/ntfs3/ntfs.h 的 NTFS_BOOT（2026-12-02），"
+        + "record_size@0x40 後保留 3B、index_size@0x44 後保留 3B、serial_num@0x48。"
         + "界線＝只解 BPB，0x54 起的開機碼不解析；0x50 的校驗規則本版不宣稱（本機五個 NTFS 卷都是 0）")]
     public static NtfsBootSectorInfo? Parse(byte[] sector)
     {
@@ -104,7 +106,7 @@ public static class NtfsBootSectorDecoder
         ulong mftLcn = BinaryPrimitivesReadU64(sector, 0x30);
         ulong mftMirrLcn = BinaryPrimitivesReadU64(sector, 0x38);
         sbyte clustersPerMft = unchecked((sbyte)sector[0x40]);
-        sbyte clustersPerIndex = unchecked((sbyte)sector[0x41]);
+        sbyte clustersPerIndex = unchecked((sbyte)sector[0x44]);
         ulong serial = BinaryPrimitivesReadU64(sector, 0x48);
         uint checksum = BinaryPrimitivesReadU32(sector, 0x50);
         bool endMarker = BinaryPrimitivesReadU16(sector, 0x1FE) == 0xAA55;

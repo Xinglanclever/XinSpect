@@ -75,30 +75,40 @@ public static class PsuPmbusFactsService
         double? vin = r.VinRaw is { } v1 ? PmbusDecoder.DecodeLinear11(v1) : null;
         double? pout = r.PoutRaw is { } p1 ? PmbusDecoder.DecodeLinear11(p1) : null;
         double? temp = r.TempRaw is { } t1 ? PmbusDecoder.DecodeLinear11(t1) : null;
-        double? vout = r.VoutRaw is { } v2
-            ? (r.VoutModeRaw is { } mode && PmbusDecoder.DecodeVoutModeExponent(mode) is { } exp
-                ? PmbusDecoder.DecodeLinear16(v2, exp)
-                : PmbusDecoder.DecodeLinear11(v2))
+        double? vout = null;
+        string? voutReason = null;
+        if (r.VoutRaw is { } v2)
+        {
+            if (r.VoutModeRaw is not { } mode)
+                voutReason = "READ_VOUT 已回應，但 VOUT_MODE 未回應，無法確認電壓編碼";
+            else if (PmbusDecoder.DecodeVoutModeExponent(mode) is { } exp)
+                vout = PmbusDecoder.DecodeLinear16(v2, exp);
+            else
+                voutReason = $"VOUT_MODE 0x{mode:X2} 模式未支援，未解碼 READ_VOUT";
+        }
+        string? voutRaw = r.VoutRaw is { } raw2
+            ? r.VoutModeRaw is { } modeRaw
+                ? $"0x{raw2:X4}（VOUT_MODE 0x{modeRaw:X2}）"
+                : $"0x{raw2:X4}（VOUT_MODE 未回應）"
             : null;
 
         return
         [
             Fact("psu.pmbus.vin", "輸入電壓 READ_VIN", vin, " V", r.VinRaw is { } ? $"0x{r.VinRaw:X4}" : null, source, note, at),
-            Fact("psu.pmbus.vout", "輸出電壓 READ_VOUT", vout, " V",
-                r.VoutRaw is { } raw2 ? $"0x{raw2:X4}（VOUT_MODE 0x{r.VoutModeRaw:X2}）" : null, source, note, at),
+            Fact("psu.pmbus.vout", "輸出電壓 READ_VOUT", vout, " V", voutRaw, source, note, at, voutReason),
             Fact("psu.pmbus.pout", "輸出功率 READ_POUT", pout, " W", r.PoutRaw is { } ? $"0x{r.PoutRaw:X4}" : null, source, note, at),
             Fact("psu.pmbus.temp1", "溫度 READ_TEMPERATURE_1", temp, " °C", r.TempRaw is { } ? $"0x{r.TempRaw:X4}" : null, source, note, at),
         ];
     }
 
     private static HardwareFact Fact(string key, string name, double? value, string unit,
-        string? raw, string source, string note, DateTimeOffset at) =>
+        string? raw, string source, string note, DateTimeOffset at, string? unavailableReason = null) =>
         value is { } v
             ? new HardwareFact(key, Category, name, $"{v:0.###}{unit}" + note, unit.Trim(),
                 source + (raw is { } ? $"；原始 {raw}" : ""), FactTrustLevel.Measured, false, at, v)
-            : new HardwareFact(key, Category, name, "—（命令未回應）" + note, unit.Trim(),
-                source, FactTrustLevel.Unknown, false, at, null, FactAvailability.ReadError,
-                raw is null ? "該命令 NAK" : "解碼失敗");
+            : new HardwareFact(key, Category, name, (raw is null ? "—（命令未回應）" : "—（無法解碼）") + note, unit.Trim(),
+                source + (raw is { } ? $"；原始 {raw}" : ""), FactTrustLevel.Unknown, false, at, null, FactAvailability.ReadError,
+                unavailableReason ?? (raw is null ? "該命令 NAK" : "解碼失敗"));
 
     private static IReadOnlyList<HardwareFact> NotApplicable(string reason) =>
     [
@@ -150,9 +160,9 @@ public sealed class PsuPmbusTransport(ISmbusIo io, uint ioBase, int timeoutMs = 
             if ((sts.Value & StsIntr) != 0)
             {
                 if ((sts.Value & StsErrorMask) != 0) return null;
-                byte d0 = io.In(ioBase + HstD0) ?? 0;
+                if (io.In(ioBase + HstD0) is not { } d0) return null;
                 if (!word) return d0;
-                byte d1 = io.In(ioBase + HstD1) ?? 0;
+                if (io.In(ioBase + HstD1) is not { } d1) return null;
                 return (ushort)(d0 | (d1 << 8));
             }
             if (sw.ElapsedMilliseconds > timeoutMs)
