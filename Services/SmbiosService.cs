@@ -371,16 +371,9 @@ public sealed class SmbiosService
         Processor.Add(new SmbiosRow("製造商", OrDash(s.GetString(s.ByteAt(0x07)))));
         Processor.Add(new SmbiosRow("版本", OrDash(s.GetString(s.ByteAt(0x10)))));
         uint extClk = s.WordAt(0x12), max = s.WordAt(0x14), cur = s.WordAt(0x16);
-        if (max > 0) Processor.Add(new SmbiosRow("標稱最大時脈", $"{max} MHz"));
-        if (cur > 0) Processor.Add(new SmbiosRow("目前時脈", $"{cur} MHz"));
+        if (max > 0) Processor.Add(new SmbiosRow("插槽支援最高時脈", $"{max} MHz"));
+        if (cur > 0) Processor.Add(new SmbiosRow("開機時處理器時脈", $"{cur} MHz"));
         else if (extClk > 0) Processor.Add(new SmbiosRow("外部時脈", $"{extClk} MHz"));
-        if (s.Length < 0x28) return;
-        if (ProcessorCount(s, 0x23, 0x2A) is { } core)
-            Processor.Add(new SmbiosRow("核心數", core.ToString()));
-        if (ProcessorCount(s, 0x24, 0x2C) is { } enabled)
-            Processor.Add(new SmbiosRow("啟用核心數", enabled.ToString()));
-        if (ProcessorCount(s, 0x25, 0x2E) is { } threads)
-            Processor.Add(new SmbiosRow("執行緒數", threads.ToString()));
         if (s.Length >= 0x23)
         {
             var serial = OrDash(s.GetString(s.ByteAt(0x20)));
@@ -388,6 +381,13 @@ public sealed class SmbiosService
             if (serial != "—") Processor.Add(new SmbiosRow("序號", serial));
             if (part != "—") Processor.Add(new SmbiosRow("型號", part));
         }
+        if (s.Length < 0x28) return;
+        if (ProcessorCount(s, 0x23, 0x2A) is { } core)
+            Processor.Add(new SmbiosRow("核心數", core.ToString()));
+        if (ProcessorCount(s, 0x24, 0x2C) is { } enabled)
+            Processor.Add(new SmbiosRow("啟用核心數", enabled.ToString()));
+        if (ProcessorCount(s, 0x25, 0x2E) is { } threads)
+            Processor.Add(new SmbiosRow("執行緒數", threads.ToString()));
     }
 
     // Type 4 counts are bytes; FFh selects a separate extended WORD, never the adjacent byte.

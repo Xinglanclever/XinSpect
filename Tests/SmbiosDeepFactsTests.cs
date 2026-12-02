@@ -135,13 +135,15 @@ public sealed class SmbiosDeepFactsTests
     }
 
     [Fact]
-    public void 有表但缺某型別_該項標NotApplicable而非0()
+    public void 有表但缺某型別_依來源標示而非推定沒有硬體()
     {
         var facts = SmbiosDeepFactsService.Collect(At, () => [Type0("AMI", "2.31", "09/14/2024")]);
 
         Assert.Equal("1/4", facts.Single(f => f.Key == "sb.type03.count").Value);
         Assert.Equal(FactAvailability.NotApplicable, facts.Single(f => f.Key == "sb.psu").Availability);
-        Assert.Equal(FactAvailability.NotApplicable, facts.Single(f => f.Key == "sb.mctl").Availability);
+        Assert.Equal(FactAvailability.Unknown, facts.Single(f => f.Key == "sb.mctl").Availability);
+        Assert.Null(facts.Single(f => f.Key == "sb.mctl").NumericValue);
+        Assert.Contains("不代表沒有 BMC", facts.Single(f => f.Key == "sb.mctl").UnavailableReason);
         Assert.Equal("0", facts.Single(f => f.Key == "sb.slot.count").Value);
     }
 
@@ -214,6 +216,11 @@ public sealed class SmbiosDeepFactsTests
         return s;
     }
 
-    private static SmbiosStruct OemStrings(string[] strings) => new(11, 11, new byte[0x05], strings);
+    private static SmbiosStruct OemStrings(string[] strings)
+    {
+        var s = new SmbiosStruct(11, 11, new byte[0x05], strings);
+        s.Data[0x04] = checked((byte)strings.Length);
+        return s;
+    }
 
 }

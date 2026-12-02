@@ -451,3 +451,11 @@ BIOS／系統／底板按對應字串欄位比較，不比較拼接顯示。沒�
 Type4 Family FEh需完整Family2 WORD@28h，短欄明示不可解，不以escape或partial值冒充家族。Type7舊0Fh基本前綴可發布既有明細，選用欄各自驗界；Installed Size真正0表示未安裝，缺少FFFFh所需擴充欄仍為未提供。這是韌體宣告，不是CPUID大小或拓撲驗證。
 
 Type3最短09h，Version@06h與Serial@07h在該舊前綴已存在；短列只使機箱鍵ReadError，缺結構仍沿既有缺席政策，敏感標記保持。Type43完整最短1Fh含OEM DWORD@1Bh，短於此值拒解；有效零OEM仍合法，不表示TPM已可用或值得信任。
+
+## SMBIOS 母集合與來源時點（R528–538）
+
+Type17合法15h早期格式可提供容量／寬度，不由較晚Part Number欄決定是否納入。已知空槽、正容量與未解容量分開；任一相關列容量未解，不發布精確完整count／total。此VerifyFact入口省略必要fact，現有驗機規則自然給Unread。缺身份字串不以佔位符變成混批或重複序號證據；真實literal、速度最大值、Type16 scope及正面ECC證據保持。否定ECC需完整母集合及全部有效寬度。
+
+觀察到短Type9不等於沒有插槽；四個slot／M.2鍵局部ReadError／null numeric，不發布倖存子集的完整明細。Type11需完整Count欄且與實際string-set一致，混合壞列不提供完整count／清單成功，OEM清單Sensitive保持。未提供Type42只代表缺這種host-interface宣告，不推無BMC；Unknown與null numeric不新增native或Type38解碼。
+
+直接UI的Type4 serial20h／part22h在合法23h已存在，不受28h counts門檻阻擋。Max Speed標示插槽支援上限，Current Speed標示開機時處理器速度；來源皆韌體自述，不代表即時動態頻率或CPU自身最大能力認證。

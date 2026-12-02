@@ -26,6 +26,9 @@ public static class SmbiosDeepFactsService
     /// <summary>M.2／U.2 的插槽型別碼（SMBIOS 規格：0x14–0x17 M.2、0x1F／0x20／0x24／0x25 SFF-8639 U.2）。</summary>
     private static readonly byte[] M2SlotCodes = [0x14, 0x15, 0x16, 0x17, 0x1F, 0x20, 0x24, 0x25];
 
+    [SpecRef("SMBIOS DSP0134 3.8.0 §7.10 Table 44：Type 9 最早格式長度 0Ch；短列不能支持完整插槽或 M.2／U.2 總數。")]
+    [SpecRef("SMBIOS DSP0134 3.8.0 §7.12 Table 56：Type 11 Count BYTE@04h 為字串數；至少須有 05h 格式並核對實際字串區。")]
+    [SpecRef("SMBIOS DSP0134 3.8.0 §7.39／§7.43：未共用其他協定的 IPMI 可用 Type 38 或 Type 42 表示；缺 Type 42 不等於缺 BMC。")]
     public static IReadOnlyList<HardwareFact> Collect(DateTimeOffset at, Func<IReadOnlyList<SmbiosStruct>>? structsProbe = null)
     {
         IReadOnlyList<SmbiosStruct> structs;
@@ -49,15 +52,23 @@ public static class SmbiosDeepFactsService
             Type03Summary(byType), "", "SMBIOS Type 0/1/2/3", FactTrustLevel.Measured, false, at));
 
         // ── SB-002 Type 9 插槽 ───────────────────────────────────────────
-        var slots = byType.TryGetValue(9, out var s9) ? s9.Where(s => s.Length >= 0x0C).ToList() : [];
+        var slotRecords = byType.TryGetValue(9, out var s9) ? s9 : [];
+        var slots = slotRecords.Where(s => s.Length >= 0x0C).ToList();
+        bool slotsIncomplete = slots.Count != slotRecords.Count;
+        string? slotReason = slotsIncomplete
+            ? "Type 9 有格式長度短於最小 0x0C 的記錄；系統插槽與 M.2／U.2 盤點不完整，不以有效子集當完整總數"
+            : null;
+        var slotAvailability = slotsIncomplete ? FactAvailability.ReadError : FactAvailability.Present;
+        var slotTrust = slotsIncomplete ? FactTrustLevel.Unknown : FactTrustLevel.Measured;
         facts.Add(new HardwareFact("sb.slot.count", Category, "系統插槽數",
-            slots.Count.ToString(CultureInfo.InvariantCulture), "個", "SMBIOS Type 9", FactTrustLevel.Measured, false, at, slots.Count));
+            slotsIncomplete ? "" : slots.Count.ToString(CultureInfo.InvariantCulture), "個", "SMBIOS Type 9", slotTrust, false, at,
+            slotsIncomplete ? null : (double?)slots.Count, slotAvailability, slotReason));
         facts.Add(new HardwareFact("sb.slot.summary", Category, "系統插槽明細",
-            slots.Count > 0
+            slotsIncomplete ? "" : slots.Count > 0
                 ? string.Join("；", slots.Take(12).Select(s =>
                     $"{Str(s, 0x04)}（{SmbiosService.SlotTypeName(s.ByteAt(0x05))}／{SmbiosService.SlotWidthName(s.ByteAt(0x06))}／{SmbiosService.SlotUsageName(s.ByteAt(0x07))}）"))
                 : "（SMBIOS 未列任何插槽——不代表沒有，部分主機板 Type 9 留空）",
-            "", "SMBIOS Type 9", FactTrustLevel.Measured, false, at));
+            "", "SMBIOS Type 9", slotTrust, false, at, null, slotAvailability, slotReason));
 
         // ── SB-003 Type 17 記憶體裝置 ────────────────────────────────────
         var dimms = byType.TryGetValue(17, out var s17) ? s17.Where(s => s.Length >= 0x15).ToList() : [];
@@ -84,17 +95,26 @@ public static class SmbiosDeepFactsService
                     + "；型別相依中段無長度欄（dmidecode 亦註明不可靠），故只出介面型別",
                 "", "SMBIOS Type 42 位移 0x04", FactTrustLevel.Measured, false, at, (long)mctl.Count));
         else
-            facts.Add(new HardwareFact("sb.mctl", Category, "管理控制器主機介面", "", "",
+            facts.Add(new HardwareFact("sb.mctl", Category, "管理控制器主機介面",
+                "未提供可用 Type 42，無法確認管理控制器主機介面", "",
                 "SMBIOS Type 42", FactTrustLevel.Unknown, false, at, null,
-                FactAvailability.NotApplicable, "本機 SMBIOS 無 Type 42（無 BMC／管理控制器）"));
+                FactAvailability.Unknown, "SMBIOS 未提供可用 Type 42；此來源無法確認管理控制器主機介面，不代表沒有 BMC／管理控制器"));
 
         // ── SB-005 Type 11 OEM 字串（可能夾帶識別碼→Sensitive） ──────────
-        var oem = byType.TryGetValue(11, out var s11) ? s11.SelectMany(s => s.Strings).Where(x => x.Length > 0).ToList() : [];
+        var oemRecords = byType.TryGetValue(11, out var s11) ? s11 : [];
+        bool oemIncomplete = oemRecords.Any(s => s.Length < 0x05 || s.ByteAt(0x04) != s.Strings.Length);
+        string? oemReason = oemIncomplete
+            ? "Type 11 有缺少 Count@0x04 或 Count 與字串區數量不一致的記錄；OEM 字串盤點不完整，不以有效子集當完整總數"
+            : null;
+        var oem = oemIncomplete ? [] : oemRecords.SelectMany(s => s.Strings).Where(x => x.Length > 0).ToList();
+        var oemAvailability = oemIncomplete ? FactAvailability.ReadError : FactAvailability.Present;
+        var oemTrust = oemIncomplete ? FactTrustLevel.Unknown : FactTrustLevel.Measured;
         facts.Add(new HardwareFact("sb.oem.count", Category, "OEM 字串數",
-            oem.Count.ToString(CultureInfo.InvariantCulture), "條", "SMBIOS Type 11", FactTrustLevel.Measured, false, at, oem.Count));
+            oemIncomplete ? "" : oem.Count.ToString(CultureInfo.InvariantCulture), "條", "SMBIOS Type 11", oemTrust, false, at,
+            oemIncomplete ? null : (double?)oem.Count, oemAvailability, oemReason));
         facts.Add(new HardwareFact("sb.oem.list", Category, "OEM 字串",
-            oem.Count > 0 ? string.Join(" | ", oem) : "（無）", "",
-            "SMBIOS Type 11（可能夾帶機器識別碼，標為敏感）", FactTrustLevel.Measured, true, at));
+            oemIncomplete ? "" : oem.Count > 0 ? string.Join(" | ", oem) : "（無）", "",
+            "SMBIOS Type 11（可能夾帶機器識別碼，標為敏感）", oemTrust, true, at, null, oemAvailability, oemReason));
 
         // ── SB-006 Type 39 電源供應 ──────────────────────────────────────
         var psus = byType.TryGetValue(39, out var s39) ? s39.Where(s => s.Length >= 0x10).ToList() : [];
@@ -110,13 +130,13 @@ public static class SmbiosDeepFactsService
         // ── SB-015 M.2／U.2 槽位對照 ─────────────────────────────────────
         var m2 = slots.Where(s => M2SlotCodes.Contains(s.ByteAt(0x05))).ToList();
         facts.Add(new HardwareFact("sb.m2slot.count", Category, "M.2／U.2 槽位數",
-            m2.Count.ToString(CultureInfo.InvariantCulture), "個", "SMBIOS Type 9 插槽型別碼（0x14–0x17、0x1F/0x20/0x24/0x25）",
-            FactTrustLevel.Measured, false, at, m2.Count));
+            slotsIncomplete ? "" : m2.Count.ToString(CultureInfo.InvariantCulture), "個", "SMBIOS Type 9 插槽型別碼（0x14–0x17、0x1F/0x20/0x24/0x25）",
+            slotTrust, false, at, slotsIncomplete ? null : (double?)m2.Count, slotAvailability, slotReason));
         facts.Add(new HardwareFact("sb.m2slot.summary", Category, "M.2／U.2 槽位明細",
-            m2.Count > 0
+            slotsIncomplete ? "" : m2.Count > 0
                 ? string.Join("；", m2.Select(s => $"{Str(s, 0x04)}（{SmbiosService.SlotTypeName(s.ByteAt(0x05))}／{SmbiosService.SlotUsageName(s.ByteAt(0x07))}）"))
                 : "（未偵測到——部分主機板不在 Type 9 列出 M.2，缺列不代表沒有）",
-            "", "SMBIOS Type 9 插槽型別碼", FactTrustLevel.Measured, false, at));
+            "", "SMBIOS Type 9 插槽型別碼", slotTrust, false, at, null, slotAvailability, slotReason));
 
         return facts;
     }

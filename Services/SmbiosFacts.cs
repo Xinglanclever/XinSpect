@@ -17,6 +17,7 @@ namespace XinSpect;
 public static class SmbiosFacts
 {
     // Type 17（Memory Device）欄位位移
+    private const int DimmMinimumLength = 0x15; // SMBIOS 2.1 的完整早期格式區
     private const int DimmSize = 0x0C;          // word：bit15 0＝MB、1＝KB；0x7FFF＝改看擴充容量
     private const int DimmSpeed = 0x15;         // word：標稱速度 MT/s
     private const int DimmManufacturer = 0x17;  // 字串索引
@@ -39,16 +40,24 @@ public static class SmbiosFacts
         var list = new List<VerifyFact>();
         var all = structs as IList<SmbiosStruct> ?? structs.ToList();
 
-        // 只算真的插了模組的（容量為 0 的 Type 17 是空插槽）
-        var dimms = all.Where(s => s.Type == 17 && s.Length > DimmPart && SizeMiB(s) > 0).ToList();
+        // 先區分已知空槽、已知容量與未解列；後段身分欄位不是母集合的門檻。
+        var devices = all.Where(s => s.Type == 17)
+            .Select(s => (Struct: s, Size: SizeMiB(s))).ToList();
+        var dimms = devices.Where(d => d.Size is > 0).Select(d => d.Struct).ToList();
+        bool populationKnown = devices.All(d => d.Size.HasValue);
         if (dimms.Count > 0)
         {
-            list.Add(Number(FactId.DimmCount, dimms.Count, "", "SMBIOS Type 17 逐筆計數（容量非 0）", now));
-            list.Add(Strings(FactId.DimmManufacturers, dimms, DimmManufacturer, now));
-            list.Add(Strings(FactId.DimmSerials, dimms, DimmSerial, now));
-            list.Add(Strings(FactId.DimmPartNumbers, dimms, DimmPart, now));
-            list.Add(Number(FactId.DimmSizeTotalMiB, dimms.Sum(SizeMiB), "MiB",
-                $"SMBIOS Type 17 +0x{DimmSize:X2}／+0x{DimmExtendedSize:X2} 加總", now));
+            if (populationKnown)
+                list.Add(Number(FactId.DimmCount, dimms.Count, "", "SMBIOS Type 17 逐筆計數（容量非 0）", now));
+            if (Strings(FactId.DimmManufacturers, dimms, DimmManufacturer, now, populationKnown) is { } makers)
+                list.Add(makers);
+            if (Strings(FactId.DimmSerials, dimms, DimmSerial, now, populationKnown) is { } serials)
+                list.Add(serials);
+            if (Strings(FactId.DimmPartNumbers, dimms, DimmPart, now, populationKnown) is { } parts)
+                list.Add(parts);
+            if (populationKnown)
+                list.Add(Number(FactId.DimmSizeTotalMiB, devices.Sum(d => d.Size!.Value), "MiB",
+                    $"SMBIOS Type 17 +0x{DimmSize:X2}／+0x{DimmExtendedSize:X2} 加總", now));
 
             // 一台機器可能插著速度不同的模組；取最高的當「標稱」，因為那才是被降下來的那一邊。
             uint rated = dimms.Max(d => SmbiosService.EffectiveSpeed(d, DimmSpeed, 0x54));
@@ -93,7 +102,7 @@ public static class SmbiosFacts
         if (widthKnown.Count > 0)
         {
             bool eccBits = widthKnown.Any(d => d.WordAt(DimmTotalWidth) > d.WordAt(DimmDataWidth));
-            if (eccBits || widthKnown.Count == dimms.Count)
+            if (eccBits || (populationKnown && widthKnown.Count == dimms.Count))
                 list.Add(Number(FactId.MemEccBitsPresent, eccBits ? 1 : 0, "",
                     $"SMBIOS Type 17 +0x{DimmTotalWidth:X2} 總寬度 vs +0x{DimmDataWidth:X2} 資料寬度", now));
         }
@@ -102,27 +111,39 @@ public static class SmbiosFacts
 
     /// <summary>
     /// Type 17 +0x0C 的容量：bit15 為 0 時單位是 MB、為 1 時是 KB；
-    /// 值為 0x7FFF 代表容量放在 +0x1C 的擴充欄位（單位 MB）；0 或 0xFFFF 代表空插槽／未知。
+    /// 值為 0x7FFF 代表容量放在 +0x1C 的擴充欄位（單位 MB）；0 是已知空槽，null 是未解。
     /// </summary>
-    private static double SizeMiB(SmbiosStruct d)
+    private static double? SizeMiB(SmbiosStruct d)
     {
-        if (d.Length <= DimmSize + 1) return 0;
+        if (d.Length < DimmMinimumLength) return null;
         ushort raw = d.WordAt(DimmSize);
-        if (raw == 0 || raw == 0xFFFF) return 0;
-        if (raw == 0x7FFF) return d.Length > DimmExtendedSize + 3 ? d.DwordAt(DimmExtendedSize) & 0x7FFFFFFF : 0;
-        return (raw & 0x8000) != 0 ? (raw & 0x7FFF) / 1024.0 : raw;
+        if (raw == 0) return 0;
+        if (raw == 0xFFFF) return null;
+        if (raw == 0x7FFF)
+        {
+            if (d.Length <= DimmExtendedSize + 3) return null;
+            uint extended = d.DwordAt(DimmExtendedSize) & 0x7FFFFFFF;
+            return extended > 0 ? extended : null;
+        }
+        double size = (raw & 0x8000) != 0 ? (raw & 0x7FFF) / 1024.0 : raw;
+        return size > 0 ? size : null;
     }
 
-    /// <summary>逐條模組的字串以豎線相連；讀不到的那一條寫「—」，位置仍保留，條數才對得起模組數。</summary>
-    private static VerifyFact Strings(FactId id, List<SmbiosStruct> dimms, int offset, DateTime now)
+    /// <summary>逐條字串保留位置；任一模組缺欄位或值就省略該身份事實，不讓佔位符進入判定。</summary>
+    private static VerifyFact? Strings(FactId id, List<SmbiosStruct> dimms, int offset,
+        DateTime now, bool populationKnown)
     {
-        var parts = dimms.Select(d =>
+        var parts = new List<string>();
+        foreach (var d in dimms)
         {
+            if (d.Length <= offset) return null;
             string s = (d.GetString(d.ByteAt(offset)) ?? "").Trim();
-            return s.Length > 0 ? s : "—";
-        });
+            if (s.Length == 0) return null;
+            parts.Add(s);
+        }
         return new(id, FactCatalog.Name(id), string.Join("|", parts), null, "",
-            FactSource.Smbios, $"SMBIOS Type 17 +0x{offset:X2}（字串索引）", false,
+            FactSource.Smbios, $"SMBIOS Type 17 +0x{offset:X2}（字串索引）"
+                + (populationKnown ? "" : "；僅已知正容量模組，容量母集合未完整"), false,
             FactTrust.FirmwareReported, now);
     }
 
