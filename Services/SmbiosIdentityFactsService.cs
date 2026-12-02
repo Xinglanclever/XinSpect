@@ -193,11 +193,16 @@ public static class SmbiosIdentityFactsService
 
     // ── Type 3：機箱 ────────────────────────────────────────────────────
 
+    [SpecRef("SMBIOS DSP0134 3.8.0 §7.4 Table 16：Type 3 的 SMBIOS 2.0 長度 09h，2.1+ 最小 0Dh；Version@06h、Serial Number@07h。此 probe 無版本資訊，保留 legacy 09h。")]
     private static HardwareFact Type3(DateTimeOffset at, SmbiosStruct? s)
     {
-        if (s is null || s.Length < 0x06)
+        if (s is null)
             return Missing(ChassisKey, "機箱資訊", at,
                 "SMBIOS 未提供 Type 3——沒有它，「這是不是機架式」少一個來源");
+        if (s.Length < 0x09)
+            return new HardwareFact(ChassisKey, Category, "機箱資訊", "", "", "SMBIOS Type 3",
+                FactTrustLevel.Unknown, true, at, null, FactAvailability.ReadError,
+                $"Type 3 長度 {s.Length} bytes，短於 SMBIOS 2.0 最小 0x09——如實拒解，不猜");
 
         var parts = new List<string>();
         Add(parts, "廠商", Str(s, 0x04));
@@ -207,8 +212,8 @@ public static class SmbiosIdentityFactsService
         parts.Add($"型別 {typeName}");
         if ((types & 0x80) != 0) parts.Add("機箱鎖存在");
 
-        if (s.Length > 0x08) Add(parts, "版本", Str(s, 0x06));
-        if (s.Length > 0x09) Add(parts, "序號", Str(s, 0x07));
+        Add(parts, "版本", Str(s, 0x06));
+        Add(parts, "序號", Str(s, 0x07));
 
         return new HardwareFact(ChassisKey, Category, "機箱資訊", string.Join("／", parts), "",
             "SMBIOS Type 3（廠商@0x04、型別@0x05 bit7 鎖、版本@0x06、序號@0x07）",

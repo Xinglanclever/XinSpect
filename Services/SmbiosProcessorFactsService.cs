@@ -69,7 +69,7 @@ public static class SmbiosProcessorFactsService
         facts.Add(procs.Count > 0
             ? new HardwareFact(ProcKey, Category, "處理器明細", DescribeProcessors(procs), "",
                 Source4 + "（Socket Designation@0x04、Manufacturer@0x07、Family@0x06、"
-                + "Max Speed@0x14、Core Count@0x23、Thread Count@0x25）",
+                + "Family 2@0x28、Max Speed@0x14、Core Count@0x23、Thread Count@0x25）",
                 FactTrustLevel.Measured, false, at, null, FactAvailability.Present,
                 "這是主機板廠填的欄位，不是 CPUID 讀到的規格——"
                 + "與 OS／CPUID 的差異是三個來源並列的事實，不是哪一個錯了")
@@ -78,7 +78,7 @@ public static class SmbiosProcessorFactsService
                 "沒有 Type 4 可描述"));
 
         // ── Type 7 快取 ──────────────────────────────────────────────────
-        var caches = byType.TryGetValue(7, out var s7) ? s7.Where(s => s.Length >= 0x13).ToList() : [];
+        var caches = byType.TryGetValue(7, out var s7) ? s7.Where(s => s.Length >= 0x0F).ToList() : [];
         facts.Add(new HardwareFact(CacheCountKey, Category, "SMBIOS 宣告的快取數",
             caches.Count.ToString(CultureInfo.InvariantCulture), "個", Source7,
             FactTrustLevel.Measured, false, at, caches.Count,
@@ -116,10 +116,13 @@ public static class SmbiosProcessorFactsService
             string vendor = $"{Str(s, 0x07)} {Str(s, 0x10)}".Trim();
             if (vendor.Length > 0) fields.Add(vendor);
 
-            // Family 是位元組代碼（0x01 其他、0x02 未知、0xB3 起是規格列舉）；
-            // 取不到有意義的名字時如實報代碼，不猜。
+            // FEh 是 Family 2 的指示，不是處理器家族；只有完整 WORD 才讀取。
             byte family = s.Length > 0x06 ? s.ByteAt(0x06) : (byte)0;
-            fields.Add($"家族 0x{family:X2}");
+            fields.Add(family == 0xFE
+                ? s.Length >= 0x2A
+                    ? $"家族 0x{s.WordAt(0x28):X4}"
+                    : "家族未提供（FEh 指示 Family 2，但欄位不足）"
+                : $"家族 0x{family:X2}");
 
             if (SmbiosService.ProcessorCount(s, 0x23, 0x2A) is { } cores)
                 fields.Add($"{cores} 核");
@@ -157,9 +160,14 @@ public static class SmbiosProcessorFactsService
             fields.Add($"L{(config & 0x07) + 1}");
 
             ushort legacySize = s.WordAt(0x09);
-            long installed = legacySize == 0xFFFF && s.Length >= 0x1B
-                ? DecodeExtendedCacheSize(s.DwordAt(0x17)) : DecodeCacheSize(legacySize);
-            fields.Add(installed > 0 ? $"{installed / 1024} KiB" : "大小未提供");
+            uint? extendedSize = legacySize == 0xFFFF && s.Length >= 0x1B
+                ? s.DwordAt(0x17) : null;
+            long installed = extendedSize is { } rawExtended
+                ? DecodeExtendedCacheSize(rawExtended) : DecodeCacheSize(legacySize);
+            // 只有原始欄位的 literal 0 表示未安裝；缺少擴充欄位不能當成零。
+            fields.Add(legacySize == 0 || extendedSize == 0
+                ? "未安裝快取"
+                : installed > 0 ? $"{installed / 1024} KiB" : "大小未提供");
 
             if (s.Length > 0x12)
             {
@@ -174,7 +182,7 @@ public static class SmbiosProcessorFactsService
 
     /// <summary>
     /// 解快取大小：bit15 為粒度旗標——<b>1 表示單位是 64 KiB，0 表示單位是 1 KiB</b>。
-    /// 回傳位元組數；0 代表未提供。
+    /// 回傳位元組數；0 表示沒有可換算的正大小，呼叫端另分辨未安裝與缺欄位。
     /// </summary>
     internal static long DecodeCacheSize(ushort raw)
     {

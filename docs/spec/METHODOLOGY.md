@@ -443,3 +443,11 @@ Type45的UINT64_MAX映像大小為未知，合法零顯示0 bytes。關聯handle
 Type2／3允許多筆，重複handle與0／1／32 singleton仍檢查。Type7參照最短前綴為0Fh，較長只描述長度差，不證明較新韌體、未解碼欄位或decoder越界。既有cache詳細producer仍有13h門檻，非本批補齊。
 
 Type39最短10h、Type41最短0Bh。已觀察但短於門檻的列不可當成缺席，也不可令合法倖存子集發布完整數量／合計；只使受影響家族ReadError／Unknown信任／null numeric，合法明細明示部分保留。另一家族及全合法行為保持，未將舊sb.psu單鍵納入或宣稱全表驗證。這些是韌體宣告與格式政策，不是硬體量測或平台認證。
+
+## SMBIOS 對應欄位與版本前綴（R517–527）
+
+BIOS／系統／底板按對應字串欄位比較，不比較拼接顯示。沒有共同欄位或一致的共同欄仍缺對側欄時，維持Unknown／無從對照；真實成對差異保留。CPU邏輯數量不是一致旗標，scalar1不得計入文字一致摘要；未改CPU觀察或既有四組noBasis口徑。
+
+Type4 Family FEh需完整Family2 WORD@28h，短欄明示不可解，不以escape或partial值冒充家族。Type7舊0Fh基本前綴可發布既有明細，選用欄各自驗界；Installed Size真正0表示未安裝，缺少FFFFh所需擴充欄仍為未提供。這是韌體宣告，不是CPUID大小或拓撲驗證。
+
+Type3最短09h，Version@06h與Serial@07h在該舊前綴已存在；短列只使機箱鍵ReadError，缺結構仍沿既有缺席政策，敏感標記保持。Type43完整最短1Fh含OEM DWORD@1Bh，短於此值拒解；有效零OEM仍合法，不表示TPM已可用或值得信任。

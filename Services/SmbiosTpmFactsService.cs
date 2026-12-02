@@ -39,6 +39,7 @@ public static class SmbiosTpmFactsService
     public const string SpecVersionKey = "sb.tpmdev.spec";
     public const string StateKey = "sb.tpmdev.state";
 
+    [SpecRef("SMBIOS DSP0134 3.8.0 §7.44 Table 126：Type 43 Length=1Fh，OEM-defined DWORD@1Bh，固定格式須完整至1Eh。")]
     public static IReadOnlyList<HardwareFact> Collect(DateTimeOffset at,
         Func<IReadOnlyList<SmbiosStruct>>? structsProbe = null)
     {
@@ -60,10 +61,10 @@ public static class SmbiosTpmFactsService
                 + "只代表這一個來源沒有陳述（虛擬機與部分筆電不填這一項）",
                 FactAvailability.NotApplicable);
 
-        // Description@0x12、Characteristics QWORD@0x13，最後一個位元組是 0x1A。
-        if (tpm.Length < 0x1B)
+        // Table 126 的固定格式含 OEM-defined DWORD@0x1B，必須完整至 0x1E。
+        if (tpm.Length < 0x1F)
             return Na(at,
-                $"Type 43 長度 {tpm.Length} bytes，短於本解碼器所需的最小 0x1B——如實拒解，不猜",
+                $"Type 43 長度 {tpm.Length} bytes，短於 DSP0134 Table 126 所需的最小 0x1F——如實拒解，不猜",
                 FactAvailability.ReadError);
 
         string vendor = System.Text.Encoding.ASCII.GetString(tpm.Data, 0x04, 4).TrimEnd('\0', ' ');

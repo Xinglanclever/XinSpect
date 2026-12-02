@@ -179,7 +179,7 @@ public class SmbiosProcessorFactsTests
     }
 
     [Fact]
-    public void 快取大小_零代表未提供而不是零快取()
+    public void 快取大小_無正大小時保留零值供呼叫端分辨()
     {
         Assert.Equal(0L, SmbiosProcessorFactsService.DecodeCacheSize(0));
         Assert.Equal(0L, SmbiosProcessorFactsService.DecodeCacheSize(0xFFFF));
@@ -231,13 +231,13 @@ public class SmbiosProcessorFactsTests
     }
 
     [Fact]
-    public void 快取大小未提供時要說未提供而不是零()
+    public void 快取安裝大小為零時要說未安裝()
     {
         var facts = SmbiosProcessorFactsService.Collect(At,
             () => [Cache("L2 Cache", level: 2, rawSize: 0, assoc: 0x05, lineSize: 64)]);
         var c = facts.Single(f => f.Key == SmbiosProcessorFactsService.CacheKey);
 
-        Assert.Contains("大小未提供", c.Value);
+        Assert.Contains("未安裝快取", c.Value);
         Assert.DoesNotContain("0 KiB", c.Value);
     }
 

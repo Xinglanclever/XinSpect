@@ -80,7 +80,7 @@ public class SmbiosTpmFactsTests
 
         Assert.Equal(FactAvailability.ReadError, s.Availability);
         Assert.Contains("如實拒解，不猜", s.UnavailableReason);
-        var minimum = new byte[0x1B];
+        var minimum = new byte[0x1F];
         System.Text.Encoding.ASCII.GetBytes("AMD ").CopyTo(minimum, 4);
         minimum[8] = 2;
         var valid = SmbiosTpmFactsService.Collect(At, () => [Struct(43, minimum)]);

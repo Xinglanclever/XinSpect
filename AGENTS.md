@@ -1,5 +1,7 @@
 # XinSpect Agent Instructions
 
+R517–527 的11處SMBIOS欄位比對、處理器／快取與機箱／TPM格式修正已完成集中驗證：測試／CLI建置exit0，target01實跑519/519、0失敗／略過，三類新案24＋12＋24＝60/60。19個所列輸入前後hash零漂移，scanner／ledger125個精確身份一致，零新增／移除、ledger未寫。來源739服務／1,882 C#／839測試檔／9,035方法；完整全綠基線仍R432–441實跑12,094。本批只補必要收尾、不重跑full。來源3.36，不發版／tag；R364 blocked、DWPD暫緩。詳見 ROUND-517-527-SMBIOS-CROSS-FORMAT-BATCH-2026-12-02.md。
+
 R507–516 的10處SMBIOS Type45大小／關聯／盤點、結構政策及Type39／41短資料修正已完成集中驗證：測試／CLI建置exit0，target01實跑286/286、0失敗／略過，三類新案32＋9＋19＝60/60。18個所列輸入前後hash零漂移，scanner／ledger125個精確身份完全一致，零新增／移除、ledger未寫。來源739服務／1,879 C#／836測試檔／9,008方法；完整全綠基線仍R432–441的12,094。本批只補必要收尾守門、不重跑full。來源3.36，不發版／tag；R364 blocked、DWPD暫緩。詳見 ROUND-507-516-SMBIOS-POLICY-BATCH-2026-12-02.md。
 
 R497–506 的10處USB請求／速度級別／缺值摘要及SMBIOS Type17序號計數修正已完成集中驗證：測試／CLI建置exit0，target01實跑347/347、0失敗／略過，含USB新25與Type17新20案。18個所列輸入前後hash零漂移；scanner／ledger身份125完全一致，零新增／移除。來源739服務／1,876 C#／833測試檔／8,985方法；完整全綠基線仍R432–441的12,094。本批只補必要收尾守門，不重跑full。來源3.36，不發版／tag；R364 blocked、DWPD暫緩。詳見 ROUND-497-506-USB-SERIAL-TRUTH-BATCH-2026-12-02.md。

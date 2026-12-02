@@ -170,8 +170,12 @@ public static class SmbiosCrossFactsService
     private static HardwareFact Compare(DateTimeOffset at, string key, string name,
         string? smbiosA, string? smbiosB, string? osA, string? osB)
     {
-        bool hasSmbios = !string.IsNullOrWhiteSpace(smbiosA) || !string.IsNullOrWhiteSpace(smbiosB);
-        bool hasOs = !string.IsNullOrWhiteSpace(osA) || !string.IsNullOrWhiteSpace(osB);
+        bool hasSmbiosA = !string.IsNullOrWhiteSpace(smbiosA);
+        bool hasSmbiosB = !string.IsNullOrWhiteSpace(smbiosB);
+        bool hasOsA = !string.IsNullOrWhiteSpace(osA);
+        bool hasOsB = !string.IsNullOrWhiteSpace(osB);
+        bool hasSmbios = hasSmbiosA || hasSmbiosB;
+        bool hasOs = hasOsA || hasOsB;
 
         if (!hasSmbios && !hasOs)
             return new HardwareFact(key, Category, name, "兩邊都沒有值", "", Source,
@@ -192,7 +196,20 @@ public static class SmbiosCrossFactsService
 
         string sText = Join(smbiosA, smbiosB);
         string oText = Join(osA, osB);
-        bool same = string.Equals(sText, oText, StringComparison.OrdinalIgnoreCase);
+        // Join is display-only: corresponding fields retain their identities.
+        bool different =
+            (hasSmbiosA && hasOsA
+                && !string.Equals(smbiosA!.Trim(), osA!.Trim(), StringComparison.OrdinalIgnoreCase))
+            || (hasSmbiosB && hasOsB
+                && !string.Equals(smbiosB!.Trim(), osB!.Trim(), StringComparison.OrdinalIgnoreCase));
+        bool incomplete = hasSmbiosA != hasOsA || hasSmbiosB != hasOsB;
+
+        if (!different && incomplete)
+            return new HardwareFact(key, Category, name, $"SMBIOS：{sText}；WMI：{oText}",
+                "", Source, FactTrustLevel.Measured, false, at, null, FactAvailability.Unknown,
+                "對應欄位有一邊未提供值——無從對照整組；缺值不代表不一致");
+
+        bool same = !different;
 
         return new HardwareFact(key, Category, name,
             same ? $"兩邊一致：{sText}" : $"SMBIOS：{sText}；WMI：{oText}",
@@ -266,7 +283,8 @@ public static class SmbiosCrossFactsService
         // HardwareFact intentionally removes numeric values from Unknown facts.
         // Count explicit two-sided disagreements from their reason, not from a numeric
         // sentinel that the six-state model correctly discards.
-        int agreed = parts.Count(p => p.Availability == FactAvailability.Present && p.NumericValue == 1);
+        int agreed = parts.Count(p => p.Key != CpuCountKey
+            && p.Availability == FactAvailability.Present && p.NumericValue == 1);
         int disagreed = parts.Count(p => p.Availability == FactAvailability.Unknown
             && p.UnavailableReason?.StartsWith("兩邊不同", StringComparison.Ordinal) == true);
         int comparable = agreed + disagreed;
