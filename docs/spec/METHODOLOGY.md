@@ -418,3 +418,12 @@ TBS PC Client log先驗legacy SpecID03，再按LE Event2及宣告digestSizes走�
 全log摘要與PCR比對不把失敗前綴當成功；非空前綴直方圖可保留，但明示只是部分觀察。EventData null表示舊constructor未保留payload，已知empty則是非null空陣列。保留public positional API，不保證record equality／序列化形狀完全相同。
 
 PCR0普通locality0 seed全零；有效且先於PCR0 extend的唯一StartupLocality3以seed末byte3表示。畸形、晚到、重複或未保留metadata不猜，locality4／H-CRTM不在本模型。只比較static PCR0–15的可用子集，不重建PCR16–23的reset／DRTM生命週期。不可比較與實讀失敗分態，沒有可比較值不發布Present零；比較結果不等於安全、事件完整性或入侵判斷。未執行真TBS／硬體矩陣或新增TPM寫入。
+
+
+## 來源身份與範圍（R483–496）
+
+AER選用來源取+34h的兩個16-bit欄位，以Root Error Status received旗標及可支持的Root Port／RCEC證據判定；來源0可以有效。來源訊息不等於本地UES／CES非零，+38h不作第二個來源。未知版本只抑制本版不支持的選用來源，不冒充完整規格驗證。
+
+NVMe宣告／APST與所選row及generation綁定，切換或替換inventory立即撤銷；舊read／measure／progress不發布到新選擇。服務作業仍保有busy直至其await完成，失效不等於底層原生I/O硬取消。仍依WPF caller-thread慣例；row-session身份不能證明同一PhysicalDrive槽位未曾hotplug替換。
+
+SMBIOS Type19逐列驗0Fh基本長度、成對sentinel及1Fh擴充欄，再驗起訖。unsigned超出既有signed-long模型明示NotSupported，格式錯誤為ReadError，不clamp成零。decimal保留inclusive大小與加總；壞列不納入且列明排除，全部壞列不輸出成功零合計。範圍合計含重疊，不是OS可用容量或實體拓撲驗證。

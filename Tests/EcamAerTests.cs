@@ -89,7 +89,7 @@ public sealed class EcamAerTests
         var mmio = new EcamFakeMmio(EcamBase, new Dictionary<ulong, byte[]>
         {
             [Dev(0, 2, 0)] = DevicePage(vendorDevice: 0x12348086u, aerOffset: 0x100, uncorr: 0x4000, corr: 0x0001,
-                uncSource: 0x0200, corrSource: 0x0308),
+                uncSource: 0x0200, corrSource: 0x0308, pcieType: 4),
         });
         var facts = EcamAerService.Collect(mmio, new ListAcpi([McfgTable()]), At);
 
@@ -97,8 +97,8 @@ public sealed class EcamAerTests
         Assert.Equal(FactAvailability.Present, aer.Availability);
         Assert.Contains("完成逾時", aer.Value);
         Assert.Contains("接收器錯誤", aer.Value);
-        Assert.Contains("第一未修正來源：02:00.0（Root Port 專用）", aer.Value);
-        Assert.Contains("第一可修正來源：03:01.0（Root Port 專用）", aer.Value);
+        Assert.Contains("第一未修正來源：02:00.0（Root Port／RCEC 接收訊息）", aer.Value);
+        Assert.Contains("第一可修正來源：03:01.0（Root Port／RCEC 接收訊息）", aer.Value);
         Assert.Contains("0x100", aer.Value);
 
         var scan = facts.Single(x => x.Key == "pcieaer.scan");
@@ -244,7 +244,7 @@ public sealed class EcamAerTests
     }
 
     private static byte[] DevicePage(uint vendorDevice, int? aerOffset, uint uncorr, uint corr,
-        uint? uncSource = null, uint? corrSource = null)
+        uint? uncSource = null, uint? corrSource = null, byte pcieType = 0)
     {
         var page = new byte[4096];
         BitConverter.GetBytes(vendorDevice).CopyTo(page, 0x00);
@@ -254,8 +254,14 @@ public sealed class EcamAerTests
             BitConverter.GetBytes(0x00010001u).CopyTo(page, off);
             BitConverter.GetBytes(uncorr).CopyTo(page, off + 0x04); // Uncorrectable Error Status
             BitConverter.GetBytes(corr).CopyTo(page, off + 0x10);   // Correctable Error Status
-            if (uncSource is { } us) BitConverter.GetBytes(us).CopyTo(page, off + 0x34);
-            if (corrSource is { } cs) BitConverter.GetBytes(cs).CopyTo(page, off + 0x38);
+            page[0x0E] = pcieType == 4 ? (byte)1 : (byte)0; // Root Port uses the bridge header
+            page[0x06] = 0x10; page[0x34] = 0x40; page[0x40] = 0x10; // standard PCIe capability
+            BitConverter.GetBytes((ushort)((pcieType << 4) | 2)).CopyTo(page, 0x42);
+            uint rootStatus = (corrSource.HasValue ? 1u : 0u) | (uncSource.HasValue ? 4u : 0u);
+            BitConverter.GetBytes(rootStatus).CopyTo(page, off + 0x30);
+            uint sources = ((uncSource ?? 0) & 0xFFFF) << 16 | ((corrSource ?? 0) & 0xFFFF);
+            BitConverter.GetBytes(sources).CopyTo(page, off + 0x34);
+            BitConverter.GetBytes(0xDEADBEEFu).CopyTo(page, off + 0x38); // TLP prefix, not a second Source ID
         }
         return page;
     }

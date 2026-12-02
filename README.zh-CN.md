@@ -172,15 +172,15 @@ xsc --lang zh-T             # 界面语言（繁體中文）
 | XAML 文件（含对话框与控件） | 87 | `ls Views/*.xaml` |
 | 说明条目 | 287 | `Nav/HelpCatalog.cs` 的 `Entries` 成员数 |
 | 服务文件 | 739 | `find Services -name '*.cs' \| wc -l` |
-| 全局 C# 文件 | 1,871 | 遍历 `*.cs`，排除构建、发布、工作与依赖目录 |
+| 全局 C# 文件 | 1,874 | 遍历 `*.cs`，排除构建、发布、工作与依赖目录 |
 | 最近一次完整测试 | 12,094 | R432–441 开发树完整回归（2026-12-02）实跑结果 |
 | 项目测试基线 | 12,094（`TestSuiteBaseline.ProjectTests`） | `Tests/TestSuiteBaseline.cs` |
 | 运行期测试案例 | 12,094（`TestSuiteBaseline.ProjectTests`） | R432–441 开发树完整回归（2026-12-02）；方法数另列 |
-| 测试文件与方法 | 828 个测试文件；8,001 个 Fact（含 7 个 FsCheck Property）＋920 个 Theory＝8,921 个方法 | 文件及方法数按源码目录与 AST 计数，不换算成运行期案例 |
+| 测试文件与方法 | 831 个测试文件；8,021 个 Fact（含 7 个 FsCheck Property）＋938 个 Theory＝8,959 个方法 | 文件及方法数按源码目录与 AST 计数，不换算成运行期案例 |
 | CLI Execute case 标签 | 54 | `grep -c 'case "' XinSpectCli/Program.cs` |
 | 版本记录 | 141 | `Nav/ChangelogCatalog.cs` 的 `Entries` 成员数 |
 
-源码快照（2026-12-02，本机开发树）：739 个服务文件、1,871 个 C# 文件、828 个测试文件；public instance 测试方法为 8,001 个 Fact（含 7 个 FsCheck Property）及 920 个 Theory，共 8,921 个。方法数来自源码 AST，不换算为运行期案例或 ULTIMATE-10000 完成率；12,094 为 R432–441 开发树最近一次完整回归实跑案例数，测试案例与源码规模分别计数。
+源码快照（2026-12-02，本机开发树）：739 个服务文件、1,874 个 C# 文件、831 个测试文件；public instance 测试方法为 8,021 个 Fact（含 7 个 FsCheck Property）及 938 个 Theory，共 8,959 个。方法数来自源码 AST，不换算为运行期案例或 ULTIMATE-10000 完成率；12,094 为 R432–441 开发树最近一次完整回归实跑案例数，测试案例与源码规模分别计数。
 
 **这张表不能证明什么。** 1,225 是硬件、操作系统、安全、诊断、来源与治理等项目的整体目录数，不是 1,225 项硬件读值。
 

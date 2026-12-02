@@ -145,15 +145,15 @@ public static class EcamAerService
     private static string AerText(AerStatus st, int aerOffset)
     {
         var parts = new List<string>();
+        if (st.UncorrectableStatus == 0 && st.CorrectableStatus == 0)
+            parts.Add("本地狀態：無未修正、無可修正錯誤");
         if (st.UncorrectableStatus != 0) parts.Add($"未修正：{Bits(st.UncorrectableStatus, UncorrectableNames)}");
         if (st.CorrectableStatus != 0) parts.Add($"可修正：{Bits(st.CorrectableStatus, CorrectableNames)}");
         if (st.FirstUncorrectableSourceId is { } uncSource)
-            parts.Add($"第一未修正來源：{SourceIdText(uncSource)}（Root Port 專用）");
+            parts.Add($"第一未修正來源：{SourceIdText(uncSource)}（Root Port／RCEC 接收訊息）");
         if (st.FirstCorrectableSourceId is { } corrSource)
-            parts.Add($"第一可修正來源：{SourceIdText(corrSource)}（Root Port 專用）");
-        string body = parts.Count == 0
-            ? $"AER @0x{aerOffset:X}：無未修正、無可修正錯誤"
-            : $"AER @0x{aerOffset:X}：" + string.Join("；", parts);
+            parts.Add($"第一可修正來源：{SourceIdText(corrSource)}（Root Port／RCEC 接收訊息）");
+        string body = $"AER @0x{aerOffset:X}：" + string.Join("；", parts);
         return body + "（唯讀；本工具未清除 RW1CS 旗標）";
     }
 

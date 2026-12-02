@@ -53,9 +53,16 @@ public static class SmbiosMemoryMapFactsService
     /// </summary>
     private const string RangePrefix = "sb.memmap.";
 
-    /// <summary>一段映射位址。<paramref name="Unusable"/>＝規格要用的擴充欄位不存在，如實標、不換算。</summary>
+    /// <summary>格式無效與本版不支援分開；None 也保留舊六欄建構者的相容性。</summary>
+    public enum MappedRangeFailureKind { None, Malformed, Unsupported }
+
+    /// <summary>一段映射位址。Unusable 時位址欄是不可發布的佔位值，原因由 additive metadata 說明。</summary>
     public sealed record MappedRange(long StartBytes, long EndBytes, ushort ArrayHandle,
-        byte PartitionWidth, bool UsedExtended, bool Unusable);
+        byte PartitionWidth, bool UsedExtended, bool Unusable)
+    {
+        public MappedRangeFailureKind FailureKind { get; init; }
+        public string? FailureReason { get; init; }
+    }
 
     public static IReadOnlyList<HardwareFact> Collect(DateTimeOffset at,
         Func<IReadOnlyList<SmbiosStruct>>? structsProbe = null)
@@ -97,20 +104,23 @@ public static class SmbiosMemoryMapFactsService
             FactAvailability.Present,
             unusable == 0
                 ? "這是<strong>韌體宣告</strong>的映射段數，不是 OS 看到的記憶體區塊數"
-                : $"{unusable} 段的 32 位元欄位是 0xFFFFFFFF（代表要用 64 位元擴充欄），"
-                  + "而那一列的結構長度沒有擴充欄——<strong>不反推、不換算</strong>");
+                : $"{unusable} 段因格式截短、內容無效或本版無法表示而解不開；"
+                  + "段數只計韌體列數，<strong>不反推、不把壞列當零長範圍</strong>，原因見逐段明細");
     }
 
     private static HardwareFact Total(DateTimeOffset at, IReadOnlyList<MappedRange> ranges)
     {
         var usable = ranges.Where(r => !r.Unusable).ToList();
         if (usable.Count == 0)
-            return Unavailable(TotalKey, "SMBIOS 映射位址合計", at, "GB", FactAvailability.NotSupported,
-                $"{ranges.Count} 段全部都需要 64 位元擴充欄位而結構裡沒有——"
+            return Unavailable(TotalKey, "SMBIOS 映射位址合計", at, "GB",
+                ranges.Any(r => r.FailureKind == MappedRangeFailureKind.Malformed)
+                    ? FactAvailability.ReadError : FactAvailability.NotSupported,
+                $"{ranges.Count} 段全部解不開，原因見逐段明細——"
                 + "<strong>沒有可加總的數字，就不出合計</strong>（不是 0 GB）");
 
-        long bytes = usable.Sum(r => Math.Max(0, r.EndBytes - r.StartBytes + 1));
-        double gb = bytes / 1024.0 / 1024.0 / 1024.0;
+        // decimal 保留完整 inclusive bytes，也避免合法 0..long.MaxValue 或多列合計溢位。
+        decimal bytes = usable.Sum(SizeBytes);
+        double gb = (double)(bytes / 1073741824m);
         string gap = usable.Count == ranges.Count
             ? ""
             : $"（另有 {ranges.Count - usable.Count} 段解不開，<strong>不以 0 計入</strong>）";
@@ -128,12 +138,14 @@ public static class SmbiosMemoryMapFactsService
         string key = RangePrefix + index.ToString(CultureInfo.InvariantCulture);
         if (r.Unusable)
             return new HardwareFact(key, Category, $"映射範圍 {index}", "", "GB", Source,
-                FactTrustLevel.Unknown, false, at, null, FactAvailability.NotSupported,
-                "32 位元位址欄是 0xFFFFFFFF（規格：改用 64 位元擴充欄），"
+                FactTrustLevel.Unknown, false, at, null,
+                r.FailureKind == MappedRangeFailureKind.Malformed
+                    ? FactAvailability.ReadError : FactAvailability.NotSupported,
+                r.FailureReason ?? "32 位元位址欄是 0xFFFFFFFF（規格：改用 64 位元擴充欄），"
                 + "而這一列的結構長度不足以帶擴充欄——<strong>那是一個規格留白，不是 4 GiB 邊界，也不是 0</strong>");
 
-        long bytes = Math.Max(0, r.EndBytes - r.StartBytes + 1);
-        double gb = bytes / 1024.0 / 1024.0 / 1024.0;
+        decimal bytes = SizeBytes(r);
+        double gb = (double)(bytes / 1073741824m);
         string via = r.UsedExtended ? "（經 64 位元擴充欄位）" : "（32 位元欄位，單位 KiB）";
         return new HardwareFact(key, Category, $"映射範圍 {index}",
             $"0x{r.StartBytes:X}–0x{r.EndBytes:X}＝{gb:0.###} GB{via}、所屬記憶體陣列 0x{r.ArrayHandle:X4}"
@@ -149,33 +161,59 @@ public static class SmbiosMemoryMapFactsService
         FactAvailability availability, string reason)
         => new(key, Category, name, "", unit, Source, FactTrustLevel.Unknown, false, at, null, availability, reason);
 
+    private static decimal SizeBytes(MappedRange range)
+        => (decimal)range.EndBytes - range.StartBytes + 1;
+
+    private static MappedRange Failed(ushort handle, byte width, bool extended,
+        MappedRangeFailureKind kind, string reason)
+        => new(0, 0, handle, width, extended, Unusable: true)
+        { FailureKind = kind, FailureReason = reason };
+
     /// <summary>
-    /// Type 19 → 一段映射位址（純函式；結構長度不足時標 <see cref="MappedRange.Unusable"/>，不猜）。
+    /// Type 19 → 一段映射位址（純函式；先檢查完整格式與有效範圍，不以零補缺欄）。
     /// </summary>
-    [SpecRef("SMBIOS Specification, Memory Array Mapped Address Structure (Type 19)：04h Starting Address（DWORD，單位 KB）、08h Ending Address（DWORD，單位 KB，含端點）、0Ch Memory Array Handle（WORD）、0Eh Partition Width（BYTE）、0Fh Extended Starting Address（QWORD，單位 bytes，SMBIOS 2.7+）、17h Extended Ending Address（QWORD，bytes，2.7+）。32 位元欄位值為 FFFFFFFFh 時必須改用對應的擴充欄位；結構長度不足以容納擴充欄位時不得自行推定。")]
+    [SpecRef("DMTF DSP0134 3.8.0 §7.20 Table 85（Type 19，pp.111–112）：基本格式最少0Fh bytes；04h/08h為起訖DWORD，單位KiB且末端含端點；0Ch為array handle、0Eh為partition width。兩個legacy欄必須同為有效位址或同為FFFFFFFFh；後者須有完整1Fh格式，0Fh/17h的QWORD為bytes。起點不可大於終點。現有signed-long公開模型以NotSupported拒絕無法表示的unsigned位址，不將其當成格式損壞。")]
     internal static MappedRange Decode(SmbiosStruct s)
     {
-        ushort handle = s.Length >= 0x0E ? s.WordAt(0x0C) : (ushort)0;
-        byte width = s.Length >= 0x0F ? s.ByteAt(0x0E) : (byte)0;
-        uint startRaw = s.DwordAt(0x04), endRaw = s.DwordAt(0x08);
-        bool needsExtended = startRaw == 0xFFFFFFFF || endRaw == 0xFFFFFFFF;
+        // 通用 parser 只要求4-byte header；Type 19 必須在任何欄位讀取前另驗基本長度。
+        if (s.Length < 0x0F)
+            return Failed(0, 0, false, MappedRangeFailureKind.Malformed,
+                $"Type 19 基本格式不足 0Fh bytes（實收 {s.Length}）；起訖、陣列 handle 或分割寬度不完整，拒解且不補零");
 
-        if (needsExtended)
+        ushort handle = s.WordAt(0x0C);
+        byte width = s.ByteAt(0x0E);
+        uint startRaw = s.DwordAt(0x04), endRaw = s.DwordAt(0x08);
+        bool startExtended = startRaw == uint.MaxValue, endExtended = endRaw == uint.MaxValue;
+        if (startExtended != endExtended)
+            return Failed(handle, width, false, MappedRangeFailureKind.Malformed,
+                "Type 19 起訖的 0xFFFFFFFF sentinel 未成對；不能選用一邊的擴充欄來捏造另一端");
+
+        if (startExtended)
         {
-            // 擴充欄需要結構長度至少到 0x1E（最後一個位元組索引 0x1E ⇒ 長度 ≥ 0x1F）。
-            if (s.Length < 0x1F) return new MappedRange(0, 0, handle, width, true, Unusable: true);
-            long start = Qword(s, 0x0F), end = Qword(s, 0x17);
-            if (start == -1 || end == -1) return new MappedRange(0, 0, handle, width, true, Unusable: true);
-            return new MappedRange(start, end, handle, width, UsedExtended: true, Unusable: false);
+            if (s.Length < 0x1F)
+                return Failed(handle, width, true, MappedRangeFailureKind.Unsupported,
+                    "32 位元位址欄是 0xFFFFFFFF（規格：改用 64 位元擴充欄），"
+                    + "而這一列的結構長度不足 1Fh，沒有完整擴充欄——<strong>那是一個規格留白，不是 4 GiB 邊界，也不是 0</strong>");
+            ulong start = Qword(s, 0x0F), end = Qword(s, 0x17);
+            if (end < start)
+                return Failed(handle, width, true, MappedRangeFailureKind.Malformed,
+                    "Type 19 擴充位址終點小於起點；無效範圍不能當成零長映射");
+            if (start > long.MaxValue || end > long.MaxValue)
+                return Failed(handle, width, true, MappedRangeFailureKind.Unsupported,
+                    "Type 19 unsigned 擴充位址超出本版 signed-long 公開模型可表示範圍；不轉成負位址或零大小");
+            return new MappedRange((long)start, (long)end, handle, width, UsedExtended: true, Unusable: false);
         }
 
-        // 32 位元欄位的單位是 KB（規格），末端含端點 ⇒ ×1024＋(1024−1)。
+        if (endRaw < startRaw)
+            return Failed(handle, width, false, MappedRangeFailureKind.Malformed,
+                "Type 19 KiB 位址終點小於起點；無效範圍不能當成零長映射");
+        // legacy 單位 KiB，終點是最後一個 KiB：轉為 inclusive byte address。
         long startBytes = (long)startRaw * 1024;
         long endBytes = (long)endRaw * 1024 + 1023;
         return new MappedRange(startBytes, endBytes, handle, width, UsedExtended: false, Unusable: false);
     }
 
-    /// <summary>小端序 QWORD（SMBIOS 的整數都是 little-endian）。</summary>
-    private static long Qword(SmbiosStruct s, int offset)
-        => (long)s.DwordAt(offset) | ((long)s.DwordAt(offset + 4) << 32);
+    /// <summary>小端序 unsigned QWORD；先檢查有效範圍，再轉入既有 signed-long 模型。</summary>
+    private static ulong Qword(SmbiosStruct s, int offset)
+        => s.DwordAt(offset) | ((ulong)s.DwordAt(offset + 4) << 32);
 }
