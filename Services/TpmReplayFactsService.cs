@@ -45,15 +45,34 @@ public static class TpmReplayFactsService
                 return [Unavailable(SummaryKey, at, FactAvailability.NotSupported, "TCG log 讀取失敗或平台未提供——log 缺＝無法重放，不是『量測鏈完整』")];
 
             var walk = Tpm2.WalkTcgLog(log);
+            if (walk.Truncated)
+            {
+                string reason = $"log 未完整解析（僅保留 {walk.Events.Count} 筆完整事件）：{walk.FailureReason}；未執行 PCR 比對";
+                return [new HardwareFact(SummaryKey, Category, "TPM log 重放比對", reason, "顆", Source,
+                    FactTrustLevel.Unknown, false, at, null,
+                    walk.FailureKind == Tpm2.TcgLogFailureKind.Unsupported ? FactAvailability.NotSupported : FactAvailability.ReadError, reason)];
+            }
             var replay = TpmReplay.Run(walk.Events, Tpm2.AlgSha256);
 
             var submitFn = submit ?? TpmFactsAccess.RealSubmit;
             var facts = new List<HardwareFact>(26);
-            int match = 0, mismatch = 0, uncovered = 0, readError = 0;
+            int match = 0, mismatch = 0, uncovered = 0, readError = 0, modelUnsupported = 0, modelError = 0;
+            var modelDetails = new List<string>();
             var mismatchDetail = new List<string>();
             for (uint i = 0; i < replay.Count; i++)
             {
                 var r = replay[(int)i];
+                if (r.FailureKind != PcrReplayFailureKind.None)
+                {
+                    bool unsupported = r.FailureKind == PcrReplayFailureKind.Unsupported;
+                    if (unsupported) modelUnsupported++; else modelError++;
+                    string reason = r.FailureReason ?? "此 PCR 重放模型無法確認";
+                    if (modelDetails.Count < 6) modelDetails.Add($"PCR{i}：{reason}");
+                    facts.Add(new HardwareFact($"tpm.replay.pcr.sha256.{i}", Category, $"TPM log 重放 PCR {i}（SHA-256）",
+                        reason, "", Source, FactTrustLevel.Unknown, false, at, null,
+                        unsupported ? FactAvailability.NotSupported : FactAvailability.ReadError, reason));
+                    continue; // 不讀 TPM，也不發布由失效 seed 製造的 mismatch。
+                }
                 if (!r.Covered) { uncovered++; facts.Add(PcrFact(i, "log 無此 PCR 的事件", "", FactAvailability.NotApplicable, at)); continue; }
                 var (result, output, outputLen) = submitFn(ctx, Tpm2.BuildPcrReadCommand(i, Tpm2.AlgSha256));
                 if (result != 0 || Tpm2.DecodePcrResponse(
@@ -73,11 +92,22 @@ public static class TpmReplayFactsService
                     FactAvailability.Present, at));
             }
 
+            if (match + mismatch == 0)
+            {
+                var availability = modelError > 0 || readError > 0 ? FactAvailability.ReadError
+                    : modelUnsupported > 0 ? FactAvailability.NotSupported : FactAvailability.NotApplicable;
+                string reason = "無本版可比較的 SHA-256 PCR 鏈；未發布一致／差異計數或零成功值。"
+                    + (modelDetails.Count > 0 ? string.Join("；", modelDetails) : "log 無支援範圍的 extend，或 PCR 實讀未取得可比較值");
+                facts.Insert(0, Unavailable(SummaryKey, at, availability, reason));
+                return facts; // 保留已解析 log 的每顆 PCR 缺覆蓋／模型／讀取原因。
+            }
+
             string summary = $"事件 {walk.Events.Count} 個（log {(walk.Truncated ? "走訪提前結束——截斷或損毀如實標示" : "完整走訪")}）・"
-                + $"SHA-256 bank 比對：一致 {match}／不一致 {mismatch}／log 未覆蓋 {uncovered}／實讀失敗 {readError}"
+                + $"SHA-256 bank 比對：一致 {match}／不一致 {mismatch}／log 未覆蓋 {uncovered}／實讀失敗 {readError}／模型不支援 {modelUnsupported}／metadata 錯誤 {modelError}"
                 + (mismatchDetail.Count > 0 ? "。" + string.Join("；", mismatchDetail) : "")
-                + "。界線：重放模型（起始值／EV_NO_ACTION 不延伸）影響結果——不一致是事實，不是『被入侵』判決；"
-                + "一致是強訊號（log 與 TPM 實讀互相印證）。";
+                + "。界線：僅比對本版 S-RTM 靜態 PCR0–15 的可用子集（locality0／3）；排除 H-CRTM 與 reset／DRTM 模型。"
+                + "重放模型影響結果——不一致是事實，不是『被入侵』判決；"
+                + "一致僅代表既有重放模型下對得上；起始狀態及平台事件完整性未獨立驗證。";
             facts.Insert(0, new HardwareFact(SummaryKey, Category, "TPM log 重放比對", summary, "顆", Source,
                 FactTrustLevel.Derived, false, at, match));
             return facts;

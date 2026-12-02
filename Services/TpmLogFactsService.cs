@@ -48,6 +48,10 @@ public static class TpmLogFactsService
             return Na(at, "沒有 log 走訪結果——本服務不自己去讀 TPM"
                 + "（那條路徑有它自己的可及性事實：tpm.tcg_log）", FactAvailability.NotSupported);
 
+        if (walk.Events.Count == 0 && walk.FailureKind != Tpm2.TcgLogFailureKind.None)
+            return Na(at, $"log 未解析：{walk.FailureReason}",
+                walk.FailureKind == Tpm2.TcgLogFailureKind.Unsupported ? FactAvailability.NotSupported : FactAvailability.ReadError);
+
         if (walk.Events.Count == 0)
             return
             [
@@ -72,7 +76,7 @@ public static class TpmLogFactsService
             + (byType.Count > MaxTypesInText ? $"；等 {byType.Count} 種" : "");
 
         string truncNote = walk.Truncated
-            ? "。**走訪提前結束**（log 損毀或截斷）——上面的計數是「走到哪算到哪」，"
+            ? $"。**走訪提前結束**（{walk.FailureReason ?? "log 損毀或截斷"}）——上面的計數是「走到哪算到哪」，"
               + "而那與「log 裡只有這些事件」是**不同的斷言**"
             : "";
 

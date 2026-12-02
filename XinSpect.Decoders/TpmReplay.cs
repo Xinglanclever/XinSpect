@@ -2,33 +2,45 @@ using System.Security.Cryptography;
 
 namespace XinSpect;
 
-/// <summary>重放的一顆 PCR 結果：事件數、最終期望值、是否被 log 覆蓋。</summary>
-public sealed record PcrReplayResult(int EventCount, byte[] Expected, bool Covered);
+public enum PcrReplayFailureKind { None, Unsupported, Malformed }
+
+/// <summary>重放的一顆 PCR；Covered 只在有 extend 且本模型可比較時為 true。</summary>
+public sealed record PcrReplayResult(int EventCount, byte[] Expected, bool Covered)
+{
+    public PcrReplayFailureKind FailureKind { get; init; }
+    public string? FailureReason { get; init; }
+}
 
 /// <summary>
-/// TCG 事件 log 重放器（P0-01／FW-002 的解碼器層）。純計算：吃走訪過的事件清單，
-/// 對指定雜湊 bank 模擬 extend（PCR_new ＝ Hash(PCR_old ∥ digest)），回 0–23 的期望值。
-/// <para>
-/// <b>模型假設（界線）</b>：PC Client 起始值——PCR[0] 以 0xFF…FF 起、其餘以 0x00…00 起（TCG PC Client
-/// Platform Firmware Profile 的重置行為）；<c>EV_NO_ACTION</c>（type 0x03，含 Spec ID Event03）不延伸；
-/// 其餘事件有該 bank 的 digest 就延伸。真實平台若對不上，可能是模型、log 不完整或事件未延伸——
-/// <b>不一致是事實，不是「被入侵」判決</b>。
-/// </para>
+/// PC Client S-RTM 靜態 PCR0–15 的有限重放模型；不重建 PCR16–23 的 reset／DRTM 生命週期。
+/// PCR0 一般 startup locality0 為全零；有效 StartupLocality3 令 seed 末 byte 為3。
+/// locality0 marker 可省略。H-CRTM/locality4、缺少保留的 startup metadata 或畸形 marker
+/// 使 PCR0 不可比較；其他靜態 PCR 的獨立鏈可保留。這不是完整啟動／resume／平台驗證。
 /// </summary>
 public static class TpmReplay
 {
-    /// <summary>PC Client 起始值：PCR 0＝0xFF…FF，其餘＝0x00…00。</summary>
-    [SpecRef("TCG PC Client Platform Firmware Profile（PCR 重置行為）：PCR[0] 起始 0xFF…FF、其餘 0x00…00；"
-        + "延伸運算 PCR_new ＝ Hash(PCR_old ∥ digest)（TPM 2.0 Part 1 §17.3／Part 2 §10.10）；"
-        + "EV_NO_ACTION（type 0x00000003）不延伸")]
-    public static byte[] InitialValue(int index, int digestBytes) =>
-        Enumerable.Repeat(index == 0 ? (byte)0xFF : (byte)0x00, digestBytes).ToArray();
+    private const uint NoAction = 0x00000003;
+    private const uint HcrtmEvent = 0x80000010;
+    private static readonly byte[] StartupSignature = "StartupLocality\0"u8.ToArray();
 
-    /// <summary>對整份事件清單重放一個 bank。回 24 顆 PCR（0–23）的重放結果。</summary>
-    [SpecRef("同 InitialValue 的出處；本方法實作「依序 extend」：逐事件取該 bank 的 digest，"
-        + "PCR_new ＝ Hash(PCR_old ∥ digest)，EV_NO_ACTION 跳過")]
+    /// <summary>只提供一般 S-RTM 靜態 PCR0–15 的 locality0 起始值；其他模型拒猜。</summary>
+    [SpecRef("TCG PC Client PFP 1.06 rev52 §3.3.4.1, §10.4.5.3/Table42: locality0 ordinary seed; "
+        + "PCR0 locality3 encoded in final byte. PCR16/23 resettable and PCR17–22 DRTM excluded (§3.3.4).")]
+    public static byte[] InitialValue(int index, int digestBytes)
+    {
+        if (index is < 0 or > 15) throw new ArgumentOutOfRangeException(nameof(index), "只支援靜態 PCR0–15 的一般 startup seed");
+        if (digestBytes is not (20 or 32 or 48 or 64)) throw new ArgumentOutOfRangeException(nameof(digestBytes));
+        return new byte[digestBytes];
+    }
+
+    /// <summary>回指定0–23索引範圍；失效鏈 Expected 為空、Covered=false，原因另外保留。</summary>
+    [SpecRef("TCG PC Client PFP 1.06 rev52 §10.4.5.3/Table42: one StartupLocality, EV_NO_ACTION/PCR0, "
+        + "before any PCR0 extend; 0 optional, 3 required, 4=H-CRTM unsupported here. "
+        + "printed p135 EV_NO_ACTION does not extend. TPM extend=Hash(old||digest).")]
     public static IReadOnlyList<PcrReplayResult> Run(IReadOnlyList<Tpm2.TcgEvent> events, ushort alg, int pcrCount = 24)
     {
+        ArgumentNullException.ThrowIfNull(events);
+        if (pcrCount is < 1 or > 24) throw new ArgumentOutOfRangeException(nameof(pcrCount));
         int size = Tpm2.DigestSize(alg);
         using HashAlgorithm h = alg switch
         {
@@ -41,29 +53,91 @@ public static class TpmReplay
 
         var pcrs = new byte[pcrCount][];
         var counts = new int[pcrCount];
-        for (int i = 0; i < pcrCount; i++) pcrs[i] = InitialValue(i, size);
+        var missingBank = new bool[pcrCount];
+        var failures = new PcrReplayFailureKind[pcrCount];
+        var reasons = new string?[pcrCount];
+        for (int i = 0; i < pcrCount; i++) pcrs[i] = i <= 15 ? InitialValue(i, size) : [];
+
+        void Fail(int index, PcrReplayFailureKind kind, string reason)
+        {
+            if (failures[index] == PcrReplayFailureKind.None ||
+                kind == PcrReplayFailureKind.Malformed && failures[index] == PcrReplayFailureKind.Unsupported)
+            { failures[index] = kind; reasons[index] = reason; }
+        }
+
+        bool startupSeen = false, pcr0Extended = false;
+        byte locality = 0;
+        foreach (var e in events)
+        {
+            if (e.EventType == HcrtmEvent)
+                Fail(0, PcrReplayFailureKind.Unsupported, "PCR0 的 H-CRTM 啟動／初始量測不在本 S-RTM 重放模型內");
+            var data = e.EventData;
+            bool startupLike = data is { Length: > 0 } && data.AsSpan(0, Math.Min(data.Length, 15))
+                .SequenceEqual(StartupSignature.AsSpan(0, Math.Min(data.Length, 15)));
+            if (startupLike && data!.Length < 15 && e.PcrIndex == 0 && e.EventType == NoAction)
+                Fail(0, PcrReplayFailureKind.Unsupported, "短 EV_NO_ACTION payload 與 StartupLocality 前綴相同，啟動 metadata 無法確認");
+            else if (startupLike && data!.Length >= 15)
+            {
+                if (startupSeen || pcr0Extended)
+                    Fail(0, PcrReplayFailureKind.Malformed, "StartupLocality 重複或晚於首筆 PCR0 extend，PCR0 重放失效");
+                startupSeen = true;
+                if (e.PcrIndex != 0 || e.EventType != NoAction || data!.Length != 17 ||
+                    !data.AsSpan(0, 16).SequenceEqual(StartupSignature) ||
+                    e.Digests.Any(d => d.Digest is null || d.Digest.Length == 0 ||
+                        Tpm2.DigestSize(d.Alg) is var knownSize && knownSize > 0 && d.Digest.Length != knownSize ||
+                        d.Digest.Any(b => b != 0)))
+                    Fail(0, PcrReplayFailureKind.Malformed, "StartupLocality 的 PCR／type／17-byte payload／零 digest 不符規格");
+                else if (data[16] is 0 or 3) locality = data[16];
+                else if (data[16] == 4)
+                    Fail(0, PcrReplayFailureKind.Unsupported, "StartupLocality4 表示 H-CRTM，未支援該 PCR0 啟動模型");
+                else
+                    Fail(0, PcrReplayFailureKind.Malformed, "StartupLocality 使用此版規格的保留 locality 值");
+            }
+            else if (e.PcrIndex == 0 && e.EventType == NoAction && data is null)
+                Fail(0, PcrReplayFailureKind.Unsupported, "PCR0 EV_NO_ACTION 的 EventData 未保留，無法排除遺失 StartupLocality metadata");
+            if (e.PcrIndex == 0 && e.EventType != NoAction) pcr0Extended = true;
+        }
+        pcrs[0][size - 1] = locality;
 
         foreach (var e in events)
         {
-            if (e.EventType == 0x00000003) continue; // EV_NO_ACTION：不延伸（含 Spec ID Event03）
-            if (e.PcrIndex >= (uint)pcrCount) continue;
-            var digest = e.Digests.FirstOrDefault(d => d.Alg == alg).Digest;
-            if (digest is null || digest.Length != size) continue;
-            byte[] old = pcrs[e.PcrIndex];
+            if (e.EventType == NoAction || e.PcrIndex >= (uint)pcrCount) continue;
+            int index = (int)e.PcrIndex;
+            var selected = e.Digests.Where(d => d.Alg == alg).ToArray();
+            if (selected.Length == 0)
+            {
+                missingBank[index] = true;
+                if (counts[index] > 0)
+                    Fail(index, PcrReplayFailureKind.Malformed, "同一 PCR 的事件缺少已在重放的 bank，不能以部分 extend 鏈比較");
+                continue;
+            }
+            var digest = selected[0].Digest;
+            if (selected.Length != 1 || digest is null || digest.Length != size)
+            {
+                Fail(index, PcrReplayFailureKind.Malformed, "選定 bank 的 digest 重複、缺失或長度不符，重放鏈失效");
+                continue;
+            }
+            counts[index]++;
+            if (missingBank[index])
+                Fail(index, PcrReplayFailureKind.Malformed, "同一 PCR 的先前事件缺少選定 bank，不能以部分 extend 鏈比較");
+            if (index >= 16)
+                Fail(index, PcrReplayFailureKind.Unsupported, "PCR16–23 可 reset 或涉及 DRTM；只有事件順序不足以重建初始值／reset 生命週期");
+            if (failures[index] != PcrReplayFailureKind.None) continue;
+            byte[] old = pcrs[index];
             byte[] input = new byte[old.Length + digest.Length];
             Buffer.BlockCopy(old, 0, input, 0, old.Length);
             Buffer.BlockCopy(digest, 0, input, old.Length, digest.Length);
-            pcrs[e.PcrIndex] = h.ComputeHash(input);
-            counts[e.PcrIndex]++;
+            pcrs[index] = h.ComputeHash(input);
         }
 
-        return Enumerable.Range(0, pcrCount)
-            .Select(i => new PcrReplayResult(counts[i], pcrs[i], counts[i] > 0))
-            .ToList();
+        return Enumerable.Range(0, pcrCount).Select(i => new PcrReplayResult(counts[i],
+            failures[i] == PcrReplayFailureKind.None ? pcrs[i] : [],
+            counts[i] > 0 && failures[i] == PcrReplayFailureKind.None)
+        { FailureKind = failures[i], FailureReason = reasons[i] }).ToList();
     }
 
-    /// <summary>重放值與實測值的比較：一致／不一致／實測缺席。三態由呼叫端（服務層）誠實呈現。</summary>
-    [SpecRef("比較＝逐位元組相等；不一致只陳述差異（兩個十六進位值並列），不宣稱成因")]
+    /// <summary>只供已確認可比較的重放鏈；一致或不一致均不判定成因。</summary>
+    [SpecRef("比較＝逐位元組相等；啟動模型／metadata／覆蓋狀態先由 Run 和服務層確認")]
     public static string Judge(byte[] expected, byte[] actual, string algName) =>
         expected.AsSpan().SequenceEqual(actual)
             ? $"{algName} 一致"

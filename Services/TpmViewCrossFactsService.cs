@@ -186,28 +186,34 @@ public static class TpmViewCrossFactsService
             if (result != 0) return null;
             var trimmed = outputLen is > 0 and <= int.MaxValue and var n
                 ? output[..(int)Math.Min(n, output.Length)] : Array.Empty<byte>();
-            var data = Tpm2.GetCapabilityData(trimmed, out _, out uint cap, out _);
-            if (data is null || cap != Tpm2.CapTpmProperties) return null;
-
-            var props = new Dictionary<uint, uint>();
-            foreach (var p in Tpm2.DecodeTpmProperties(data)) props[p.Property] = p.Value;
-            if (props.Count == 0) return null;
-
-            string? family = props.TryGetValue(Tpm2.PtFamilyIndicator, out uint f)
-                ? Tpm2.FamilyIndicator(f) : null;
-            string? revision = props.TryGetValue(Tpm2.PtRevision, out uint r)
-                && Tpm2.Revision(r) is { } rev ? $"{rev.Major}.{rev.Minor}" : null;
-            string? manufacturer = props.TryGetValue(Tpm2.PtManufacturer, out uint m)
-                ? Tpm2.Ascii4(m).TrimEnd('\0', ' ') : null;
-            if (string.IsNullOrWhiteSpace(manufacturer)) manufacturer = null;
-
-            if (family is null && revision is null) return null;
-            return new TbsView(family, revision, manufacturer);
+            return DecodeTbsViewResponse(trimmed);
         }
         finally
         {
             TpmFactsService.CloseContextForReplay(ctx);
         }
+    }
+
+    /// <summary>真機路徑共用的純回應投影：格式／selector／屬性缺失仍回 null，不觸及 TBS 或 WMI。</summary>
+    internal static TbsView? DecodeTbsViewResponse(byte[] response)
+    {
+        var data = Tpm2.GetCapabilityData(response, out _, out uint cap, out _);
+        if (data is null || cap != Tpm2.CapTpmProperties) return null;
+
+        var props = new Dictionary<uint, uint>();
+        foreach (var p in Tpm2.DecodeTpmProperties(data)) props[p.Property] = p.Value;
+        if (props.Count == 0) return null;
+
+        string? family = props.TryGetValue(Tpm2.PtFamilyIndicator, out uint f)
+            ? Tpm2.FamilyIndicator(f) : null;
+        string? revision = props.TryGetValue(Tpm2.PtRevision, out uint r)
+            && Tpm2.Revision(r) is { } rev ? $"{rev.Major}.{rev.Minor}" : null;
+        string? manufacturer = props.TryGetValue(Tpm2.PtManufacturer, out uint m)
+            ? Tpm2.Ascii4(m).TrimEnd('\0', ' ') : null;
+        if (string.IsNullOrWhiteSpace(manufacturer)) manufacturer = null;
+
+        if (family is null && revision is null) return null;
+        return new TbsView(family, revision, manufacturer);
     }
 
     /// <summary>

@@ -54,6 +54,12 @@ public static class TpmEventTypesFactsService
                 "沒有 log 走訪結果——本服務**不重讀 log**（tpm.tcg_log 有它自己的可及性事實，"
                 + "同一份走訪不許走兩次）；讀不到 log＝如實標，不是「型別分佈是空的」")];
 
+        if (walk.Events.Count == 0 && walk.FailureKind != Tpm2.TcgLogFailureKind.None)
+            return [new HardwareFact(TypesKey, Category, "事件型別統計", "log 未解析", "種", Source,
+                FactTrustLevel.Unknown, false, at, null,
+                walk.FailureKind == Tpm2.TcgLogFailureKind.Unsupported ? FactAvailability.NotSupported : FactAvailability.ReadError,
+                $"log 未解析：{walk.FailureReason}")];
+
         if (walk.Events.Count == 0)
             return [new HardwareFact(TypesKey, Category, "事件型別統計", "", "種", Source,
                 FactTrustLevel.Measured, false, at, null, FactAvailability.NotApplicable,
@@ -66,7 +72,7 @@ public static class TpmEventTypesFactsService
             .ToList();
 
         string truncNote = walk.Truncated
-            ? "。**走訪提前結束**（log 損毀或截斷）——下面的計數是「走到哪算到哪」，"
+            ? $"。**走訪提前結束**（{walk.FailureReason ?? "log 損毀或截斷"}）——下面的計數是「走到哪算到哪」，"
               + "與「log 裡只有這些」是**不同的斷言**"
             : "";
 

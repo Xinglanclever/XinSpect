@@ -161,35 +161,18 @@ public class Tpm2Tests
     [Fact]
     public void TCGlog走訪_兩事件完整_損毀即停標truncated()
     {
-        byte[] MakeEvent(uint pcr, ushort alg, byte[] digest, byte[] payload)
-        {
-            var e = new byte[4 + 4 + 4 + 2 + digest.Length + 4 + payload.Length];
-            int off = 0;
-            PutBE(e, off, pcr); off += 4;
-            PutBE(e, off, 0x80000007u); off += 4;                             // EV_POST_CODE
-            PutBE(e, off, 1u); off += 4;                                      // 一個摘要
-            PutBE16(e, off, alg); off += 2;                                   // AlgId 是 u16！
-            digest.CopyTo(e, off); off += digest.Length;
-            PutBE(e, off, (uint)payload.Length); off += 4;
-            payload.CopyTo(e, off);
-            return e;
-        }
-
-        var log = MakeEvent(0, Tpm2.AlgSha256, Enumerable.Range(0, 32).Select(i => (byte)i).ToArray(), [1, 2, 3])
-            .Concat(MakeEvent(7, Tpm2.AlgSha1, Enumerable.Range(0, 20).Select(i => (byte)(i + 5)).ToArray(), [9]))
-            .ToArray();
-
+        var log = TpmEventLogFixture.CompleteBoth();
         var walk = Tpm2.WalkTcgLog(log);
         Assert.False(walk.Truncated);
-        Assert.Equal(2, walk.Events.Count);
-        Assert.Equal(7u, walk.Events[1].PcrIndex);
-        Assert.Equal(32, walk.Events[0].Digests[0].Digest.Length);
-        Assert.Equal(20, walk.Events[1].Digests[0].Digest.Length);
+        Assert.Equal(3, walk.Events.Count); // metadata header plus two Event2 entries
+        Assert.Empty(walk.Events[0].Digests);
+        Assert.Equal(7u, walk.Events[2].PcrIndex);
+        Assert.Equal(32, walk.Events[2].Digests[0].Digest.Length);
+        Assert.Equal(20, walk.Events[2].Digests[1].Digest.Length);
 
-        // 截斷：砍掉最後 2 位元組 → 第二事件 EventSize 越界，走訪停且標 truncated
         var cut = Tpm2.WalkTcgLog(log[..^2]);
         Assert.True(cut.Truncated);
-        Assert.Single(cut.Events); // 只有第一個事件完整
+        Assert.Equal(2, cut.Events.Count); // header and first Event2 only
     }
 
     private static void PutBE(byte[] b, int off, uint v)

@@ -408,3 +408,13 @@ SRAT processor domain 保留完整低8＋高24；generic 固定32 bytes、raw16 
 NFIT SPA 無 cookie 前綴56 bytes，宣告 cookie 至少64；既有較長前綴容忍不是完整相容性驗證。DSDT 的零 X_DSDT 保留32位 fallback，非零 X_DSDT 仍受 OSPM 可用性條件限制；不由欄位差異推論實體根表可達性或實際 OS 選擇。
 
 電池來源存在但選用滿充／磨耗／循環值缺少時，Unknown 保持非空說明與 null numeric，不因空字串被模型改為 ReadError。FPDT 只辨識表內 performance pointers；來源未提供獨立 FBPT payload 時 NotSupported，不把指標或缺資料換成秒數。兩個公開 FPDT layout 常數值按正確格式修正，未新增實體記憶體讀取。WPBT 必須完整52-byte固定區並符合宣告表尾／參數界限；未驗證 handoff image 內容。
+
+## TPM 格式與有限重放（R471–482）
+
+GetCapability成功回應由10-byte標頭、1-byte moreData、4-byte selector及含count的清單組成；清單從回應offset15回傳。已知兩種清單須符合完整declared extent，17／18-byte成功回應拒絕；10-byte TPM錯誤仍保留rc。moreData仍只表示目前頁，未實作完整分頁盤點。
+
+TBS PC Client log先驗legacy SpecID03，再按LE Event2及宣告digestSizes走訪；未知算法保留rawbytes，不宣稱有雜湊實作。Truncated包含未完整走訪；Malformed與Unsupported分開。4MiB／64算法是本版操作預算。SpecID計入事件／型別／PCR出現統計，不是一次extend；完整bytes不證明事件來源、完整啟動鏈或digest內容。
+
+全log摘要與PCR比對不把失敗前綴當成功；非空前綴直方圖可保留，但明示只是部分觀察。EventData null表示舊constructor未保留payload，已知empty則是非null空陣列。保留public positional API，不保證record equality／序列化形狀完全相同。
+
+PCR0普通locality0 seed全零；有效且先於PCR0 extend的唯一StartupLocality3以seed末byte3表示。畸形、晚到、重複或未保留metadata不猜，locality4／H-CRTM不在本模型。只比較static PCR0–15的可用子集，不重建PCR16–23的reset／DRTM生命週期。不可比較與實讀失敗分態，沒有可比較值不發布Present零；比較結果不等於安全、事件完整性或入侵判斷。未執行真TBS／硬體矩陣或新增TPM寫入。

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>曦覽 XinSpect 百科</title>
-<!-- 由 docs/百科-v3.17.md 產生（sha256 afb9d62e0574）；產生器：Tools/gen-docs-html.py；本檔不手改。 -->
+<!-- 由 docs/百科-v3.17.md 產生（sha256 d97da8d2b336）；產生器：Tools/gen-docs-html.py；本檔不手改。 -->
 <style>:root{--bg:#fff;--ink:#1f2328;--sub:#57606a;--hair:#d0d7de;--surface:#f6f8fa;--link:#0969da;--accent:#1b6fd6;--badge:#ddf4ff;
       color-scheme:light}
 /* 深色版：文字色早就跟著 prefers-color-scheme 換了，body 的背景卻一直寫死 #fff——
@@ -474,7 +474,7 @@ hr{border:0;border-top:1px solid var(--hair);margin:26px 0}
 </details>
 </nav>
 <main>
-<header class="doc"><div class="meta">曦覽 XinSpect 百科 ・ 來源：<code>docs/百科-v3.17.md</code>（sha256 <code>afb9d62e0574</code>）・ 自足 HTML：無 CDN、無外部字型、無指令碼 ・ 定位：左側目錄、標題懸停有 ¶ 錨點、瀏覽器 Ctrl+F 找字</div></header>
+<header class="doc"><div class="meta">曦覽 XinSpect 百科 ・ 來源：<code>docs/百科-v3.17.md</code>（sha256 <code>d97da8d2b336</code>）・ 自足 HTML：無 CDN、無外部字型、無指令碼 ・ 定位：左側目錄、標題懸停有 ¶ 錨點、瀏覽器 Ctrl+F 找字</div></header>
 <p><a href="https://github.com/Xinglanclever/XinSpect/blob/main/README.zh-CN.md">简体中文</a> · 繁體中文 · <a href="https://github.com/Xinglanclever/XinSpect/blob/main/README.en.md">English</a></p>
 <p><a class="ext" href="https://xinspect.de5.net"><span class="badge">官方網站 ・ xinspect.de5.net-4C8DFF?style=for-the</span></a></p>
 <blockquote><h2 id="-官方網站xinspectde5net-"><a class="self" href="#-官方網站xinspectde5net-">¶</a> 🌐 <a class="ext" href="https://xinspect.de5.net">官方網站：xinspect.de5.net ↗</a></h2>
@@ -483,6 +483,7 @@ hr{border:0;border-top:1px solid var(--hair);margin:26px 0}
 <p><strong>可翻閱版（自足 HTML，含目錄與錨點，離線可讀）：<a href="百科.html">百科.html</a> ・ <a href="手冊.html">手冊.html</a></strong></p>
 <h1 id="曦覽-xinspect-百科"><a class="self" href="#曦覽-xinspect-百科">¶</a> 曦覽 XinSpect 百科</h1>
 <blockquote><p>2026-11-10 解碼勘誤：SMBIOS Type 3 Security Status 的 5 是「外部介面啟用」，不是機箱入侵事件。ATA IDENTIFY／OS 容量差異不能確認 HPA，容量一致亦不能排除；native maximum 與 DCO 探測尚未實作。下方沿革與舊欄位名稱中涉及「拆機證據」「HPA 作用中」的舊說法均已撤回，應以目前原始碼及本段為準。</p></blockquote>
+<blockquote><p>2026-12-02 TPM 勘誤（R471–482）：下方v2.62沿革的PCR0全FF、比較0–23與「一致是強訊號」是歷史錯誤，現已撤回。現行PC Client解析採legacy SpecID03後接LE Event2；重放只比較可支持的S-RTM靜態PCR0–15子集，普通locality0全零、有效前置StartupLocality3調整PCR0末byte。H-CRTM、reset／DRTM與不明metadata不猜；走訪不完整不比對，沒有可比較值不發布成功零。一致或差異不構成平台安全、事件完整性或入侵判決。第11部保留歷史原文，以本段及目前方法學為準。</p></blockquote>
 <p><strong>一款免費開源、在 Windows 上執行的電腦工具箱，帶有 ring0 切核等底層功能：可直接讀寫硬體暫存器（MSR、PCI 設定空間、SMBus 等）。單一執行檔、免安裝，讀取一律唯讀、寫入全部經同意閘門，不收集不上傳任何使用者資料。</strong></p>
 <p>這份文件不是一般專案的 README。它是一本<strong>百科全書</strong>：把這個程式裡<strong>每一頁、每一格、每一個數字、每一把事實鍵</strong>逐一拆開，寫清楚它是什麼、從哪一條路徑讀來、憑什麼算數、誤差與偏移從哪裡來、以及它<strong>不能</strong>被拿去回答什麼問題。</p>
 <p>舊版的 README（2.91 之前的「硬核版說明」，約 16 萬字）不是被翻譯，也不是被搬過來——它的每一章都被重寫、擴充、重排；如果你要找舊版原文，它已原樣保存在 <a href="手冊.html">手冊.md</a>。這一版針對的是 <strong>v3.36</strong> 的這棵樹，所有數字都在這棵樹上複算得出來，數法寫在每一處。</p>
@@ -513,7 +514,7 @@ hr{border:0;border-top:1px solid var(--hair);margin:26px 0}
 <tr><td>XAML 檔（含對話框與控制項）</td><td style="text-align:right"><strong>87</strong></td><td><code>ls Views/*.xaml</code></td></tr>
 <tr><td>全站說明條目（圓圈問號）</td><td style="text-align:right"><strong>287</strong></td><td><code>Nav/HelpCatalog.cs</code> 的 <code>Entries</code> 成員數</td></tr>
 <tr><td>服務檔</td><td style="text-align:right"><strong>739</strong></td><td><code>find Services -name '*.cs' | wc -l</code></td></tr>
-<tr><td>全域 C# 檔</td><td style="text-align:right"><strong>1,864</strong></td><td>走訪所有 <code>*.cs</code>，排除 <code>obj/</code>、<code>bin/</code>、<code>work/</code>、<code>publish-*/</code>、<code>.git/</code>、<code>node_modules/</code>、<code>TestResults/</code>、<code>_trx/</code></td></tr>
+<tr><td>全域 C# 檔</td><td style="text-align:right"><strong>1,871</strong></td><td>走訪所有 <code>*.cs</code>，排除 <code>obj/</code>、<code>bin/</code>、<code>work/</code>、<code>publish-*/</code>、<code>.git/</code>、<code>node_modules/</code>、<code>TestResults/</code>、<code>_trx/</code></td></tr>
 <tr><td>版本紀錄筆數</td><td style="text-align:right"><strong>141</strong></td><td><code>Nav/ChangelogCatalog.cs</code> 的 <code>Entries</code> 成員數</td></tr>
 <tr><td>最近一次完整測試</td><td style="text-align:right"><strong>12,094</strong></td><td>R432–441 開發樹完整回歸（2026-12-02）實跑結果</td></tr>
 </tbody></table>
@@ -11631,13 +11632,13 @@ XinSpect --fleet --snapshots D:\snapshots                      # 本機同型號
 <th style="text-align:right">數量</th>
 <th>數法</th>
 </tr></thead><tbody>
-<tr><td>測試檔</td><td style="text-align:right"><strong>821</strong></td><td>只數 <code>Tests/</code> 頂層 <code>*.cs</code>，不遞迴</td></tr>
-<tr><td><code>[Fact]</code> 方法</td><td style="text-align:right"><strong>7,953</strong></td><td>來源 AST 計算 public instance <code>[Fact]</code> 方法，含 FsCheck <code>[Property]</code>（<code>DeclaredOnly</code> 等價口徑）</td></tr>
-<tr><td><code>[Theory]</code> 方法</td><td style="text-align:right"><strong>882</strong></td><td>同上，<code>[Theory]</code> 分開數（它繼承 <code>[Fact]</code>，不能混）</td></tr>
+<tr><td>測試檔</td><td style="text-align:right"><strong>828</strong></td><td>只數 <code>Tests/</code> 頂層 <code>*.cs</code>，不遞迴</td></tr>
+<tr><td><code>[Fact]</code> 方法</td><td style="text-align:right"><strong>8,001</strong></td><td>來源 AST 計算 public instance <code>[Fact]</code> 方法，含 FsCheck <code>[Property]</code>（<code>DeclaredOnly</code> 等價口徑）</td></tr>
+<tr><td><code>[Theory]</code> 方法</td><td style="text-align:right"><strong>920</strong></td><td>同上，<code>[Theory]</code> 分開數（它繼承 <code>[Fact]</code>，不能混）</td></tr>
 <tr><td>執行期測試案例</td><td style="text-align:right"><strong>12,094</strong></td><td>R432–441 開發樹完整回歸（2026-12-02），也是 <code>TestSuiteBaseline.ProjectTests</code> 的基線</td></tr>
 </tbody></table>
 <p>方法數由目前來源 AST 統計；執行期案例數以最近一次 <code>dotnet test</code> 實跑為準，兩者不互相推算。來源快照日期為 2026-12-02；Fact 欄含 7 個 FsCheck Property。12,094 是 R432–441 開發樹完整回歸（2026-12-02）結果及目前 <code>TestSuiteBaseline.ProjectTests</code> 基線；AST 方法數不是 ULTIMATE-10000 完成率。</p>
-<p><strong>兩個比例值得讀。</strong> 一、<strong><code>[Theory]</code> 只占 882 個</strong>：這個專案的測試風格偏向「一條測試講一個具體事實」，而不是用資料驅動把同一個斷言複製很多遍。二、<strong>執行期案例數大於方法數（8,835）</strong>：12,094 個案例包含被展開的 <code>[Theory]</code> 資料列；執行期案例與來源方法是兩種不同口徑。</p>
+<p><strong>兩個比例值得讀。</strong> 一、<strong><code>[Theory]</code> 只占 920 個</strong>：這個專案的測試風格偏向「一條測試講一個具體事實」，而不是用資料驅動把同一個斷言複製很多遍。二、<strong>執行期案例數大於方法數（8,921）</strong>：12,094 個案例包含被展開的 <code>[Theory]</code> 資料列；執行期案例與來源方法是兩種不同口徑。</p>
 <h3 id="102-基線守門為什麼測試數是一個被釘住的數字"><a class="self" href="#102-基線守門為什麼測試數是一個被釘住的數字">¶</a> 10.2 基線守門：為什麼「測試數」是一個被釘住的數字</h3>
 <p><code>TestSuiteBaseline.ProjectTests</code> 是專案測試數的<strong>唯一來源</strong>，而 README 的測試徽章必須等於它。<strong>這條守門的存在理由是一個真實的舊缺陷</strong>：徽章曾經停在一個舊數字，而同一份文件的版本沿革已經寫到更新的版本——<strong>「一張紙上兩個數字，讀者無從判斷」</strong>。</p>
 <p>守門的兩層：</p>
@@ -16556,13 +16557,13 @@ A：授權是 AGPL-3.0-or-later，不是「免費」而是一種特定的自由�
 <tr><td><code>Services/ToolboxService.cs</code></td><td style="text-align:right">1008</td><td style="text-align:right">3</td></tr>
 <tr><td><code>Services/TopDownService.cs</code></td><td style="text-align:right">543</td><td style="text-align:right">4</td></tr>
 <tr><td><code>Services/TopologyDeepenFactsService.cs</code></td><td style="text-align:right">96</td><td style="text-align:right">1</td></tr>
-<tr><td><code>Services/TpmEventTypesFactsService.cs</code></td><td style="text-align:right">98</td><td style="text-align:right">1</td></tr>
-<tr><td><code>Services/TpmFactsService.cs</code></td><td style="text-align:right">575</td><td style="text-align:right">1</td></tr>
-<tr><td><code>Services/TpmLogFactsService.cs</code></td><td style="text-align:right">114</td><td style="text-align:right">1</td></tr>
-<tr><td><code>Services/TpmReplayFactsService.cs</code></td><td style="text-align:right">108</td><td style="text-align:right">2</td></tr>
+<tr><td><code>Services/TpmEventTypesFactsService.cs</code></td><td style="text-align:right">104</td><td style="text-align:right">1</td></tr>
+<tr><td><code>Services/TpmFactsService.cs</code></td><td style="text-align:right">581</td><td style="text-align:right">1</td></tr>
+<tr><td><code>Services/TpmLogFactsService.cs</code></td><td style="text-align:right">118</td><td style="text-align:right">1</td></tr>
+<tr><td><code>Services/TpmReplayFactsService.cs</code></td><td style="text-align:right">138</td><td style="text-align:right">2</td></tr>
 <tr><td><code>Services/TpmSecureBootCrossFactsService.cs</code></td><td style="text-align:right">167</td><td style="text-align:right">1</td></tr>
 <tr><td><code>Services/TpmSecureBootService.cs</code></td><td style="text-align:right">66</td><td style="text-align:right">1</td></tr>
-<tr><td><code>Services/TpmViewCrossFactsService.cs</code></td><td style="text-align:right">254</td><td style="text-align:right">1</td></tr>
+<tr><td><code>Services/TpmViewCrossFactsService.cs</code></td><td style="text-align:right">260</td><td style="text-align:right">1</td></tr>
 <tr><td><code>Services/TransientScope.cs</code></td><td style="text-align:right">121</td><td style="text-align:right">2</td></tr>
 <tr><td><code>Services/TrayService.cs</code></td><td style="text-align:right">121</td><td style="text-align:right">1</td></tr>
 <tr><td><code>Services/TrendSentinelService.cs</code></td><td style="text-align:right">268</td><td style="text-align:right">1</td></tr>

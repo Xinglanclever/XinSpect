@@ -319,6 +319,12 @@ public static class TpmFactsService
         if (log is null)
             return Unavailable(key, name, source, at, FactAvailability.NotSupported, "log 讀取失敗或平台未提供");
         var walk = Tpm2.WalkTcgLog(log);
+        if (walk.Truncated)
+        {
+            string reason = $"log 未完整解析（僅保留 {walk.Events.Count} 筆完整事件）：{walk.FailureReason}";
+            return new HardwareFact(key, Category, name, reason, "", source, FactTrustLevel.Unknown, false, at, null,
+                walk.FailureKind == Tpm2.TcgLogFailureKind.Unsupported ? FactAvailability.NotSupported : FactAvailability.ReadError, reason);
+        }
         var pcrCovered = walk.Events.Select(e => e.PcrIndex).Distinct().OrderBy(x => x).ToList();
         string coverage = pcrCovered.Count == 0 ? "無可解析事件" : $"PCR 覆蓋 {string.Join("、", pcrCovered.Take(12))}{(pcrCovered.Count > 12 ? "…" : "")}";
         return new HardwareFact(key, Category, name,

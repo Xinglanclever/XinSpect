@@ -26,20 +26,7 @@ public class TpmFactsTests
 
     private static void PutBE16(byte[] b, int off, ushort v) { b[off] = (byte)(v >> 8); b[off + 1] = (byte)v; }
 
-    private static byte[] MakeTcgLog() => Tpm2.WalkTcgLog(MakeTcgLogRaw()).Events.Count >= 1 ? MakeTcgLogRaw() : [];
-
-    private static byte[] MakeTcgLogRaw()
-    {
-        var e1 = new byte[4 + 4 + 4 + 2 + 32 + 4 + 3];
-        PutBE(e1, 0, 0); PutBE(e1, 4, 0x80000007u); PutBE(e1, 8, 1); PutBE16(e1, 12, 0x000B);
-        for (int i = 0; i < 32; i++) e1[14 + i] = (byte)i;
-        PutBE(e1, 46, 3);
-        var e2 = new byte[4 + 4 + 4 + 2 + 20 + 4 + 1];
-        PutBE(e2, 0, 7); PutBE(e2, 4, 0x80000007u); PutBE(e2, 8, 1); PutBE16(e2, 12, 0x0004);
-        for (int i = 0; i < 20; i++) e2[14 + i] = (byte)(i + 5);
-        PutBE(e2, 34, 1);
-        return e1.Concat(e2).ToArray();
-    }
+    private static byte[] MakeTcgLog() => TpmEventLogFixture.CompleteBoth();
 
     /// <summary>
     /// 假通道的預設命令回應。既有測試只認 PCR Read（20 位元組）；P2-063／P2-068 之後服務多問兩次
@@ -60,14 +47,14 @@ public class TpmFactsTests
         uint property = ((uint)cmd[14] << 24) | ((uint)cmd[15] << 16) | ((uint)cmd[16] << 8) | cmd[17];
         var data = capability == Tpm2.CapAlgorithms ? AlgPropertyData()
             : property >= Tpm2.PtPermanent ? VarPropertyData() : FixedPropertyData();
-        int paramSize = 19 + data.Length;
+        int paramSize = 15 + data.Length;
         var r = new byte[paramSize];
         r[0] = 0x80; r[1] = 0x01;
         PutBE(r, 2, (uint)paramSize);
         PutBE(r, 6, 0);
         r[10] = 0;                    // moreData
         PutBE(r, 11, capability);
-        data.CopyTo(r, 19);           // count u32 ＋ 條目（moreData 1 ＋ capability 4 之後）
+        data.CopyTo(r, 15);           // count u32 ＋ 條目（moreData 1 ＋ capability 4 之後）
         return r;
     }
 
@@ -126,8 +113,8 @@ public class TpmFactsTests
             Assert.Equal(Convert.ToHexStringLower(digest), pcr.Value);
         }
         var log = Assert.Single(facts, f => f.Key == "tpm.tcg_log");
-        Assert.Contains("2 個事件", log.Value);
-        Assert.Contains("PCR 覆蓋 0、7", log.Value);
+        Assert.Contains("3 個事件", log.Value);
+        Assert.Contains("PCR 覆蓋 0、2、7", log.Value);
         Assert.DoesNotContain("損毀", log.Value);
     }
 
@@ -321,7 +308,7 @@ public class TpmFactsTests
             createContext: () => (nint)0x1234,
             submit: (_, cmd) => cmd.Length == 20
                 ? (0u, TpmWireFixture.Reply(new byte[32], cmd), (uint)TpmWireFixture.Reply(new byte[32], cmd).Length)
-                : (0u, CapabilityWith(EmptyPropertyData(), Tpm2.CapTpmProperties), 23u),
+                : (0u, CapabilityWith(EmptyPropertyData(), Tpm2.CapTpmProperties), 19u),
             readLog: _ => null);
 
         var f = Assert.Single(facts, x => x.Key == "tpm.version");
@@ -362,7 +349,7 @@ public class TpmFactsTests
             createContext: () => (nint)0x1234,
             submit: (_, cmd) => cmd.Length == 20
                 ? (0u, TpmWireFixture.Reply(new byte[32], cmd), (uint)TpmWireFixture.Reply(new byte[32], cmd).Length)
-                : (0u, CapabilityWith(EmptyPropertyData(), Tpm2.CapTpmProperties), 23u),
+                : (0u, CapabilityWith(EmptyPropertyData(), Tpm2.CapTpmProperties), 19u),
             readLog: _ => null);
 
         var f = Assert.Single(facts, x => x.Key == "tpm.owned");
@@ -398,7 +385,7 @@ public class TpmFactsTests
             createContext: () => (nint)0x1234,
             submit: (_, cmd) => cmd.Length == 20
                 ? (0u, TpmWireFixture.Reply(new byte[32], cmd), (uint)TpmWireFixture.Reply(new byte[32], cmd).Length)
-                : (0u, CapabilityWith(EmptyPropertyData(), Tpm2.CapTpmProperties), 23u),
+                : (0u, CapabilityWith(EmptyPropertyData(), Tpm2.CapTpmProperties), 19u),
             readLog: _ => null);
 
         var f = Assert.Single(facts, x => x.Key == "tpm.attest.capable");
@@ -409,13 +396,13 @@ public class TpmFactsTests
     /// <summary>組一份 GetCapability 回應，capability 欄可自訂（測不符的情境）。</summary>
     private static byte[] CapabilityWith(byte[] capabilityData, uint capability = Tpm2.CapAlgorithms)
     {
-        int paramSize = 19 + capabilityData.Length;
+        int paramSize = 15 + capabilityData.Length;
         var r = new byte[paramSize];
         r[0] = 0x80; r[1] = 0x01;
         PutBE(r, 2, (uint)paramSize);
         PutBE(r, 6, 0);
         PutBE(r, 11, capability);
-        capabilityData.CopyTo(r, 19);
+        capabilityData.CopyTo(r, 15);
         return r;
     }
 }

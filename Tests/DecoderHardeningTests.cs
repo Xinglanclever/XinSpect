@@ -296,37 +296,27 @@ public class DecoderHardeningTests
     [Fact]
     public void TCGlog_count上限外即停_越界即停_尾隨垃圾標truncated()
     {
-        // count=17（超過合理上限 16）→ 立即停（u32 大端序：低位元組在 offset 11）
-        var badCount = new byte[12];
-        badCount[11] = 0x11;
+        // Event2 count=17 does not match the one-algorithm SpecID table; LE field@header+8.
+        var badCount = TpmEventLogFixture.CompleteSha256();
+        badCount[73] = 17;
         var w1 = Tpm2.WalkTcgLog(badCount);
-        Assert.Empty(w1.Events);
+        Assert.Single(w1.Events); // Only the valid metadata header survives.
         Assert.True(w1.Truncated);
 
-        // 摘要宣告長度越界 → 停在第一事件前
-        var digestOverrun = new byte[14];
-        digestOverrun[11] = 0x01;                // count=1
-        digestOverrun[12] = 0x00; digestOverrun[13] = 0x0B; // SHA-256 但沒有 32 bytes
+        // SHA-256 digest is absent after its algorithm ID; retain header, never a partial event.
+        var digestOverrun = TpmEventLogFixture.CompleteSha256()[..79];
         var w2 = Tpm2.WalkTcgLog(digestOverrun);
-        Assert.Empty(w2.Events);
+        Assert.Single(w2.Events);
         Assert.True(w2.Truncated);
 
-        // 完整事件（12 標頭＋2+32 摘要＋4 事件大小＋4 事件內容＝54 bytes）後尾隨垃圾 → truncated
-        var tail = new byte[57];
-        tail[11] = 0x01;                         // count=1
-        tail[12] = 0x00; tail[13] = 0x0B;        // SHA-256
-        tail[46] = 0x00; tail[49] = 0x04;        // 事件大小 4（u32 大端序：低位元組在 offset 49）
+        var tail = TpmEventLogFixture.CompleteSha256().Concat(new byte[3]).ToArray();
         var w3 = Tpm2.WalkTcgLog(tail);
-        Assert.Single(w3.Events);                // 事件本身完整解出
-        Assert.True(w3.Truncated);               // 但尾端 3 bytes 來路不明
+        Assert.Equal(2, w3.Events.Count); // SpecID plus complete Event2.
+        Assert.True(w3.Truncated);
 
-        // 恰好用完 → 完整（Truncated=false）
-        var exact = new byte[54];
-        exact[11] = 0x01;
-        exact[12] = 0x00; exact[13] = 0x0B;
-        exact[49] = 0x04;
+        var exact = TpmEventLogFixture.CompleteSha256();
         var w4 = Tpm2.WalkTcgLog(exact);
-        Assert.Single(w4.Events);
+        Assert.Equal(2, w4.Events.Count);
         Assert.False(w4.Truncated);
     }
 

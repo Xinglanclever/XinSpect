@@ -36,13 +36,13 @@ public class TpmReplayTests
     }
 
     [Fact]
-    public void 重放_PCR0起始值是全FF其餘全零()
+    public void 重放_一般Locality0的PCR0與其他靜態PCR皆全零()
     {
         byte[] d = D(0x09);
         var events = new[] { Ev(0, Tpm2.AlgSha256, d), Ev(5, Tpm2.AlgSha256, d) };
         var r = TpmReplay.Run(events, Tpm2.AlgSha256);
         using var sha = SHA256.Create();
-        Assert.Equal(sha.ComputeHash(Enumerable.Repeat((byte)0xFF, 32).Concat(d).ToArray()), r[0].Expected);
+        Assert.Equal(sha.ComputeHash(new byte[32].Concat(d).ToArray()), r[0].Expected);
         Assert.Equal(sha.ComputeHash(new byte[32].Concat(d).ToArray()), r[5].Expected);
     }
 
@@ -88,26 +88,11 @@ public class TpmReplayTests
 
     // ── 服務層（合成 log ＋ 假 TPM）──────────────────────────────────────
 
-    private static byte[] BuildLog(IReadOnlyList<Tpm2.TcgEvent> events)
-    {
-        var b = new List<byte>();
-        foreach (var e in events)
-        {
-            void U32(uint v) { b.Add((byte)(v >> 24)); b.Add((byte)(v >> 16)); b.Add((byte)(v >> 8)); b.Add((byte)v); }
-            void U16(ushort v) { b.Add((byte)(v >> 8)); b.Add((byte)v); }
-            U32(e.PcrIndex); U32(e.EventType); U32((uint)e.Digests.Count);
-            foreach (var (alg, digest) in e.Digests) { U16(alg); b.AddRange(digest); }
-            U32(4); b.AddRange([1, 2, 3, 4]); // event payload
-        }
-        return b.ToArray();
-    }
-
     private static (byte[] Log, byte[] Expected) OneEventLog(uint pcr = 1)
     {
-        byte[] d = new byte[32]; d[0] = 0xAB;
-        var events = new[] { Ev(pcr, Tpm2.AlgSha256, d) };
-        var replay = TpmReplay.Run(events, Tpm2.AlgSha256);
-        return (BuildLog(events), replay[(int)pcr].Expected);
+        Assert.Equal(1u, pcr); // Fixed literal fixture, not a decoder/replay-generated oracle.
+        return (TpmEventLogFixture.CompleteSha256(), Convert.FromHexString(
+            "993C8C46DD00FB6594E11C6D5F847443B481512DB06CA290457290E52F3FC6A3"));
     }
 
     [Fact]
@@ -178,7 +163,7 @@ public class TpmReplayTests
     }
 
     /// <summary>
-    /// 實機交叉（真 TBS＋真 log＋真 PCR）：只驗良構——log 在時摘要必帶比對計數、log 缺時如實標；
+    /// 實機交叉（真 TBS＋真 log＋真 PCR）：只驗良構——完整解析保留逐 PCR 原因，有可比項才帶摘要計數；
     /// 一致與不一致都算通過（不一致是事實不是失敗）。與真硬體對話，整組禁並行。
     /// </summary>
     [Collection("RealHardwareReconcile")]
@@ -190,15 +175,24 @@ public class TpmReplayTests
         {
             var facts = TpmReplayFactsService.Collect(DateTimeOffset.UtcNow);
             var summary = facts.Single(f => f.Key == "tpm.replay.summary");
-            if (summary.Availability != FactAvailability.Present)
+            if (facts.Count == 1)
             {
-                Assert.True(facts.Count == 1, "TBS 不可用時只有摘要一筆（如實標）");
-                return; // 無 TPM 的機器：NotApplicable 路徑本身是驗證目標
+                Assert.NotEqual(FactAvailability.Present, summary.Availability);
+                return; // 缺來源／不支援／解析失敗時只保留不可用摘要。
             }
-            Assert.Contains("比對", summary.Value);
-            Assert.True(facts.Count == 26, "良構＝摘要＋24 顆 PCR 重放結果");
+            Assert.Equal(25, facts.Count); // 完整解析＝摘要＋24 顆 PCR；不可比時仍保留各項原因。
             var covered = facts.Where(f => f.Key.StartsWith("tpm.replay.pcr.sha256.") && f.Availability == FactAvailability.Present).ToList();
-            Assert.True(covered.Count > 0, "log 至少覆蓋一顆 PCR（Spec ID Event03 之後的量測鏈）");
+            if (summary.Availability == FactAvailability.Present)
+            {
+                Assert.Contains("比對", summary.Value);
+                Assert.NotEmpty(covered);
+            }
+            else
+            {
+                Assert.Null(summary.NumericValue);
+                Assert.False(string.IsNullOrWhiteSpace(summary.UnavailableReason));
+                Assert.Empty(covered);
+            }
         }
     }
 

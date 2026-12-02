@@ -76,47 +76,122 @@ public static class Tpm2
     }
 
     /// <summary>單一 TCG 事件：PCR 索引、事件型別、摘要筆數（演算法→hex 摘要）。</summary>
-    public sealed record TcgEvent(uint PcrIndex, uint EventType, IReadOnlyList<(ushort Alg, byte[] Digest)> Digests);
+    public sealed record TcgEvent(uint PcrIndex, uint EventType, IReadOnlyList<(ushort Alg, byte[] Digest)> Digests)
+    {
+        /// <summary>完整事件的獨立 payload copy；null＝舊三欄建構者未保留，empty＝已知零長 payload。</summary>
+        public byte[]? EventData { get; init; }
+    }
 
-    /// <summary>走訪結果：事件清單與 truncated 旗標（緩衝提前結束＝log 損毀或截斷，如實標）。</summary>
-    public sealed record TcgLogWalk(IReadOnlyList<TcgEvent> Events, bool Truncated);
+    /// <summary>事件 log 的格式失敗；不支援不等同已證實損毀。</summary>
+    public enum TcgLogFailureKind { None, Malformed, Unsupported }
+
+    /// <summary>保留兩欄 positional API；Truncated 表示未完整走訪，詳情由 additive metadata 區分。</summary>
+    public sealed record TcgLogWalk(IReadOnlyList<TcgEvent> Events, bool Truncated)
+    {
+        public TcgLogFailureKind FailureKind { get; init; }
+        public string? FailureReason { get; init; }
+    }
 
     /// <summary>
-    /// 走訪 TPM2 格式的 TCG 事件 log（TCG_PCR_EVENT2 序列）。任何欄位越界即停（truncated=true），
-    /// 走到哪算到哪——損毀的 log 不猜補。
+    /// 走訪 PC Client TPM2 log：首筆為 legacy SpecID03，其後才是 Event2；整數皆 little-endian。
+    /// 摘要長度取 SpecID 宣告；未收錄演算法只保留 raw ID/bytes，不假裝能雜湊。
+    /// 失敗僅保留此前完整事件，不把片段或完整前綴當成完整 log。SpecID 算一筆但沒有可延伸摘要。
     /// </summary>
-    [SpecRef("TCG EFI Protocol Specification（TPM2 事件 log）：TCG_PCR_EVENT2 { PCRIndex u32, EventType u32, TPML_DIGEST_VALUES { count u32, [TPMT_HA { alg u16, digest } ] }, EventSize u32, Event }")]
+    [SpecRef("TCG PC Client Platform Firmware Profile v1.06 r52 §10.1–10.2、§10.4.5.1："
+        + "legacy TCG_PCClientPCREvent SpecID03 → TCG_PCR_EVENT2；所有整數LE；"
+        + "各Event2的algorithm集合與SpecID digestSizes相同，順序不限")]
     public static TcgLogWalk WalkTcgLog(byte[] log)
     {
+        // 與既有 TBS reader 的 4MiB 預算一致；64 algorithms 是本版資源上限，不是格式上限。
+        const int maxLogBytes = 4 * 1024 * 1024, maxAlgorithms = 64;
         var events = new List<TcgEvent>();
-        int off = 0;
-        while (off + 12 <= log.Length)
+        TcgLogWalk Fail(TcgLogFailureKind kind, string reason) =>
+            new(events, true) { FailureKind = kind, FailureReason = reason };
+
+        if (log is null || log.Length < 32)
+            return Fail(TcgLogFailureKind.Malformed, "legacy 事件標頭不足 32 bytes");
+        if (log.Length > maxLogBytes)
+            return Fail(TcgLogFailureKind.Unsupported, "log 超過本版 4MiB 走訪預算");
+
+        uint headerSize = LogU32(log, 28);
+        if (headerSize > (uint)(log.Length - 32))
+            return Fail(TcgLogFailureKind.Malformed, "legacy 首筆 EventSize 超出實收 log");
+        int headerEnd = 32 + (int)headerSize;
+        ReadOnlySpan<byte> signature = "Spec ID Event03\0"u8;
+        if (headerSize < signature.Length || !log.AsSpan(32, signature.Length).SequenceEqual(signature))
+            return Fail(TcgLogFailureKind.Unsupported, "未提供受支援的 Spec ID Event03；不猜 legacy-only 或其他 log 格式");
+        if (LogU32(log, 0) != 0 || LogU32(log, 4) != 3 || log.AsSpan(8, 20).IndexOfAnyExcept((byte)0) >= 0)
+            return Fail(TcgLogFailureKind.Malformed, "SpecID 必須為 PCR0、EV_NO_ACTION 及全零 legacy SHA-1 digest");
+        if (headerSize < 33)
+            return Fail(TcgLogFailureKind.Malformed, "SpecID 固定欄位、算法表或 vendorInfoSize 不完整");
+        if (log[52] != 0 || log[53] != 2)
+            return Fail(TcgLogFailureKind.Unsupported, "SpecID 不是本版支援的 TPM 2.0 family");
+        // specErrata 是 PFP revision（含歷史 2/105/106）；不硬編成單一 revision。
+        if (log[55] is not (1 or 2))
+            return Fail(TcgLogFailureKind.Malformed, "SpecID uintnSize 不是 1 或 2");
+
+        uint algorithmCount = LogU32(log, 56);
+        // 用剩餘 bytes 比較後才窄化或乘法，並為 vendorInfoSize 保留一 byte。
+        if (algorithmCount == 0 || algorithmCount > (uint)((headerEnd - 61) / 4))
+            return Fail(TcgLogFailureKind.Malformed, "SpecID algorithmCount 為零或超出首筆 EventSize");
+        if (algorithmCount > maxAlgorithms)
+            return Fail(TcgLogFailureKind.Unsupported, "SpecID 超過本版 64 algorithms 走訪預算");
+        var sizes = new Dictionary<ushort, int>();
+        int off = 60;
+        for (int i = 0; i < (int)algorithmCount; i++)
         {
-            uint pcr = GetU32(log, off);
-            uint type = GetU32(log, off + 4);
-            uint count = GetU32(log, off + 8);
-            if (count > 16) return new TcgLogWalk(events, true); // 合理上限外＝損毀
+            ushort alg = LogU16(log, off), size = LogU16(log, off + 2);
+            int knownSize = DigestSize(alg);
+            if (size == 0 || knownSize != 0 && size != knownSize || !sizes.TryAdd(alg, size))
+                return Fail(TcgLogFailureKind.Malformed, "SpecID algorithm 重複、摘要長度為零或與已知演算法不符");
+            off += 4;
+        }
+        int vendorBytes = log[off++];
+        if (vendorBytes != headerEnd - off)
+            return Fail(TcgLogFailureKind.Malformed, "SpecID vendorInfoSize 與首筆 EventSize 不符");
+        off = headerEnd;
+        events.Add(new TcgEvent(0, 3, Array.Empty<(ushort Alg, byte[] Digest)>()) { EventData = log[32..headerEnd] });
+
+        while (off < log.Length)
+        {
+            if (log.Length - off < 12)
+                return Fail(TcgLogFailureKind.Malformed, "Event2 標頭截斷");
+            uint pcr = LogU32(log, off), type = LogU32(log, off + 4), count = LogU32(log, off + 8);
+            if (count != algorithmCount)
+                return Fail(TcgLogFailureKind.Malformed, "Event2 digestCount 與 SpecID algorithm 集合不符");
             off += 12;
             var digests = new List<(ushort, byte[])>((int)count);
-            bool overrun = false;
-            for (int i = 0; i < count; i++)
+            var seen = new HashSet<ushort>();
+            for (int i = 0; i < (int)count; i++)
             {
-                if (off + 2 > log.Length) { overrun = true; break; }
-                ushort alg = GetU16(log, off);
-                int size = DigestSize(alg);
-                if (size == 0 || off + 2 + size > log.Length) { overrun = true; break; }
-                digests.Add((alg, log[(off + 2)..(off + 2 + size)]));
-                off += 2 + size;
+                if (log.Length - off < 2)
+                    return Fail(TcgLogFailureKind.Malformed, "Event2 algorithm ID 截斷");
+                ushort alg = LogU16(log, off);
+                if (!sizes.TryGetValue(alg, out int size) || !seen.Add(alg))
+                    return Fail(TcgLogFailureKind.Malformed, "Event2 algorithm 未宣告於 SpecID 或重複");
+                off += 2;
+                if (size > log.Length - off)
+                    return Fail(TcgLogFailureKind.Malformed, "Event2 digest 截斷");
+                digests.Add((alg, log[off..(off + size)]));
+                off += size;
             }
-            if (overrun || off + 4 > log.Length) return new TcgLogWalk(events, true);
-            uint eventSize = GetU32(log, off);
+            if (log.Length - off < 4)
+                return Fail(TcgLogFailureKind.Malformed, "Event2 EventSize 截斷");
+            uint eventSize = LogU32(log, off);
             off += 4;
-            if (off + eventSize > log.Length) return new TcgLogWalk(events, true);
+            if (eventSize > (uint)(log.Length - off))
+                return Fail(TcgLogFailureKind.Malformed, "Event2 payload 超出實收 log");
+            byte[] eventData = log[off..(off + (int)eventSize)];
             off += (int)eventSize;
-            events.Add(new TcgEvent(pcr, type, digests));
+            events.Add(new TcgEvent(pcr, type, digests) { EventData = eventData });
         }
-        return new TcgLogWalk(events, off != log.Length); // 恰好用完＝完整
+        return new TcgLogWalk(events, false);
     }
+
+    // PC Client event log 專用 LE reader；下方 TPM command/response 的 BE helpers 不變。
+    private static ushort LogU16(byte[] b, int off) => (ushort)(b[off] | b[off + 1] << 8);
+    private static uint LogU32(byte[] b, int off) =>
+        b[off] | (uint)b[off + 1] << 8 | (uint)b[off + 2] << 16 | (uint)b[off + 3] << 24;
 
     // TPM2 所有線上格式多欄位都是<b>大端序</b>（TPM 2.0 Part 1 §5）——與 x86 的 BitConverter 相反。
     private static void PutU16(byte[] b, int off, ushort v) { b[off] = (byte)(v >> 8); b[off + 1] = (byte)v; }
@@ -194,22 +269,26 @@ public static class Tpm2
         return cmd;
     }
 
-    /// <summary>capabilityData 的原始位元組（未解讀）。回應格式對不上就回 null，呼叫方如實三態。</summary>
+    /// <summary>回傳含 count 的 capability 清單位元組（count u32@0）。格式不符回 null；不把截斷清單當完整回應。</summary>
     [SpecRef("TPM 2.0 Part 3：GetCapability 回應標頭（tag／paramSize／rc）＋moreData u8＋capability u32＋"
            + "TPML_ALG_PROPERTY 或 TPML_TAGGED_TPM_PROPERTY（count u32＋條目）")]
     public static byte[]? GetCapabilityData(byte[] response, out uint returnCode, out uint capability, out uint count)
     {
         returnCode = 0; capability = 0; count = 0;
-        if (response.Length < 17) return null;
+        if (response is null || response.Length < 10) return null;
         uint rc = GetU32(response, 6);
         returnCode = rc;
-        if (rc != 0) return null;
+        if (rc != 0) return null; // TPM 錯誤回應只有 10B 標頭亦保留錯誤碼。
         uint declared = GetU32(response, 2); // paramSize
-        if (declared < 17 || declared > response.Length) return null;
+        if (GetU16(response, 0) != TagNoSessions || declared < 19 || declared > response.Length
+            || response[10] > 1) return null;
         capability = GetU32(response, 11); // moreData u8@10、capability u32@11
         count = GetU32(response, 15);
         if (count > 4096) return null; // 合理上限外＝格式不符，不硬讀
-        return response[19..(int)declared];
+        int entrySize = capability switch { CapAlgorithms => 6, CapTpmProperties => 8, _ => 0 };
+        if (entrySize != 0 && declared != 19u + count * (uint)entrySize) return null;
+        // 兩個清單解碼器都需要 count@0；條目才從回應 @19 開始。
+        return response[15..(int)declared];
     }
 
     /// <summary>一個演算法屬性條目（TPMT_ALG_PROPERTY）：演算法 ID 與其旗標。</summary>
