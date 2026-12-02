@@ -26,13 +26,17 @@ public static class VerifyFactsCollector
     public static IEnumerable<VerifyFact> Nvme(NvmeHealthSnapshot? snap, DateTime now)
     {
         if (snap is not { } h) yield break;
-        yield return NvmeFact(FactId.NvmePowerOnHours, h.PowerOnHours, "小時", "+0x80", now);
+        // Omit before ulong->double: an already-rounded value cannot prove an exact count relation.
+        if (h.PowerOnHoursUsable && NvmeHealth.FitsExactDouble(h.PowerOnHours))
+            yield return NvmeFact(FactId.NvmePowerOnHours, h.PowerOnHours, "小時", "+0x80", now);
         if (h.DataUnitsWrittenUsable)
             yield return NvmeFact(FactId.NvmeDataUnitsWritten, h.DataWrittenGiB, "GiB",
                 "+0x30(向上取整單位近似換算；legacy 手工快照依明確給值)", now);
         yield return NvmeFact(FactId.NvmePercentageUsed, h.PercentageUsed, "%", "+0x05", now);
-        yield return NvmeFact(FactId.NvmePowerCycles, h.PowerCycles, "次", "+0x70", now);
-        yield return NvmeFact(FactId.NvmeUnsafeShutdowns, h.UnsafeShutdowns, "次", "+0x90", now);
+        if (h.PowerCyclesUsable && NvmeHealth.FitsExactDouble(h.PowerCycles))
+            yield return NvmeFact(FactId.NvmePowerCycles, h.PowerCycles, "次", "+0x70", now);
+        if (h.UnsafeShutdownsUsable && NvmeHealth.FitsExactDouble(h.UnsafeShutdowns))
+            yield return NvmeFact(FactId.NvmeUnsafeShutdowns, h.UnsafeShutdowns, "次", "+0x90", now);
         yield return NvmeFact(FactId.NvmeCriticalWarning, h.CriticalWarning, "", "+0x00", now);
     }
 

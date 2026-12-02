@@ -186,19 +186,23 @@ public sealed class HardwareEvidenceViewModel : ObservableObject
             : "只顯示原始值與增量，不估算「還能活幾天」。計數器倒退會被標成重設，不算負成長。";
     }
 
-    /// <summary>Pure projection; only usable Data Units Written enter the observed timeline.</summary>
+    /// <summary>Pure projection; each counter independently requires complete usable evidence.</summary>
     internal static IReadOnlyList<EvidenceSample> BuildStorageSamples(
         NvmeHealthSnapshot h, string deviceKey, string model, DateTimeOffset at)
     {
         var samples = new List<EvidenceSample>(5)
         {
             Sample(MetricIds.NvmePercentageUsed, h.PercentageUsed, "%", EvidenceMetricSemantics.Gauge),
-            Sample(MetricIds.NvmeMediaErrors, h.MediaErrors, "count", EvidenceMetricSemantics.MonotonicCounter, 64),
-            Sample(MetricIds.NvmeErrorLogEntries, h.ErrorLogEntries, "count", EvidenceMetricSemantics.MonotonicCounter, 64),
         };
+        // EvidenceSample.Value is decimal and exactly retains every usable ulong, even above 2^53.
+        if (h.MediaErrorsUsable)
+            samples.Add(Sample(MetricIds.NvmeMediaErrors, h.MediaErrors, "count", EvidenceMetricSemantics.MonotonicCounter, 64));
+        if (h.ErrorLogEntriesUsable)
+            samples.Add(Sample(MetricIds.NvmeErrorLogEntries, h.ErrorLogEntries, "count", EvidenceMetricSemantics.MonotonicCounter, 64));
         if (h.DataUnitsWrittenUsable)
             samples.Add(Sample(MetricIds.NvmeDataWritten, h.DataUnitsWritten, "1000×512 B", EvidenceMetricSemantics.MonotonicCounter, 64));
-        samples.Add(Sample(MetricIds.NvmeUnsafeShutdowns, h.UnsafeShutdowns, "count", EvidenceMetricSemantics.MonotonicCounter, 64));
+        if (h.UnsafeShutdownsUsable)
+            samples.Add(Sample(MetricIds.NvmeUnsafeShutdowns, h.UnsafeShutdowns, "count", EvidenceMetricSemantics.MonotonicCounter, 64));
         return samples;
 
         EvidenceSample Sample(string metric, ulong value, string unit, EvidenceMetricSemantics semantics, int? bits = null) => new()

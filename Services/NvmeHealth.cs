@@ -38,6 +38,18 @@ public readonly record struct NvmeHealthSnapshot(
     public NvmeDataUnitState DataUnitsWrittenState { get; init; }
     public bool DataUnitsWrittenUsable => DataUnitsWrittenState is NvmeDataUnitState.LegacyUnspecified or NvmeDataUnitState.Reported;
 
+    // Non-DU zero is a valid count. These states independently qualify each retained low64 scalar.
+    public NvmeCounterState PowerCyclesState { get; init; }
+    public NvmeCounterState PowerOnHoursState { get; init; }
+    public NvmeCounterState UnsafeShutdownsState { get; init; }
+    public NvmeCounterState MediaErrorsState { get; init; }
+    public NvmeCounterState ErrorLogEntriesState { get; init; }
+    public bool PowerCyclesUsable => NvmeHealth.CounterUsable(PowerCyclesState);
+    public bool PowerOnHoursUsable => NvmeHealth.CounterUsable(PowerOnHoursState);
+    public bool UnsafeShutdownsUsable => NvmeHealth.CounterUsable(UnsafeShutdownsState);
+    public bool MediaErrorsUsable => NvmeHealth.CounterUsable(MediaErrorsState);
+    public bool ErrorLogEntriesUsable => NvmeHealth.CounterUsable(ErrorLogEntriesState);
+
     // Legacy low64 arithmetic APIs; these do not establish that a raw counter is reported/representable.
     public double DataWrittenGiB => NvmeHealth.DataUnitsToGiB(DataUnitsWritten);
     public double DataReadGiB => NvmeHealth.DataUnitsToGiB(DataUnitsRead);
@@ -50,6 +62,16 @@ public enum NvmeDataUnitState
     NotReported = 1,
     Reported = 2,
     UnsupportedHighBits = 3,
+}
+
+/// <summary>Completeness/range metadata for non-DU counters; zero remains reported.</summary>
+public enum NvmeCounterState
+{
+    LegacyUnspecified = 0,
+    Reported = 1,
+    UnsupportedHighBits = 2,
+    // Reserved for a narrower consumer projection, e.g. ulong hours into legacy long hours.
+    UnsupportedRange = 3,
 }
 
 /// <summary>健康紀錄（512 位元組）→ <see cref="NvmeHealthSnapshot"/>。純函式，零硬體相依。</summary>
@@ -83,11 +105,28 @@ public static class NvmeHealth
         {
             DataUnitsReadState = DataUnitState(log, NvmeLogDecoder.OffDataUnitsRead),
             DataUnitsWrittenState = DataUnitState(log, NvmeLogDecoder.OffDataUnitsWritten),
+            PowerCyclesState = CounterState(log, NvmeLogDecoder.OffPowerCycles),
+            PowerOnHoursState = CounterState(log, NvmeLogDecoder.OffPowerOnHours),
+            UnsafeShutdownsState = CounterState(log, NvmeLogDecoder.OffUnsafeShutdowns),
+            MediaErrorsState = CounterState(log, NvmeLogDecoder.OffMediaErrors),
+            ErrorLogEntriesState = CounterState(log, NvmeLogDecoder.OffErrorLogEntries),
         };
     }
 
     // libnvme types.h nvme_smart_log: avail_spare/spare_thresh are normalized 0..100 percentages.
     internal static byte? ValidSparePercent(byte? raw) => raw is <= 100 ? raw : null;
+
+    internal const ulong MaxExactDoubleInteger = 1UL << 53;
+    internal static bool FitsExactDouble(ulong value) => value <= MaxExactDoubleInteger;
+    internal static bool CounterUsable(NvmeCounterState state) =>
+        state is NvmeCounterState.LegacyUnspecified or NvmeCounterState.Reported;
+
+    private static NvmeCounterState CounterState(byte[] log, int offset)
+    {
+        for (int i = 8; i < 16; i++)
+            if (log[offset + i] != 0) return NvmeCounterState.UnsupportedHighBits;
+        return NvmeCounterState.Reported;
+    }
 
     private static NvmeDataUnitState DataUnitState(byte[] log, int offset)
     {

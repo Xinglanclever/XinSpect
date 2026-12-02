@@ -350,9 +350,17 @@ public static class VerifyRules
 
     private static VerifyFinding UnsafeExceedsCycles(VerifyFacts f)
     {
-        double unsafeCount = f.Num(FactId.NvmeUnsafeShutdowns)!.Value;
-        double cycles = f.Num(FactId.NvmePowerCycles)!.Value;
+        double? unsafeValue = f.Num(FactId.NvmeUnsafeShutdowns);
+        double? cycleValue = f.Num(FactId.NvmePowerCycles);
         var ev = new[] { f.Get(FactId.NvmeUnsafeShutdowns)!, f.Get(FactId.NvmePowerCycles)! };
+        static bool ExactCount(double? value) => value is { } n && double.IsFinite(n)
+            && n >= 0 && n <= NvmeHealth.MaxExactDoubleInteger && n == Math.Truncate(n);
+        // This validates supplied doubles only; it cannot recover bits a caller rounded earlier.
+        if (!ExactCount(unsafeValue) || !ExactCount(cycleValue))
+            return new("R-SSD-03", PartStorage, S03, VerifyVerdict.Unread, Severity.Neutral,
+                "計數不在可精確比較的非負整數範圍（0–2^53），因此不判定。", null, ev);
+        double unsafeCount = unsafeValue!.Value;
+        double cycles = cycleValue!.Value;
 
         // 不安全關機是通電次數的子集，多於通電次數在物理上不可能——所以沒有正當成因可寫。
         return unsafeCount > cycles

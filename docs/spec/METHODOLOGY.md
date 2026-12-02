@@ -501,3 +501,11 @@ PCIe摘要與聚合驗機facts依有效raw比較，不能以constructor的成功
 Identify TNVMCAP是完整16-byte unsigned little-endian bytes，不能截成low64或將high-only說成全零。MDTS倍率依CAP.MPSMIN最小頁；只有Identify時基底bytes未知，CC.MPS不能代替，也不能把控制器MDTS=0擴成全堆疊無限制。
 
 NVMe spare／threshold分別只在0..100作正常百分比；保留raw供診斷，PercentageUsed允許>100的既有契約不受影響。Wear／錯誤代理聚合須區分known子集、全缺及真正零，mixed顯示coverage；固定<=10仍只是既有代理，非裝置threshold或故障認證。無樣本只表示本次沒有可用樣本，不證無硬體。保留其他已知wear／DUW／hours，不因spare未知清空整組證據。
+
+## NVMe非DU計數、精度與聚合（R635–648）
+
+健康紀錄的cycles／hours／unsafe／media／entries各16bytes；保留low64相容API不等於完整計數。每欄各有完整性state，高半部非零不能發布完整小值／假零；非DU真零有效。Verify在原ulong轉double之前限0..2^53；timeline decimal保留完整可用ulong，Wear的long時數則獨立驗域。不可用逐欄傳播，其他已知量保留。
+
+實際NvmeExtra以decimal累加可用時數子集，平均明標約值及k/n；空／全不可用不造平均0。實際PowerLoss採完整pair及checked sum，任一必要欄無法表示或總和溢位就不可用；精確ulong文字與近似double scalar分開，超2^53 scalar不發布。原生缺讀coverage未擴充，不推lifetime或重設機制。
+
+ATA rotation row重用既有typed域，reserved／未回報不得印RPM。NVMe錯誤回覆沒有有效entry僅說明本次資料，不證完整歷史無錯；SQID/CID pairFFFF保留非命令特定sentinel及raw，isolated CID不另推義。純128Low與真正64-bit error_count／LBA不改。

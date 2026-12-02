@@ -621,6 +621,13 @@ public sealed class StorageSmartService : ObservableObject
                  : $"≈{bytes / 1e6:0} MB（{units:N0} 單位；向上取整）";
         }
 
+        static string CounterText(ulong value, NvmeCounterState state, string suffix = "") => state switch
+        {
+            NvmeCounterState.LegacyUnspecified or NvmeCounterState.Reported => $"{value:N0}{suffix}",
+            NvmeCounterState.UnsupportedHighBits => "不可用（128 位元高半部非零；超出本程式 64 位元計數範圍）",
+            _ => "不可用（計數狀態不支援）",
+        };
+
         static string SpareText(byte raw, byte? valid) => valid is { } value
             ? $"{value}%" : $"未知（raw={raw}；超出 0–100%）";
 
@@ -641,11 +648,11 @@ public sealed class StorageSmartService : ObservableObject
         rows.Add(new("已使用壽命（Percentage Used）", $"{h.PercentageUsed}%", "", ""));
         rows.Add(new("累計讀取（Data Units Read）", DuText(h.DataUnitsRead, h.DataUnitsReadState), "", ""));
         rows.Add(new("累計寫入（Data Units Written）", DuText(h.DataUnitsWritten, h.DataUnitsWrittenState), "", ""));
-        rows.Add(new("通電時間", $"{h.PowerOnHours:N0} 小時（0＝全新碟，非讀不到）", "", ""));
-        rows.Add(new("電源循環", $"{h.PowerCycles:N0} 次", "", ""));
-        rows.Add(new("不安全關機", $"{h.UnsafeShutdowns:N0} 次", "", ""));
-        rows.Add(new("媒體與資料完整性錯誤", $"{h.MediaErrors:N0}", "", ""));
-        rows.Add(new("錯誤資訊紀錄項目", $"{h.ErrorLogEntries:N0}", "", ""));
+        rows.Add(new("通電時間", CounterText(h.PowerOnHours, h.PowerOnHoursState, " 小時（0 代表不足一小時）"), "", ""));
+        rows.Add(new("電源循環", CounterText(h.PowerCycles, h.PowerCyclesState, " 次"), "", ""));
+        rows.Add(new("不安全關機", CounterText(h.UnsafeShutdowns, h.UnsafeShutdownsState, " 次"), "", ""));
+        rows.Add(new("媒體與資料完整性錯誤", CounterText(h.MediaErrors, h.MediaErrorsState), "", ""));
+        rows.Add(new("錯誤資訊紀錄項目", CounterText(h.ErrorLogEntries, h.ErrorLogEntriesState), "", ""));
         return rows;
     }
 
@@ -660,7 +667,7 @@ public sealed class StorageSmartService : ObservableObject
     {
         var entries = NvmeLogDecoder.ErrorEntries(log);
         if (entries.Count == 0)
-            return [new SmartRow("錯誤資訊紀錄（log page 0x01）", "沒有任何一筆——這顆碟從未回報過命令層級的錯誤。", "", "")];
+            return [new SmartRow("錯誤資訊紀錄（log page 0x01）", "沒有任何一筆有效紀錄（本次回覆）；無法據此判定完整錯誤歷史。", "", "")];
 
         var rows = new List<SmartRow>
         {
@@ -1151,6 +1158,15 @@ public sealed class StorageSmartService : ObservableObject
         string devSleep = sata is 0 or 0xFFFF ? "未回報（SATA 能力欄無效）"
             : (Le16(2 * 78) & 0x0100) != 0 ? "是" : "否";
 
+        var typedIdentify = AtaIdentify.Decode(data);
+        string rotationText;
+        if (typedIdentify is not { } rotation)
+            rotationText = $"未知（raw=0x{Le16(2 * 217):X4}；識別資料不可用）";
+        else if (rotation.IsSolidState) rotationText = "SSD（無旋轉）";
+        else if (rotation.IsMechanical) rotationText = $"{rotation.RotationRate} RPM";
+        else rotationText = rotation.RotationRate is 0 or 0xFFFF
+            ? "未回報" : $"保留／未知（raw=0x{rotation.RotationRate:X4}）";
+
         var rows = new List<SmartRow>
         {
             new("型號（Model）", AsciiString(data, 2 * 27, 20), "", ""),
@@ -1164,7 +1180,7 @@ public sealed class StorageSmartService : ObservableObject
             new("實體磁區大小", SectorText(geometry.PhysicalBytes), "", ""),
             new("支援 TRIM", trim, "", ""),
             new("支援 DevSleep", devSleep, "", ""),
-            new("媒體旋轉率（Word 217）", Le16(2 * 217) switch { 0x0001 => "SSD（無旋轉）", 0 => "未回報", var w => $"{w} RPM" }, "", ""),
+            new("媒體旋轉率（Word 217）", rotationText, "", ""),
             new("安全狀態（Word 128）", $"0x{Le16(2 * 128):X4}（0x0001 = 支援、0x0002 = 已啟用）", "", ""),
             new("ATA 版本（Word 80）", $"0x{Le16(2 * 80):X4}（位 15:8 = 最高支援版本）", "", ""),
         };

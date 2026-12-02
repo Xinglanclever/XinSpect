@@ -20,7 +20,10 @@ public sealed class NvmeErrorEntry
     /// <summary>LBA 只在與媒體相關的錯誤上有意義；其餘型別照實說不適用，不硬印一個數字。</summary>
     public string LbaText => StatusCodeType == 2 ? $"{Lba:N0}" : "—";
     public string NamespaceText => Namespace is 0 or 0xFFFFFFFF ? "—" : $"{Namespace}";
-    public string QueueText => $"SQ {SubmissionQueueId} ／ CID {CommandId}";
+    // FFFF/FFFF denotes the non-command-specific sentinel; an isolated CID FFFF is not enough.
+    public string QueueText => SubmissionQueueId == 0xFFFF && CommandId == 0xFFFF
+        ? "非特定命令／不適用（SQID 0xFFFF ／ CID 0xFFFF）"
+        : $"SQ {SubmissionQueueId} ／ CID {CommandId}";
 }
 
 /// <summary>

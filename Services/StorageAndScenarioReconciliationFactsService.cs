@@ -59,6 +59,8 @@ public static class StorageAndScenarioReconciliationFactsService
     {
         // Additive: legacy callers keep their explicitly supplied values, including a genuine zero.
         public NvmeDataUnitState DataUnitsWrittenState { get; init; }
+        public NvmeCounterState PowerOnHoursState { get; init; }
+        public bool PowerOnHoursUsable => NvmeHealth.CounterUsable(PowerOnHoursState) && PowerOnHours >= 0;
         // Preserve the nullable raw byte; unknown/out-of-domain spare is independent of wear/DUW.
         public byte? ValidAvailableSparePercent => NvmeHealth.ValidSparePercent(AvailableSparePercent);
         public bool WrittenGiBUsable =>
@@ -195,10 +197,20 @@ public static class StorageAndScenarioReconciliationFactsService
         catch { return null; }
     }
 
-    /// <summary>Pure projection: unavailable write counters do not discard wear, spare or hour evidence.</summary>
-    internal static WearSample FromNvmeHealth(NvmeHealthSnapshot health) =>
-        new(health.PercentageUsed, health.DataWrittenGiB, (long)health.PowerOnHours, health.AvailableSparePercent)
-        { DataUnitsWrittenState = health.DataUnitsWrittenState };
+    /// <summary>Pure projection: each unavailable quantity preserves the other known wear/spare/counters.</summary>
+    internal static WearSample FromNvmeHealth(NvmeHealthSnapshot health)
+    {
+        bool hoursUsable = health.PowerOnHoursUsable && health.PowerOnHours <= long.MaxValue;
+        var hoursState = !health.PowerOnHoursUsable ? health.PowerOnHoursState
+            : hoursUsable ? health.PowerOnHoursState : NvmeCounterState.UnsupportedRange;
+        // The zero carrier is never an observed zero: its unavailable state must travel with it.
+        return new(health.PercentageUsed, health.DataWrittenGiB,
+            hoursUsable ? checked((long)health.PowerOnHours) : 0, health.AvailableSparePercent)
+        {
+            DataUnitsWrittenState = health.DataUnitsWrittenState,
+            PowerOnHoursState = hoursState,
+        };
+    }
 
     // ──────────────────────────── ST-002 SMART 掉電歷史 ────────────────────────────
 
@@ -210,31 +222,53 @@ public static class StorageAndScenarioReconciliationFactsService
 
         if (s is null)
             return Unavailable(at, PowerLossKey, CatStorage, "非預期斷電計數", FactAvailability.ReadError,
-                "NVMe 掉電計數不可讀——讀不到就是不猜，不畫成 0 次");
+                "NVMe 掉電計數不可用（未取得完整可用計數或合計超出可表示範圍）——不畫成 0 次");
 
         var v = s.Value;
         double ratio = v.PowerCycles > 0 ? 100.0 * v.UnsafeShutdowns / v.PowerCycles : 0;
+        double? numeric = NvmeHealth.FitsExactDouble(v.UnsafeShutdowns) ? (double)v.UnsafeShutdowns : null;
         return new HardwareFact(PowerLossKey, CatStorage, "非預期斷電計數",
-            $"非預期斷電 {v.UnsafeShutdowns} 次／通電循環 {v.PowerCycles} 次（{(v.PowerCycles > 0 ? $"{ratio:0.#}%" : "比例不可算")}）。" +
-            "這是<b>裝置自開機以來累計</b>的自報值，不是本工具的觀察；沒有「多久掉一次」的推論——" +
+            $"非預期斷電 {v.UnsafeShutdowns} 次／通電循環 {v.PowerCycles} 次（{(v.PowerCycles > 0 ? $"約{ratio:0.#}%" : "比例不可算")}）。" +
+            "這是<b>裝置自報累計</b>值，不是本工具的觀察；沒有「多久掉一次」的推論——" +
             "累計值無法還原發生時間。",
-            "次", "NVMe Health Log（唯讀）", FactTrustLevel.Reported, false, at, (double)v.UnsafeShutdowns);
+            "次", "NVMe Health Log（唯讀）", FactTrustLevel.Reported, false, at, numeric);
     }
 
     private static (ulong, ulong)? ReadPowerLoss()
     {
         try
         {
-            ulong unsafeSum = 0, cycleSum = 0; bool any = false;
+            var rows = new List<NvmeHealthSnapshot>();
             for (int i = 0; i < 16; i++)
             {
                 var h = StorageSmartService.TryReadNvmeHealth(i);
-                if (h is not { } s) continue;
-                unsafeSum += s.UnsafeShutdowns; cycleSum += s.PowerCycles; any = true;
+                if (h is { } s) rows.Add(s);
             }
-            return any ? (unsafeSum, cycleSum) : null;
+            return AggregatePowerLoss(rows);
         }
         catch { return null; }
+    }
+
+    /// <summary>Production-used pure aggregation. An incomplete pair or overflow invalidates the whole total.</summary>
+    internal static (ulong UnsafeShutdowns, ulong PowerCycles)? AggregatePowerLoss(IEnumerable<NvmeHealthSnapshot> rows)
+    {
+        ulong unsafeSum = 0, cycleSum = 0;
+        bool any = false;
+        try
+        {
+            foreach (var row in rows)
+            {
+                if (!row.UnsafeShutdownsUsable || !row.PowerCyclesUsable) return null;
+                checked
+                {
+                    unsafeSum += row.UnsafeShutdowns;
+                    cycleSum += row.PowerCycles;
+                }
+                any = true;
+            }
+        }
+        catch (OverflowException) { return null; }
+        return any ? (unsafeSum, cycleSum) : null;
     }
 
     // ──────────────────────────── ST-001 NVMe sanitize 能力 ────────────────────────────
@@ -306,10 +340,21 @@ public static class StorageAndScenarioReconciliationFactsService
             return Unavailable(at, NvmeExtraKey, CatStorage, "NVMe 補充能力", FactAvailability.ReadError,
                 "NVMe 健康紀錄不可讀——讀不到就是不猜");
 
-        double totalHours = rows.Sum(r => r.PowerOnHours);
-        double avgHours = rows.Count > 0 ? totalHours / rows.Count : 0;
+        if (rows.Count == 0)
+            return Unavailable(at, NvmeExtraKey, CatStorage, "NVMe 補充能力", FactAvailability.NotApplicable,
+                "沒有可讀通電時間的磁碟——不以 0 小時代填");
+        var hourRows = rows.Where(r => r.PowerOnHoursUsable).ToArray();
+        if (hourRows.Length == 0)
+            return Unavailable(at, NvmeExtraKey, CatStorage, "NVMe 補充能力", FactAvailability.Unknown,
+                $"通電時間不可用（0/{rows.Count} 顆可用）——無法計算平均，不以 0 小時代填");
+        // Each nonnegative long and their list-sized total fit decimal; never Sum(long) first.
+        decimal totalHours = 0;
+        foreach (var row in hourRows) totalHours += row.PowerOnHours;
+        double avgHours = (double)(totalHours / hourRows.Length);
+        string coverage = $"{hourRows.Length}/{rows.Count} 顆可用"
+            + (hourRows.Length < rows.Count ? $"；另 {rows.Count - hourRows.Length} 顆不可用、未計入" : "");
         return new HardwareFact(NvmeExtraKey, CatStorage, "NVMe 補充能力",
-            $"平均通電 {avgHours:0} 小時（{rows.Count} 顆）。PLP／原子寫／LBA 格式等 Identify 欄位須先對準" +
+            $"可用樣本平均通電約 {avgHours:0} 小時（{coverage}）。PLP／原子寫／LBA 格式等 Identify 欄位須先對準" +
             "真實傾印位移才出值——本版查無出處的欄位一律留白，不猜。",
             "小時", "NVMe Health Log（唯讀）", FactTrustLevel.Reported, false, at, avgHours);
     }
