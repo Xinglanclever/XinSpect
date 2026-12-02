@@ -465,3 +465,9 @@ Type17合法15h早期格式可提供容量／寬度，不由較晚Part Number欄
 HDR保留完整mandatory前綴，選用亮度逐欄nullable；缺省不補0。SVD按分段編碼保留高VIC身分，native只用適用區間；Y420VDB同規則，CMDB維持原始SVD序號與未知佔位，不壓縮。HF FRL來自其payload[6]高nibble，不從SCDC旗標湊碼。HDMI VSDB合法5byte前綴仍可提供地址，缺選用TMDS欄明說未宣告；有值碼0不藉本批另定義。
 
 VCDB bit7對YCbCr可選量化、bit6對RGB；PT／IT／CE三組是掃描行為，不是畫面比例或IT內容。Colorimetry需兩個資料byte，第二byte高兩位的DCI-P3／ICtCp納入原fact，未知位保留不猜。本批已辨HF／HDMI OUI或Colorimetry tag的短mandatory欄保留parser issue，沿既有保守投影Unknown／null；提升前的空Value補明確狀態，確保最終快照不因Unknown契約而降成RejectedFact。這些是韌體宣告與managed回歸，不是面板實際量測或整份規範合規認證。
+
+## 提供者結果與頻寬設定基礎（R555–568）
+
+CfgMigrate／I18n未接入結果提供者時為NotSupported／Unknown trust／null numeric；supplied null、負數與實際錯誤按producer契約處理，真零及false不當缺值。有效結果是呼叫端回報，未獨立驗證往返或安裝包。GX-010正式reader的查詢／列舉／屬性／清理失敗不再轉成功零盤點；只有完整成功空列舉支持0。Collect保留既有有界worker與直接拒權分類，不提供底層硬取消。
+
+頻寬頁只用既有WMI列表內全部CapacityGB>0模組的正設定速率，不能用額定能力補缺值；任一缺設定就停用理論上限／效率對照而保留實測頻寬。完整回報仍依最低設定速率與每模組一通道假設推算；不是即時控制器速度、實體盤點完整性或來源新鮮度認證。此為benchmark假設，不套用另一條CLI memory.rate同速發布規則；量測公式／工作負載未改。

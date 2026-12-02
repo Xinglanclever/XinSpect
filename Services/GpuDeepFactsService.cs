@@ -91,7 +91,7 @@ public static class GpuDeepFactsService
             VbiosFact(at, () => Guard(() => vbios is null ? ReadVbios() : vbios(), VbiosKey, timedOut, budgetMs)),
             VramHistFact(at, vramHist),
             DrvChainFact(at, () => Guard(() => drvChain is null ? ReadDrvChain() : drvChain(), DrvChainKey, timedOut, budgetMs)),
-            MultiFact(at, () => Guard(() => multi is null ? ReadMulti() : multi(), MultiKey, timedOut, budgetMs)),
+            GuardMultiFact(at, multi, timedOut, budgetMs),
             GuardVdispFact(at, vdisp, timedOut, budgetMs),
             DepthFact(at, () => Guard(() => depth is null ? ReadDepth() : depth(), DepthKey, timedOut, budgetMs)),
             RtFact(at, rt),
@@ -363,12 +363,22 @@ public static class GpuDeepFactsService
     {
         (int Adapters, bool MixedVendor)? s;
         try { s = (probe ?? (() => ReadMulti()))(); }
-        catch { s = null; }
+        catch (Exception error)
+        {
+            bool denied = error is UnauthorizedAccessException or System.Security.SecurityException
+                || error is ManagementException { ErrorCode: ManagementStatus.AccessDenied }
+                || error is System.ComponentModel.Win32Exception { NativeErrorCode: 5 }
+                || unchecked((uint)error.HResult) is 0x80070005u or 0x80041003u;
+            return MultiUnavailable(at, denied ? FactAvailability.InsufficientPrivilege : FactAvailability.ReadError,
+                denied ? "顯示轉接器列舉遭拒絕存取；未取得完整讀值" : "顯示轉接器列舉失敗；未取得完整讀值");
+        }
 
         if (s is null)
-            return Unavailable(at, MultiKey, Cat, "多 GPU 模式", FactAvailability.ReadError, "顯示轉接器列舉失敗");
+            return MultiUnavailable(at, FactAvailability.ReadError, "顯示轉接器列舉未取得結果");
 
         var (adapters, mixed) = s.Value;
+        if (adapters < 0)
+            return MultiUnavailable(at, FactAvailability.ReadError, "顯示轉接器計數無效；未發布讀值");
         return new HardwareFact(MultiKey, Cat, "多 GPU 模式",
             $"顯示轉接器 {adapters} 個、混合廠商={(mixed ? "是" : "否")}。" +
             "多 GPU 的主／輔／複製模式由驅動與使用情境決定；<b>本項只陳述轉接器數量</b>，" +
@@ -376,24 +386,43 @@ public static class GpuDeepFactsService
             "個", "WMI（唯讀）", FactTrustLevel.Reported, false, at, adapters);
     }
 
-    private static (int, bool) ReadMulti()
+    private static HardwareFact MultiUnavailable(DateTimeOffset at, FactAvailability availability, string reason)
+        => Unavailable(at, MultiKey, Cat, "多 GPU 模式", availability, reason);
+
+    private static HardwareFact GuardMultiFact(DateTimeOffset at, MultiProbe? probe,
+        HashSet<string> timedOut, int budgetMs)
     {
-        try
+        // Classify inside the worker: the generic Guard otherwise reduces every thrown error to null.
+        if (TryRun(() => MultiFact(at, probe), MultiKey, budgetMs, out var fact))
+            return fact ?? MultiUnavailable(at, FactAvailability.ReadError, "顯示轉接器列舉失敗；未取得完整讀值");
+        timedOut.Add(MultiKey);
+        return MultiUnavailable(at, FactAvailability.ReadError, "顯示轉接器列舉尚未完成");
+    }
+
+    private static (int Adapters, bool MixedVendor) ReadMulti() => ReadMulti(ReadMultiRows);
+
+    // Query/enumeration/cleanup failures propagate together; never publish a partial inventory or replacement zero.
+    internal static (int Adapters, bool MixedVendor) ReadMulti(Func<IEnumerable<string?>> readRows)
+    {
+        var vendors = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        int n = 0;
+        foreach (var row in readRows())
         {
-            var vendors = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            int n = 0;
-            using var s = new ManagementObjectSearcher("SELECT PNPDeviceID FROM Win32_VideoController");
-            foreach (ManagementObject o in s.Get())
-                using (o)
-                {
-                    n++;
-                    string id = o["PNPDeviceID"] as string ?? "";
-                    int i = id.IndexOf("VEN_", StringComparison.OrdinalIgnoreCase);
-                    if (i >= 0 && i + 8 <= id.Length) vendors.Add(id.Substring(i + 4, 4));
-                }
-            return (n, vendors.Count > 1);
+            n = checked(n + 1);
+            string id = row ?? "";
+            int i = id.IndexOf("VEN_", StringComparison.OrdinalIgnoreCase);
+            if (i >= 0 && i + 8 <= id.Length) vendors.Add(id.Substring(i + 4, 4));
         }
-        catch { return (0, false); }
+        return (n, vendors.Count > 1);
+    }
+
+    private static IEnumerable<string?> ReadMultiRows()
+    {
+        using var searcher = new ManagementObjectSearcher("SELECT PNPDeviceID FROM Win32_VideoController");
+        using var results = searcher.Get();
+        foreach (ManagementObject item in results)
+            using (item)
+                yield return item["PNPDeviceID"] as string;
     }
 
     // ── GX-011 虛擬顯示器偵測 ─────────────────────────────────────────

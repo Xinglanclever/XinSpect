@@ -43,11 +43,11 @@ public sealed class LoadedLatencyRow
 /// <remarks>
 /// <para>
 /// 理論上限的算法：一支 DDR 模組對外是 64 位元（8 位元組）資料匯流排，所以
-/// <b>每支模組的上限 ＝ 實際運行的 MT/s × 8 位元組</b>（DDR4-3200 → 25.6 GB/s）。
+/// <b>每支模組的上限 ＝ WMI 回報設定速率 MT/s × 8 位元組</b>（DDR4-3200 → 25.6 GB/s；非即時量測）。
 /// DDR5 把它切成兩個 32 位元子通道，合計仍是 64 位元，這條算式照樣成立。
 /// </para>
 /// <para>
-/// 誠實界線：①WMI 只說得出「插了幾支、跑在幾 MT/s」，<b>說不出主機板實際開了幾個通道</b>，
+/// 誠實界線：①WMI 回報「插了幾支、設定速率幾 MT/s」，不是即時量測，<b>說不出主機板實際開了幾個通道</b>，
 /// 所以整機上限是在「每支模組各佔一個通道」的假設下算的——這個假設在每通道一支的機器上成立，
 /// 在同一通道插兩支的機器上會高估，呈現時一律寫明是假設；②STREAM 這類測試永遠拿不到 100%，
 /// 更新（refresh）、讀寫轉向、控制器排程都要吃掉一部分，實務上 60–85% 就是正常；
@@ -224,7 +224,7 @@ public static class MemBandwidthMath
 
         double perModule = PerModulePeakGbps(mtPerSecond);
         if (perModule <= 0)
-            return ($"實測最高 {FormatGbps(bestGbps)}。SMBIOS 沒回報記憶體實際運行速度，無法算出理論上限，所以這裡只給實測值，不做達成率判讀。", 0);
+            return ($"實測最高 {FormatGbps(bestGbps)}。未取得完整的 WMI 設定速率（ConfiguredClockSpeed／Reported），無法算出理論上限，所以這裡只給實測值，不做達成率判讀。", 0);
 
         double peak = AssumedPeakGbps(mtPerSecond, modules);
         double eff = Efficiency(bestGbps, peak);

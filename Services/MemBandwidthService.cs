@@ -98,13 +98,8 @@ public class MemBandwidthService : ObservableObject
         try
         {
             var (mtps, modules) = ReadModuleFacts();
-            double perModule = MemBandwidthMath.PerModulePeakGbps(mtps);
             double peak = MemBandwidthMath.AssumedPeakGbps(mtps, modules);
-            PeakNote = peak > 0
-                ? $"SMBIOS：{modules} 支模組、實際運行 {mtps} MT/s ・ 每支上限 {MemBandwidthMath.FormatGbps(perModule)}"
-                  + $" → 整機上限 {MemBandwidthMath.FormatGbps(peak)}（假設每支各佔一個通道；"
-                  + "本機插槽配置是否支持這個假設，見記憶體頁的「通道配置」判讀）"
-                : "SMBIOS 沒回報記憶體實際運行速度，這一輪只給實測值，不做達成率對照。";
+            PeakNote = BuildPeakNote(mtps, modules);
 
             var progress = new Progress<(double Frac, string Text)>(t =>
             {
@@ -154,22 +149,39 @@ public class MemBandwidthService : ObservableObject
             _cts = null;
         }
     }
-    /// <summary>SMBIOS 的「插了幾支、跑在幾 MT/s」。取所有模組中最低的實際速度（混插時以慢的為準）。</summary>
+    /// <summary>讀取同一份 WMI 模組列表，只有設定速率完整時才供理論上限對照。</summary>
     private static (int MtPerSecond, int Modules) ReadModuleFacts()
     {
         try
         {
-            var mods = SystemInfoService.GetMemoryModules().Where(m => m.CapacityGB > 0).ToList();
-            if (mods.Count == 0) return (0, 0);
-            var speeds = mods.Select(m => m.ConfiguredSpeedMHz > 0 ? m.ConfiguredSpeedMHz : m.RatedSpeedMHz)
-                             .Where(s => s > 0).ToList();
-            return (speeds.Count > 0 ? speeds.Min() : 0, mods.Count);
+            return SelectConfiguredModuleFacts(SystemInfoService.GetMemoryModules());
         }
         catch (Exception ex)
         {
             Diag.Swallow("記憶體模組速度查詢", ex, "不做理論上限對照，只給實測值");
             return (0, 0);
         }
+    }
+
+    /// <summary>完整已安裝模組的 WMI 設定速率；任一缺值就停用整機對照，不以額定能力補值。</summary>
+    internal static (int MtPerSecond, int Modules) SelectConfiguredModuleFacts(IReadOnlyList<MemoryModuleInfo> modules)
+    {
+        var installed = modules.Where(m => m.CapacityGB > 0).ToList();
+        if (installed.Count == 0) return (0, 0);
+        if (installed.Any(m => m.ConfiguredSpeedMHz <= 0)) return (0, installed.Count);
+        return (installed.Min(m => m.ConfiguredSpeedMHz), installed.Count);
+    }
+
+    /// <summary>與正式量測入口共用的設定速率來源及通道假設文字，不執行量測或查詢。</summary>
+    internal static string BuildPeakNote(int mtPerSecond, int modules)
+    {
+        double perModule = MemBandwidthMath.PerModulePeakGbps(mtPerSecond);
+        double peak = MemBandwidthMath.AssumedPeakGbps(mtPerSecond, modules);
+        return peak > 0
+            ? $"WMI ConfiguredClockSpeed 回報設定值（Reported）：{modules} 支模組、最低設定速率 {mtPerSecond} MT/s ・ 每支上限 {MemBandwidthMath.FormatGbps(perModule)}"
+              + $" → 整機上限 {MemBandwidthMath.FormatGbps(peak)}（假設每支各佔一個通道；"
+              + "本機插槽配置是否支持這個假設，見記憶體頁的「通道配置」判讀）；設定速率不是即時量測，來源更新時間未確認。"
+            : "未取得所有已安裝模組的有效 WMI 設定速率（ConfiguredClockSpeed／Reported），這一輪只給實測值，不做理論上限與達成率對照；不以額定速度補值。";
     }
 
     private sealed record MeasureResult(List<MemBandwidthRow> Bandwidth, List<LoadedLatencyRow> Loaded,

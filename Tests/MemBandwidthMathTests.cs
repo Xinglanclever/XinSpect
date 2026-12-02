@@ -131,7 +131,7 @@ public class MemBandwidthMathTests
         var (text, severity) = MemBandwidthMath.Judge(35.0, 0, 2);
         Assert.Equal(0, severity);
         Assert.Contains("35.00 GB/s", text);
-        Assert.Contains("SMBIOS 沒回報", text);
+        Assert.Contains("WMI 設定速率", text);
         Assert.DoesNotContain("%", text);
     }
 

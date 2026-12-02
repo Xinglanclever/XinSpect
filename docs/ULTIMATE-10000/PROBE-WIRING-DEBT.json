@@ -601,22 +601,6 @@
   },
   {
     "File": "Services/LifecycleSecurityFactsService.cs",
-    "Member": "LifecycleSecurityFactsService.CfgMigrateFact",
-    "Rule": "constant-default-probe",
-    "Fingerprint": "10b370d358060fd2156cf016cc6eb00965643ef2db2e47968dac21868106e384",
-    "Status": "pending-review",
-    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
-  },
-  {
-    "File": "Services/LifecycleSecurityFactsService.cs",
-    "Member": "LifecycleSecurityFactsService.I18nFact",
-    "Rule": "constant-default-probe",
-    "Fingerprint": "20f253bef6db10e7d69f30102ec5f2ad9f782697494bba870ddd637835e85db0",
-    "Status": "pending-review",
-    "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
-  },
-  {
-    "File": "Services/LifecycleSecurityFactsService.cs",
     "Member": "LifecycleSecurityFactsService.ReadEspBaseline",
     "Rule": "constant-reader",
     "Fingerprint": "5f4434c3a7a52e200675084d5df30ee95f015e374470e3decedac35e5afde933",
@@ -643,7 +627,7 @@
     "File": "Services/MemBandwidthService.cs",
     "Member": "MemBandwidthService.ReadModuleFacts",
     "Rule": "zero-on-error",
-    "Fingerprint": "f2eb99f56f0676d3ada907c8239fcfc9161222a2b0c836153f2f2375a2ef6638",
+    "Fingerprint": "35e247a7d4047e823145adf1c381b8134fa1059346747b62db8894903872d17b",
     "Status": "pending-review",
     "Reason": "catch 回零值 aggregate；尚須核實是否有可見錯誤狀態及部分結果處理。不是已完成能力或核准豁免。"
   },

@@ -73,38 +73,79 @@ public static class LifecycleSecurityFactsService
 
     public static HardwareFact CfgMigrateFact(DateTimeOffset at, CfgMigrateProbe? probe = null)
     {
-        (bool RoundTripOk, int SchemaVersion)? s;
-        try { s = (probe ?? (() => (false, 0)))(); }
-        catch { s = null; }
+        const string name = "設定遷移測試";
+        const string source = "呼叫端設定遷移結果提供者（往返對象／方法／來源更新時間未驗證）";
+        HardwareFact Missing(FactAvailability availability, string reason, bool noProvider = false)
+            => new(CfgMigrateKey, CatLife, name, "", "",
+                noProvider ? "呼叫端設定遷移結果提供者（未接入）" : source,
+                FactTrustLevel.Unknown, false, at, null, availability, reason);
+        if (probe is null)
+            return Missing(FactAvailability.NotSupported,
+                "未接入設定遷移結果提供者；本次未執行設定往返，不能判定通過或未通過", noProvider: true);
 
+        (bool RoundTripOk, int SchemaVersion)? s;
+        try { s = probe(); }
+        catch (Exception error)
+        {
+            bool denied = error is UnauthorizedAccessException or System.Security.SecurityException
+                || error is System.Management.ManagementException { ErrorCode: System.Management.ManagementStatus.AccessDenied }
+                || error is System.ComponentModel.Win32Exception { NativeErrorCode: 5 }
+                || error.HResult == unchecked((int)0x80070005);
+            return Missing(denied ? FactAvailability.InsufficientPrivilege : FactAvailability.ReadError,
+                $"設定遷移結果提供者{(denied ? "拒絕存取" : "讀取失敗")}（{error.GetType().Name}）；未取得可用結果");
+        }
         if (s is null)
-            return Unavailable(at, CfgMigrateKey, CatLife, "設定遷移測試", FactAvailability.ReadError, "設定 schema 不可讀");
+            return Missing(FactAvailability.ReadError, "設定遷移結果提供者未回傳結果；設定 schema 不可讀");
 
         var (ok, ver) = s.Value;
-        return new HardwareFact(CfgMigrateKey, CatLife, "設定遷移測試",
-            $"設定 schema v{ver}、往返={(ok ? "通過" : "未通過")}。" +
-            "<b>往返測試</b>：讀入→寫出→再讀入 要得到相同結果；不通過代表設定格式有相容性問題。" +
-            "本項只陳述測試結果，不修改任何設定檔。",
-            "", "設定 schema 往返（唯讀）", FactTrustLevel.Reported, false, at, ver);
+        if (ver < 0)
+            return Missing(FactAvailability.ReadError, "設定遷移結果提供者回傳無效的負 schema 版本；不以零代填");
+        return new HardwareFact(CfgMigrateKey, CatLife, name,
+            $"提供者回報：設定 schema v{ver}、往返={(ok ? "通過" : "未通過")}。" +
+            "<b>往返測試</b>定義為讀入→寫出→再讀入得到相同結果；回報未通過可能涉及相容性問題。" +
+            "本摘要未獨立執行往返，測試對象、方法與來源更新時間未驗證；MeasuredAtUtc 為本次投影時間。" +
+            "本項只陳述提供者結果，不修改任何設定檔。",
+            "", source, FactTrustLevel.Reported, false, at, ver);
     }
 
     // ── PL-004 多語安裝器 ──────────────────────────────────────────────
 
     public static HardwareFact I18nFact(DateTimeOffset at, I18nProbe? probe = null)
     {
-        (int Languages, bool InstallerReady)? s;
-        try { s = (probe ?? (() => (1, false)))(); }
-        catch { s = null; }
+        const string name = "多語安裝器";
+        const string source = "呼叫端安裝器語言結果提供者（安裝包範圍／方法／來源更新時間未驗證）";
+        HardwareFact Missing(FactAvailability availability, string reason, bool noProvider = false)
+            => new(I18nInstallerKey, CatLife, name, "", "種",
+                noProvider ? "呼叫端安裝器語言結果提供者（未接入）" : source,
+                FactTrustLevel.Unknown, false, at, null, availability, reason);
+        if (probe is null)
+            return Missing(FactAvailability.NotSupported,
+                "未接入安裝器語言結果提供者；本次未執行安裝包語言盤點或就緒檢查，不能代填語言數", noProvider: true);
 
+        (int Languages, bool InstallerReady)? s;
+        try { s = probe(); }
+        catch (Exception error)
+        {
+            bool denied = error is UnauthorizedAccessException or System.Security.SecurityException
+                || error is System.Management.ManagementException { ErrorCode: System.Management.ManagementStatus.AccessDenied }
+                || error is System.ComponentModel.Win32Exception { NativeErrorCode: 5 }
+                || error.HResult == unchecked((int)0x80070005);
+            return Missing(denied ? FactAvailability.InsufficientPrivilege : FactAvailability.ReadError,
+                $"安裝器語言結果提供者{(denied ? "拒絕存取" : "讀取失敗")}（{error.GetType().Name}）；未取得可用結果");
+        }
         if (s is null)
-            return Unavailable(at, I18nInstallerKey, CatLife, "多語安裝器", FactAvailability.ReadError, "安裝器語言狀態不可讀");
+            return Missing(FactAvailability.ReadError, "安裝器語言結果提供者未回傳結果；安裝器語言狀態不可讀");
 
         var (langs, ready) = s.Value;
-        return new HardwareFact(I18nInstallerKey, CatLife, "多語安裝器",
-            $"安裝器語言 {langs} 種、就緒={(ready ? "是" : "否")}。" +
+        if (langs < 0)
+            return Missing(FactAvailability.ReadError, "安裝器語言結果提供者回傳無效的負語言數；不以零代填");
+        return new HardwareFact(I18nInstallerKey, CatLife, name,
+            $"提供者回報：安裝器語言 {langs} 種、就緒={(ready ? "是" : "否")}。" +
             "多語安裝器是<b>產品方向</b>（便攜單一 exe 無安裝器，多語安裝器屬安裝包路線）——" +
-            "與 PL-001 雙包裝決策連動，未定案前只陳述狀態。",
-            "種", "安裝器語言（唯讀宣告）", FactTrustLevel.Reported, false, at, langs);
+            "與 PL-001 雙包裝決策連動，未定案前只陳述狀態。" +
+            "本摘要未獨立盤點安裝包或驗證語言與就緒狀態；範圍、方法與來源更新時間未驗證，" +
+            "MeasuredAtUtc 為本次投影時間。",
+            "種", source, FactTrustLevel.Reported, false, at, langs);
     }
 
     // ── SE-009 憑證漫遊（L2）──────────────────────────────────────────
