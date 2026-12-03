@@ -45,6 +45,7 @@ internal static class BottleneckFactsCollector
     private static void Live(MainViewModel vm, BottleneckFacts f)
     {
         var live = vm.Live;
+        CollectLiveMemory(live, f);
         if (live is not null)
         {
             // 負載讀不到時 SensorService 會回 0；0 % 與「沒量到」在這裡差很多——
@@ -54,8 +55,6 @@ internal static class BottleneckFactsCollector
             f.CpuTempC = live.CpuTemp;
             f.CpuPowerW = live.CpuPowerW;
             f.CpuClockMhz = live.CpuClock > 0 ? live.CpuClock : null;
-            f.MemLoad = live.MemLoad;
-            f.MemTotalGb = live.MemTotalGB > 0 ? live.MemTotalGB : null;
 
             // 顯示卡：只有真的有讀到那張卡才填，沒有獨顯或讀不到就留 null
             if (live.PrimaryGpu is { } g)
@@ -83,6 +82,13 @@ internal static class BottleneckFactsCollector
         // 系統碟剩餘空間：讀不到 C: 或容量為 0 時留 null（不當成「滿了」）
         var c = vm.Volumes.Volumes.FirstOrDefault(v => v.Name.StartsWith('C'));
         if (c is { TotalBytes: > 0 }) f.SystemFreePercent = 100.0 * c.FreeBytes / c.TotalBytes;
+    }
+
+    internal static void CollectLiveMemory(SensorService? live, BottleneckFacts facts)
+    {
+        var memory = live?.CaptureMemoryForDiagnosis();
+        facts.MemLoad = memory?.LoadPercent;
+        facts.MemTotalGb = memory?.TotalGb;
     }
 
     // ── 逐核負載分佈 ────────────────────────────────────────────────────────

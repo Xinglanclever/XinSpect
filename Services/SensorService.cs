@@ -148,6 +148,7 @@ public sealed partial class SensorService : ObservableObject, IDisposable
                     BuildCpu(hw);
                     break;
                 case HardwareType.Memory:
+                    _memoryDeviceCount++;
                     // 需精確比對：LHM 的實體記憶體名為「Memory」「Memory Used/Available」，
                     // 另有「Virtual Memory…」（認可負載/交換）。用 Contains 會誤中虛擬記憶體，故改用完全比對。
                     _memLoad = Exact(hw, SensorType.Load, "Memory");

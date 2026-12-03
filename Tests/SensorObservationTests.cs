@@ -250,6 +250,205 @@ public sealed class SensorObservationTests
         Assert.Equal(new[] { "lhm:/gpu/0/temp/0" }, settings.SensorLogSelection);
     }
 
+    [Fact]
+    public void MemoryDiagnosisPreservesRealZeroAndCompletePhysicalCapacity()
+    {
+        using var provider = new DiagnosticMemoryProvider();
+        int reads = provider.ValueReads;
+        var facts = provider.Collect();
+        Assert.Equal(0, facts.MemLoad);
+        Assert.Equal(32, facts.MemTotalGb);
+        Assert.Equal(reads, provider.ValueReads);
+        var report = BottleneckAnalyzer.Analyze(facts);
+        Assert.Contains("用了 1 類", report.Confidence);
+        Assert.DoesNotContain(report.Unknowns, x => x.Contains("缺少有效的記憶體使用率"));
+    }
+
+    [Theory]
+    [InlineData("load")]
+    [InlineData("used")]
+    [InlineData("available")]
+    public void MemoryDiagnosisDoesNotSubstituteZeroOrPartialTotalForMissingSensor(string missing)
+    {
+        using var provider = new DiagnosticMemoryProvider(omit: missing);
+        var facts = provider.Collect();
+        Assert.Equal(missing == "load" ? null : (double?)0, facts.MemLoad);
+        Assert.Equal(missing == "load" ? (double?)32 : null, facts.MemTotalGb);
+        if (missing == "load")
+            Assert.Contains(BottleneckAnalyzer.Analyze(facts).Unknowns, x => x.Contains("缺少有效的記憶體使用率"));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    [InlineData(float.NegativeInfinity)]
+    [InlineData(-1f)]
+    [InlineData(101f)]
+    public void MemoryDiagnosisRejectsInvalidPublishedLoadWithoutLosingValidCapacity(float? load)
+    {
+        using var provider = new DiagnosticMemoryProvider();
+        provider.Load = load; provider.Live.Refresh();
+        int reads = provider.ValueReads;
+        var facts = provider.Collect();
+        Assert.Null(facts.MemLoad); Assert.Equal(32, facts.MemTotalGb);
+        Assert.Equal(reads, provider.ValueReads);
+        Assert.Contains("用了 0 類", BottleneckAnalyzer.Analyze(facts).Confidence);
+    }
+
+    [Theory]
+    [InlineData(-1f, 24f, null)]
+    [InlineData(float.NaN, 24f, null)]
+    [InlineData(8f, float.PositiveInfinity, null)]
+    [InlineData(null, 24f, null)]
+    [InlineData(8f, null, null)]
+    [InlineData(0f, 0f, null)]
+    [InlineData(0f, 32f, 32.0)]
+    [InlineData(32f, 0f, 32.0)]
+    public void MemoryDiagnosisNeedsTwoValidCapacityPartsAndPreservesKnownZeroPart(
+        float? used, float? available, double? total)
+    {
+        using var provider = new DiagnosticMemoryProvider();
+        provider.Used = used; provider.Available = available; provider.Live.Refresh();
+        var facts = provider.Collect();
+        Assert.Equal(total, facts.MemTotalGb);
+        Assert.Equal(0, facts.MemLoad);
+    }
+
+    [Fact]
+    public void MemoryDiagnosisRejectsFailedPollCacheAndAcceptsActualRecovery()
+    {
+        using var provider = new DiagnosticMemoryProvider();
+        provider.Load = 99; provider.Live.Refresh();
+        Assert.Equal(99, provider.Collect().MemLoad);
+        provider.Load = 0; provider.Fail = true;
+        Assert.Throws<InvalidOperationException>(provider.Live.Poll);
+        provider.Live.PublishSensorObservations();
+        int reads = provider.ValueReads;
+        var facts = provider.Collect();
+        Assert.Null(facts.MemLoad); Assert.Null(facts.MemTotalGb);
+        Assert.Equal(reads, provider.ValueReads);
+        Assert.All(provider.Live.CurrentSensorFrame.Readings, r => Assert.Equal(FactAvailability.ReadError, r.Availability));
+        provider.Fail = false; provider.Live.Refresh();
+        Assert.Equal(0, provider.Collect().MemLoad); Assert.Equal(32, provider.Collect().MemTotalGb);
+    }
+
+    [Fact]
+    public void MemoryDiagnosisClearsDisposedOrMissingServiceFacts()
+    {
+        using var provider = new DiagnosticMemoryProvider();
+        provider.Live.Dispose();
+        var facts = provider.Collect();
+        Assert.Null(facts.MemLoad); Assert.Null(facts.MemTotalGb);
+        facts.MemLoad = 99; facts.MemTotalGb = 64;
+        BottleneckFactsCollector.CollectLiveMemory(null, facts);
+        Assert.Null(facts.MemLoad); Assert.Null(facts.MemTotalGb);
+    }
+
+    [Fact]
+    public void MemoryDiagnosisRejectsStaleAndFutureFramesUsingTheInjectedMonotonicClock()
+    {
+        using var provider = new DiagnosticMemoryProvider();
+        long captured = provider.Live.CurrentSensorFrame.CapturedTimestamp;
+        provider.Now = captured + Stopwatch.Frequency * 31;
+        Assert.Null(provider.Collect().MemLoad); Assert.Null(provider.Collect().MemTotalGb);
+        provider.Now = captured - 1;
+        Assert.Null(provider.Collect().MemLoad); Assert.Null(provider.Collect().MemTotalGb);
+        provider.Now = captured + Stopwatch.Frequency * 30;
+        Assert.Equal(0, provider.Collect().MemLoad); Assert.Equal(32, provider.Collect().MemTotalGb);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void MemoryDiagnosisRejectsDuplicateIdentityAndAmbiguousRoleWithDistinctIds(bool sameId)
+    {
+        using var provider = new DiagnosticMemoryProvider(duplicateLoad: sameId);
+        var facts = provider.Collect();
+        Assert.Null(facts.MemLoad); Assert.Equal(32, facts.MemTotalGb);
+    }
+
+    [Fact]
+    public void MemoryDiagnosisCannotPromoteSessionOnlyIdentityToNumericEvidence()
+    {
+        using var provider = new DiagnosticMemoryProvider(unknownLoadIdentity: true);
+        var facts = provider.Collect();
+        Assert.Null(facts.MemLoad); Assert.Equal(32, facts.MemTotalGb);
+        Assert.Contains(provider.Live.CurrentSensorFrame.Readings, r => r.Name == "Memory"
+            && r.Availability == FactAvailability.Unknown && r.Reason.Contains("識別碼不可讀"));
+    }
+
+    [Fact]
+    public void MemoryDiagnosisDoesNotSilentlyPickLastOfMultipleMemoryProviders()
+    {
+        using var provider = new DiagnosticMemoryProvider(secondDevice: true);
+        Assert.Null(provider.Collect().MemLoad); Assert.Null(provider.Collect().MemTotalGb);
+    }
+
+    [Fact]
+    public void MemoryDiagnosisDoesNotUseVirtualMemorySensorsAsPhysicalMemory()
+    {
+        using var provider = new DiagnosticMemoryProvider(virtualOnly: true);
+        Assert.Null(provider.Collect().MemLoad); Assert.Null(provider.Collect().MemTotalGb);
+    }
+
+    [Fact]
+    public void MemoryDiagnosisUsesOnlyOnePublishedFrameWithoutReadingMutableProviderValues()
+    {
+        using var provider = new DiagnosticMemoryProvider();
+        provider.Load = 90; provider.Used = 16; provider.Available = 48;
+        int reads = provider.ValueReads;
+        Assert.Equal(0, provider.Collect().MemLoad); Assert.Equal(32, provider.Collect().MemTotalGb);
+        Assert.Equal(reads, provider.ValueReads);
+        provider.Live.Poll();
+        reads = provider.ValueReads;
+        Assert.Equal(0, provider.Collect().MemLoad); Assert.Equal(32, provider.Collect().MemTotalGb);
+        provider.Live.PublishSensorObservations();
+        Assert.Equal(90, provider.Collect().MemLoad); Assert.Equal(64, provider.Collect().MemTotalGb);
+        Assert.Equal(reads, provider.ValueReads);
+    }
+
+    private sealed class DiagnosticMemoryProvider : IDisposable
+    {
+        public float? Load = 0, Used = 8, Available = 24;
+        public long Now = Stopwatch.Frequency * 10;
+        public int ValueReads;
+        public bool Fail;
+        public SensorService Live { get; }
+
+        public DiagnosticMemoryProvider(string? omit = null, bool? duplicateLoad = null,
+            bool unknownLoadIdentity = false, bool secondDevice = false, bool virtualOnly = false)
+        {
+            string prefix = virtualOnly ? "Virtual " : "";
+            var sensors = new List<ISensor>();
+            ISensor Sensor(string name, SensorType type, Identifier? id, Func<float?> get)
+                => TestSensor(prefix + name, type, id, () => { ValueReads++; return get(); });
+            if (omit != "load") sensors.Add(Sensor("Memory", SensorType.Load,
+                unknownLoadIdentity ? null : new Identifier("ram", "load", "0"), () => Load));
+            if (omit != "used") sensors.Add(Sensor("Memory Used", SensorType.Data,
+                new Identifier("ram", "data", "0"), () => Used));
+            if (omit != "available") sensors.Add(Sensor("Memory Available", SensorType.Data,
+                new Identifier("ram", "data", "1"), () => Available));
+            if (duplicateLoad is bool sameId) sensors.Add(Sensor("Memory", SensorType.Load,
+                new Identifier("ram", "load", sameId ? "0" : "other"), () => 99));
+            var memory = TestHardware(new Identifier("ram"), "Memory", sensors.ToArray(),
+                () => { if (Fail) throw new InvalidOperationException("Injected memory poll failure"); }, HardwareType.Memory);
+            var devices = new List<IHardware> { memory };
+            if (secondDevice) devices.Add(TestHardware(new Identifier("ram", "other"), "Other memory",
+                new[] { TestSensor("Memory", SensorType.Load, new Identifier("ram", "other", "load"), () => 75) },
+                () => { }, HardwareType.Memory));
+            Live = new SensorService(TestComputer(devices.ToArray()), () => { }, () => { }, () => Now);
+        }
+
+        public BottleneckFacts Collect()
+        {
+            var facts = new BottleneckFacts();
+            BottleneckFactsCollector.CollectLiveMemory(Live, facts);
+            return facts;
+        }
+        public void Dispose() => Live.Dispose();
+    }
+
     private static ISensor TestSensor(string name, SensorType type, Identifier? id, Func<float?> value)
         => Fake<ISensor>((method, _) => method.Name switch
         {

@@ -13,8 +13,46 @@ public sealed partial class SensorService
     private bool _sensorPollSucceeded;
     private string _sensorPollReason = "尚未輪詢";
     private DateTimeOffset _statisticsStartedAt = DateTimeOffset.UtcNow;
+    private int _memoryDeviceCount;
 
     public SensorFrame CurrentSensorFrame => Volatile.Read(ref _currentSensorFrame);
+
+    // Diagnosis consumes one published poll, never the mutable provider cache. Use the same
+    // 30-second freshness window as sensor statistics; provider update time remains unknown.
+    internal (double? LoadPercent, double? TotalGb) CaptureMemoryForDiagnosis()
+    {
+        var frame = CurrentSensorFrame;
+        if (_disposed || _memoryDeviceCount != 1
+            || !frame.IsFresh(_timestamp(), TimeSpan.FromSeconds(30))) return (null, null);
+
+        var load = MemoryDiagnosticReading(frame, _memLoad, "%");
+        var used = MemoryDiagnosticReading(frame, _memUsed, "GB");
+        var available = MemoryDiagnosticReading(frame, _memAvail, "GB");
+        double? percent = load?.Value is double p && p >= 0 && p <= 100 ? p : null;
+        double? total = used?.Value is double u && available?.Value is double a
+            && used.DeviceId == available.DeviceId && u >= 0 && a >= 0
+            && double.IsFinite(u + a) && u + a > 0 ? u + a : null;
+        return (percent, total);
+    }
+
+    private SensorReading? MemoryDiagnosticReading(SensorFrame frame, ISensor? sensor, string unit)
+    {
+        if (sensor is null) return null;
+        for (int i = 0; i < frame.Readings.Count && i < _sensorRows.Count; i++)
+        {
+            if (!ReferenceEquals(_sensorRows[i].s, sensor)) continue;
+            var reading = frame.Readings[i];
+            var row = _sensorRows[i].row;
+            // The cached binding must still identify this exact published observation.
+            if (reading.Id != row.Id || reading.DeviceId != row.DeviceId || reading.Unit != unit
+                || !reading.IsUsable) return null;
+            // Equal labels with distinct IDs are also ambiguous; do not silently choose first.
+            return frame.Readings.Count(r => r.DeviceId == reading.DeviceId
+                && r.Name == reading.Name && r.Unit == unit) == 1 ? reading : null;
+        }
+        return null;
+    }
+
     public string StatisticsStatusText => $"統計自 {_statisticsStartedAt.ToLocalTime():yyyy-MM-dd HH:mm:ss} 起；"
         + "平均為有效輪詢樣本的算術平均，非時間加權；未知／失敗／重複樣本不納入。";
     public string SensorPollStatusText => _sensorPollSucceeded
