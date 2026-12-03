@@ -188,9 +188,10 @@ public partial class HistoryGraph : UserControl
             _lastCol = col;
         }
 
-        ValueText.Text = ShowValue ? (History?.CurrentText ?? "") : "";
+        var snapshot = History?.CapturePlotSnapshot();
+        ValueText.Text = ShowValue ? (snapshot?.CurrentText ?? "") : "";
 
-        var data = History?.SnapshotObservations();
+        var data = snapshot?.Values;
         // 沒有任何真實讀值時（本機沒有這顆感測器）不畫線：否則會出現一條貼底的 0 值曲線，看起來像量測結果
         if (data is null || data.Length == 0 || !data.Any(v => v.HasValue))
         {

@@ -74,7 +74,7 @@ public sealed class MetricHistory : ObservableObject
             _lastReal = real;
 
             // 統計只看真實讀值：沒讀到的點既不拉低最小值，也不稀釋平均
-            double min = double.MaxValue, max = double.MinValue, sum = 0;
+            double min = double.MaxValue, max = double.MinValue;
             int n = 0;
             for (int i = 0; i < _count; i++)
             {
@@ -83,13 +83,27 @@ public sealed class MetricHistory : ObservableObject
                 double s = _buf[slot];
                 if (s < min) min = s;
                 if (s > max) max = s;
-                sum += s;
                 n++;
             }
             _measured = n;
             Min = n > 0 ? min : 0;
             Max = n > 0 ? max : 0;
-            Avg = n > 0 ? sum / n : 0;
+            // Normalizing before summing prevents finite inputs from overflowing their mean.
+            // Compensation retains small residuals when large opposite values cancel.
+            double scale = n > 0 ? Math.Max(Math.Abs(min), Math.Abs(max)) : 0;
+            double sum = 0, correction = 0;
+            if (scale > 0)
+                for (int i = 0; i < _count; i++)
+                {
+                    int slot = (_head - _count + i + Capacity) % Capacity;
+                    if (!_real[slot]) continue;
+                    double sample = _buf[slot] / scale;
+                    double next = sum + sample;
+                    correction += Math.Abs(sum) >= Math.Abs(sample)
+                        ? (sum - next) + sample : (sample - next) + sum;
+                    sum = next;
+                }
+            Avg = n > 0 && scale > 0 ? Math.Clamp((sum + correction) / n, -1, 1) * scale : 0;
         }
 
         // Never invoke subscribers while holding the ring's snapshot lock.
@@ -127,6 +141,12 @@ public sealed class MetricHistory : ObservableObject
             }
             return result;
         }
+    }
+
+    /// <summary>Plot text and geometry must describe the same captured window even during a background Push.</summary>
+    internal (double?[] Values, string CurrentText) CapturePlotSnapshot()
+    {
+        lock (_sync) return (SnapshotObservations(), CurrentText);
     }
 }
 

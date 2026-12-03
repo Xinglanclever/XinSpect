@@ -170,6 +170,83 @@ public class MetricHistoryTests
         Assert.Equal(new double?[] { null, 12 }, seen[2]);
         Assert.Equal(12, h.Avg); Assert.Equal("12 °C", h.CurrentText);
     }
+
+    [Theory]
+    [InlineData(double.MaxValue, double.MaxValue, double.MaxValue)]
+    [InlineData(-double.MaxValue, -double.MaxValue, -double.MaxValue)]
+    [InlineData(double.MaxValue, -double.MaxValue, 0)]
+    [InlineData(-double.MaxValue, double.MaxValue, 0)]
+    [InlineData(double.MaxValue, 0, double.MaxValue / 2)]
+    [InlineData(0, -double.MaxValue, -double.MaxValue / 2)]
+    [InlineData(1e308, 1e308, 1e308)]
+    [InlineData(-1e308, -1e308, -1e308)]
+    public void FiniteHistoryValuesCannotOverflowTheMean(double first, double second, double expected)
+    {
+        var history = New(3);
+        history.Push(first); history.Push(null); history.Push(second);
+        Assert.True(double.IsFinite(history.Avg));
+        if (expected == 0) Assert.Equal(0, history.Avg);
+        else Assert.InRange(Math.Abs(history.Avg / expected - 1), 0, 2e-15);
+        Assert.Equal(Math.Min(first, second), history.Min); Assert.Equal(Math.Max(first, second), history.Max);
+        Assert.DoesNotContain("Infinity", history.AvgText);
+        Assert.DoesNotContain("NaN", history.AvgText);
+    }
+
+    [Fact]
+    public void MeanRetainsASmallResidualBetweenOppositeExtremeValuesAndAcrossWrap()
+    {
+        var history = New(3);
+        history.Push(double.MaxValue); history.Push(3); history.Push(-double.MaxValue);
+        Assert.Equal(1, history.Avg, 10);
+        history.Push(null); // the positive extreme is no longer in the window
+        Assert.True(double.IsFinite(history.Avg));
+        Assert.InRange(Math.Abs(history.Avg / (-double.MaxValue / 2) - 1), 0, 2e-15);
+        history.Push(null); history.Push(null);
+        Assert.False(history.HasData); Assert.Equal("—", history.AvgText);
+        history.Push(0); Assert.Equal(0, history.Avg); Assert.Equal("0 °C", history.AvgText);
+    }
+
+    [Fact]
+    public void PlotSnapshotTextAndObservationsRemainFrozenAcrossLaterPushes()
+    {
+        var history = New(2);
+        var empty = history.CapturePlotSnapshot();
+        Assert.Empty(empty.Values); Assert.Equal("—", empty.CurrentText);
+        history.Push(0);
+        var zero = history.CapturePlotSnapshot();
+        history.Push(null);
+        var missing = history.CapturePlotSnapshot();
+        history.Push(12);
+        var current = history.CapturePlotSnapshot();
+        Assert.Equal(new double?[] { 0 }, zero.Values); Assert.Equal("0 °C", zero.CurrentText);
+        Assert.Equal(new double?[] { 0, null }, missing.Values); Assert.Equal("—", missing.CurrentText);
+        Assert.Equal(new double?[] { null, 12 }, current.Values); Assert.Equal("12 °C", current.CurrentText);
+        current.Values[^1] = 99;
+        Assert.Equal("12 °C", history.CapturePlotSnapshot().CurrentText);
+        Assert.Equal(new double?[] { null, 12 }, history.CapturePlotSnapshot().Values);
+    }
+
+    [Fact]
+    public async Task PlotSnapshotDoesNotMixTextAndSamplesDuringConcurrentPushes()
+    {
+        var history = new MetricHistory(8, "%");
+        var writer = Task.Run(() =>
+        {
+            for (int i = 0; i < 5000; i++) history.Push(i % 2 == 0 ? null : i);
+        });
+        var reader = Task.Run(() =>
+        {
+            for (int i = 0; i < 5000; i++)
+            {
+                var snapshot = history.CapturePlotSnapshot();
+                string expected = snapshot.Values.LastOrDefault() is double value
+                    ? value.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " %" : "—";
+                Assert.Equal(expected, snapshot.CurrentText);
+                Assert.InRange(snapshot.Values.Length, 0, 8);
+            }
+        });
+        await Task.WhenAll(writer, reader);
+    }
 }
 
 /// <summary>Geometry/state checks on real graph controls, without pixels or a presentation desktop.</summary>

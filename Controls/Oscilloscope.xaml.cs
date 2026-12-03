@@ -171,9 +171,10 @@ public partial class Oscilloscope : UserControl
             _lastW = w; _lastH = h;
         }
 
-        ValueText.Text = History?.CurrentText ?? "";
+        var snapshot = History?.CapturePlotSnapshot();
+        ValueText.Text = snapshot?.CurrentText ?? "";
 
-        var data = History?.SnapshotObservations();
+        var data = snapshot?.Values;
         // 與 HistoryGraph 同一原則：完全沒讀到的項目不畫波形，避免 0 值直線被當成量測結果
         if (data is null || data.Length == 0 || !data.Any(v => v.HasValue))
         {
