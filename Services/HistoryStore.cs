@@ -50,7 +50,7 @@ public static class HistoryMetrics
     /// <b>讀不到一律寫 0，這是本格式對「沒讀到」的既有表示法</b>——<see cref="HistorySeries.HasData"/>
     /// 據此把整段皆 0 的指標判為「本機無此感測器」而不當成量測結果。因此新增的每一項都必須
     /// 在呼叫端已確認可為 null 時才傳 0（見下方各自取用方式），不可用 0 冒充真實讀值。
-    /// v2 無法區分逐點缺值與真實零；CPU三欄、記憶體與主GPU先驗證已發布觀測，再沿用本格式的 0 編碼，
+    /// v2 無法區分逐點缺值與真實零；CPU五欄、記憶體與主GPU先驗證已發布觀測，再沿用本格式的 0 編碼，
     /// 不因此追認舊資料的有效性。即時 MetricHistory 另以 null 保留缺值狀態。
     /// </remarks>
     public static void Read(SensorService live, float[] dst)
@@ -58,6 +58,7 @@ public static class HistoryMetrics
         var frame = live.CurrentSensorFrame;
         var memory = live.CaptureMemorySnapshot(frame);
         var cpu = live.CaptureCpuDiagnosticSnapshot(frame);
+        var electrical = live.CaptureCpuElectricalSnapshot(frame);
         var gpu = live.CaptureGpuDiagnosticSnapshot(frame);
         dst[CpuLoad] = (float)(cpu.LoadPercent ?? 0);
         dst[CpuTemp] = (float)(cpu.TemperatureC ?? 0);
@@ -67,8 +68,8 @@ public static class HistoryMetrics
         dst[GpuTemp] = (float)(gpu.TemperatureC ?? 0);
         dst[GpuVram] = (float)(gpu.UsedMb ?? 0);
 
-        dst[CpuPower] = (float)(live.CpuPowerW ?? 0);
-        dst[CpuVolt] = (float)(live.CpuVoltage ?? 0);
+        dst[CpuPower] = (float)(electrical.PowerW ?? 0);
+        dst[CpuVolt] = (float)(electrical.VoltageV ?? 0);
         dst[VrmTemp] = (float)(live.VrmTempC ?? 0);
         dst[GpuPower] = (float)(gpu.PowerW ?? 0);
         dst[MemUsedGB] = (float)(memory.UsedGb ?? 0);

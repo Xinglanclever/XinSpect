@@ -51,8 +51,6 @@ internal static class BottleneckFactsCollector
         CollectLiveGpu(live, f, frame);
         if (live is not null)
         {
-            f.CpuPowerW = live.CpuPowerW;
-
             var drives = live.Drives;
             if (drives.Count > 0)
             {
@@ -84,10 +82,13 @@ internal static class BottleneckFactsCollector
 
     internal static void CollectLiveCpu(SensorService? live, BottleneckFacts facts, SensorFrame? frame = null)
     {
+        frame ??= live?.CurrentSensorFrame;
         var cpu = live?.CaptureCpuDiagnosticSnapshot(frame);
+        var electrical = live?.CaptureCpuElectricalSnapshot(frame);
         facts.CpuLoad = cpu?.LoadPercent;
         facts.CpuTempC = cpu?.TemperatureC;
         facts.CpuClockMhz = cpu?.ClockMhz;
+        facts.CpuPowerW = electrical?.PowerW;
     }
 
     internal static void CollectLiveMemory(SensorService? live, BottleneckFacts facts, SensorFrame? frame = null)

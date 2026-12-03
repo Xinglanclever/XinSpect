@@ -154,6 +154,10 @@ public sealed class SensorObservationTests
                 Assert.Equal(0, row.SampleCount);
                 Assert.Contains("未綁定此感測器", row.Reading.Reason);
             });
+            var facts = new BottleneckFacts(); BottleneckFactsCollector.CollectLiveCpu(service, facts);
+            Assert.Null(facts.CpuPowerW); Assert.Null(service.CaptureCpuElectricalSnapshot().PowerW);
+            var history = new float[HistoryMetrics.Count]; HistoryMetrics.Read(service, history);
+            Assert.Equal(0, history[HistoryMetrics.CpuPower]);
         }
         finally { field.SetValue(null, original); }
     }
@@ -1102,9 +1106,10 @@ public sealed class SensorObservationTests
     [Fact]
     public void CpuDiagnosisClearsPreviousFactsWhenTheSensorServiceIsAbsent()
     {
-        var facts = new BottleneckFacts { CpuLoad = 90, CpuTempC = 90, CpuClockMhz = 5000 };
+        var facts = new BottleneckFacts { CpuLoad = 90, CpuTempC = 90, CpuClockMhz = 5000, CpuPowerW = 90 };
         BottleneckFactsCollector.CollectLiveCpu(null, facts);
         Assert.Null(facts.CpuLoad); Assert.Null(facts.CpuTempC); Assert.Null(facts.CpuClockMhz);
+        Assert.Null(facts.CpuPowerW);
     }
 
     [Fact]
@@ -1799,6 +1804,174 @@ public sealed class SensorObservationTests
             if (variant == "two-cpus") devices.Add(TestHardware(new Identifier("intelcpu", "1"), "CPU two",
                 Sensors("intelcpu-two", [("CPU Total", SensorType.Load, () => CpuLoad),
                     ("CPU Package", SensorType.Temperature, () => CpuTemperature)]), Update, HardwareType.Cpu));
+            Live = new SensorService(TestComputer(devices.ToArray()), () => { }, () => { }, () => Now);
+        }
+        public void Dispose() => Live.Dispose();
+    }
+
+    [Theory]
+    [InlineData(0.75f)]
+    [InlineData(1.25f)]
+    [InlineData(24f)]
+    public void CpuElectricalHistoryUsesPublishedVoltageWithinExistingGenericSanityBounds(float voltage)
+    {
+        using var provider = new ElectricalCpuProvider(); provider.Voltage = voltage; provider.Live.Refresh();
+        int reads = provider.ValueReads; var value = provider.Live.CaptureCpuElectricalSnapshot();
+        var history = new float[HistoryMetrics.Count]; HistoryMetrics.Read(provider.Live, history);
+        Assert.Equal((double)voltage, value.VoltageV); Assert.Equal(voltage, history[HistoryMetrics.CpuVolt]);
+        Assert.Null(value.PowerW); Assert.Equal(0, history[HistoryMetrics.CpuPower]); Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0f)]
+    [InlineData(-1f)]
+    [InlineData(24.1f)]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    [InlineData(float.NegativeInfinity)]
+    public void CpuElectricalHistoryRejectsInvalidVoltageWithoutInventingAReading(float? voltage)
+    {
+        using var provider = new ElectricalCpuProvider(); provider.Voltage = voltage; provider.Live.Refresh();
+        var history = new float[HistoryMetrics.Count]; int reads = provider.ValueReads; HistoryMetrics.Read(provider.Live, history);
+        Assert.Null(provider.Live.CaptureCpuElectricalSnapshot().VoltageV); Assert.Equal(0, history[HistoryMetrics.CpuVolt]);
+        Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData("failed")]
+    [InlineData("stale")]
+    [InlineData("future")]
+    [InlineData("disposed")]
+    [InlineData("missing-id")]
+    [InlineData("duplicate-id")]
+    [InlineData("ambiguous-role")]
+    [InlineData("multiple-devices")]
+    public void CpuElectricalConsumersRejectUnavailableOrUnidentifiedEvidence(string state)
+    {
+        using var provider = new ElectricalCpuProvider(state);
+        if (state == "failed")
+        {
+            provider.Fail = true; Assert.Throws<InvalidOperationException>(provider.Live.Poll); provider.Live.PublishSensorObservations();
+        }
+        if (state == "stale") provider.Now = provider.Live.CurrentSensorFrame.CapturedTimestamp + Stopwatch.Frequency * 31;
+        if (state == "future") provider.Now = provider.Live.CurrentSensorFrame.CapturedTimestamp - 1;
+        if (state == "disposed") provider.Live.Dispose();
+        int reads = provider.ValueReads; var value = provider.Live.CaptureCpuElectricalSnapshot();
+        var history = new float[HistoryMetrics.Count]; HistoryMetrics.Read(provider.Live, history);
+        var facts = new BottleneckFacts { CpuPowerW = 90 }; BottleneckFactsCollector.CollectLiveCpu(provider.Live, facts);
+        Assert.Null(value.PowerW); Assert.Null(value.VoltageV); Assert.Null(facts.CpuPowerW);
+        Assert.Equal(0, history[HistoryMetrics.CpuPower]); Assert.Equal(0, history[HistoryMetrics.CpuVolt]);
+        Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData(90f)]
+    [InlineData(0f)]
+    [InlineData(null)]
+    [InlineData(float.NaN)]
+    [InlineData(2001f)]
+    public void UnconfirmedCpuPowerCannotEnterDiagnosisOrHistoryWhileVoltageRemainsIndependent(float? power)
+    {
+        using var provider = new ElectricalCpuProvider(); provider.Power = power; provider.Live.Refresh();
+        int reads = provider.ValueReads; var facts = new BottleneckFacts { CpuPowerW = 90 };
+        BottleneckFactsCollector.CollectLiveCpu(provider.Live, facts);
+        var value = provider.Live.CaptureCpuElectricalSnapshot(); var history = new float[HistoryMetrics.Count];
+        HistoryMetrics.Read(provider.Live, history);
+        Assert.Null(facts.CpuPowerW); Assert.Null(value.PowerW); Assert.Equal(1.25, value.VoltageV);
+        Assert.Equal(0, history[HistoryMetrics.CpuPower]); Assert.Equal(1.25f, history[HistoryMetrics.CpuVolt]);
+        var row = Assert.Single(provider.Live.AllSensors, s => s.Unit == "W"); Assert.False(row.Reading!.IsUsable);
+        Assert.Equal(power == 90 ? FactAvailability.Unknown : FactAvailability.ReadError, row.Reading.Availability);
+        if (power == 90) Assert.Equal(90, row.Reading.Value);
+        Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData(30, 0, true)]
+    [InlineData(30, 1, false)]
+    [InlineData(0, -1, false)]
+    public void CpuElectricalFreshnessUsesTheExistingExactThirtySecondBoundary(int seconds, int extraTicks, bool usable)
+    {
+        using var provider = new ElectricalCpuProvider();
+        provider.Now = provider.Live.CurrentSensorFrame.CapturedTimestamp + seconds * Stopwatch.Frequency + extraTicks;
+        var value = provider.Live.CaptureCpuElectricalSnapshot(); var history = new float[HistoryMetrics.Count];
+        HistoryMetrics.Read(provider.Live, history);
+        Assert.Equal(usable ? (double?)1.25 : null, value.VoltageV);
+        Assert.Equal(usable ? 1.25f : 0, history[HistoryMetrics.CpuVolt]); Assert.Null(value.PowerW);
+    }
+
+    [Fact]
+    public void CpuElectricalConsumersIgnorePendingProviderValuesUntilPublication()
+    {
+        using var provider = new ElectricalCpuProvider(); provider.Voltage = 1.5f; provider.Power = 100; provider.Live.Poll();
+        int reads = provider.ValueReads; var history = new float[HistoryMetrics.Count]; HistoryMetrics.Read(provider.Live, history);
+        Assert.Equal(1.25f, history[HistoryMetrics.CpuVolt]); Assert.Equal(1.25, provider.Live.CaptureCpuElectricalSnapshot().VoltageV);
+        Assert.Null(provider.Live.CaptureCpuElectricalSnapshot().PowerW); Assert.Equal(reads, provider.ValueReads);
+        provider.Live.PublishSensorObservations(); HistoryMetrics.Read(provider.Live, history);
+        Assert.Equal(1.5f, history[HistoryMetrics.CpuVolt]); Assert.Null(provider.Live.CaptureCpuElectricalSnapshot().PowerW);
+        Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Fact]
+    public void CpuElectricalSnapshotUsesTheCallersEarlierPublishedFrame()
+    {
+        using var provider = new ElectricalCpuProvider(); var frame = provider.Live.CurrentSensorFrame;
+        provider.Voltage = 1.5f; provider.Live.Refresh(); int reads = provider.ValueReads;
+        Assert.Equal(1.25, provider.Live.CaptureCpuElectricalSnapshot(frame).VoltageV);
+        Assert.Equal(1.5, provider.Live.CaptureCpuElectricalSnapshot().VoltageV);
+        var facts = new BottleneckFacts { CpuPowerW = 90 }; BottleneckFactsCollector.CollectLiveCpu(provider.Live, facts, frame);
+        Assert.Null(facts.CpuPowerW); Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Fact]
+    public void CpuElectricalHistoryStoreKeepsPublishedVoltageAndExistingV2MissingPowerEncoding()
+    {
+        using var provider = new ElectricalCpuProvider(); provider.Voltage = 1.5f; provider.Live.Poll();
+        string directory = Path.Combine(Path.GetTempPath(), "XinSpect-electrical-history-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using (var store = new HistoryStore(directory)) store.Sample(provider.Live);
+            using var loaded = new HistoryStore(directory);
+            var series = loaded.Query(DateTime.UtcNow.AddMinutes(-2), DateTime.UtcNow.AddMinutes(1));
+            Assert.Equal(1, series.Count); Assert.Equal(1.25f, series.A(0, HistoryMetrics.CpuVolt));
+            Assert.Equal(0, series.A(0, HistoryMetrics.CpuPower)); Assert.Equal(13, HistoryMetrics.Count);
+        }
+        finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+    }
+
+    private sealed class ElectricalCpuProvider : IDisposable
+    {
+        public float? Power = 90, Voltage = 1.25f;
+        public long Now = Stopwatch.Frequency * 10;
+        public bool Fail;
+        public int ValueReads;
+        public SensorService Live { get; }
+
+        public ElectricalCpuProvider(string variant = "")
+        {
+            ISensor Sensor(string name, SensorType type, int index, Func<float?> get, int device = 0)
+                => TestSensor(name, type, variant == "missing-id" ? null
+                    : new Identifier("intelcpu", device.ToString(), type.ToString(), index.ToString()),
+                    () => { ValueReads++; return get(); });
+            var sensors = new List<ISensor>
+            {
+                Sensor("CPU Package", SensorType.Power, 0, () => Power),
+                Sensor("CPU Core", SensorType.Voltage, 0, () => Voltage)
+            };
+            if (variant == "duplicate-id") sensors.AddRange(sensors.ToArray());
+            if (variant == "ambiguous-role") sensors.AddRange(new[]
+            {
+                Sensor("CPU Package", SensorType.Power, 1, () => Power),
+                Sensor("CPU Core", SensorType.Voltage, 1, () => Voltage)
+            });
+            void Update() { if (Fail) throw new InvalidOperationException("Injected CPU electrical poll failure"); }
+            var devices = new List<IHardware>
+            {
+                TestHardware(new Identifier("intelcpu", "0"), "CPU", sensors.ToArray(), Update, HardwareType.Cpu)
+            };
+            if (variant == "multiple-devices") devices.Add(TestHardware(new Identifier("intelcpu", "1"), "CPU two",
+                [Sensor("CPU Package", SensorType.Power, 0, () => Power, 1),
+                 Sensor("CPU Core", SensorType.Voltage, 0, () => Voltage, 1)], Update, HardwareType.Cpu));
             Live = new SensorService(TestComputer(devices.ToArray()), () => { }, () => { }, () => Now);
         }
         public void Dispose() => Live.Dispose();

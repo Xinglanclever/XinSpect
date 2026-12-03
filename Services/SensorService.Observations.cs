@@ -67,6 +67,19 @@ public sealed partial class SensorService
         return (load is >= 0 and <= 100 ? load : null, PublishedCpuTemperature(frame), clock);
     }
 
+    internal (double? PowerW, double? VoltageV) CaptureCpuElectricalSnapshot(SensorFrame? snapshot = null)
+    {
+        var frame = snapshot ?? CurrentSensorFrame;
+        if (_disposed || _cpuDeviceCount != 1 || !frame.IsFresh(_timestamp(), TimeSpan.FromSeconds(30)))
+            return (null, null);
+        // Published CPU power currently remains Unknown: a global RAPL response test
+        // does not identify this LHM sensor/socket or prove it updated this poll.
+        double? power = PublishedDiagnosticReading(frame, _cpuPower, "W")?.Value;
+        double? voltage = PublishedDiagnosticReading(frame, _cpuVolt, "V")?.Value;
+        return (power is > 0 and <= SensorSanity.MaxPowerW ? power : null,
+            voltage is > 0 and <= SensorSanity.MaxVoltageV ? voltage : null);
+    }
+
     internal (double? LoadPercent, double? TemperatureC, double? UsedMb, double? TotalMb, double? PowerW)
         CaptureGpuDiagnosticSnapshot(SensorFrame? snapshot = null)
     {
