@@ -140,7 +140,7 @@ public static class UefiFv
             // 標頭長度至少要容納一個 block map 終止項（0x38 + 8）；FV 長度至少涵蓋標頭且不越出輸入——
             // 不滿足就是標記巧合或結構損壞，停在這裡如實收場，不繼續漫遊。
             if (headerLength < 0x40 || pos + (ulong)headerLength > (ulong)data.Length ||
-                fvLen < (ulong)headerLength || pos + fvLen > (ulong)data.Length)
+                fvLen < (ulong)headerLength || fvLen > (ulong)data.Length - pos)
                 break;
 
             var fvs = ParseFv(data, pos, index);
@@ -197,7 +197,7 @@ public static class UefiFv
                 size = BitConverter.ToUInt64(data, (int)p + 0x18);
                 headerSize = 0x20;
             }
-            if (size < headerSize || p + size > fvEnd) { skipped++; break; }
+            if (size < headerSize || size > fvEnd - p) { skipped++; break; }
 
             bool deleted = (state & StateDeleted) != 0;
             bool dataValid = (state & StateDataValid) != 0;
@@ -226,12 +226,13 @@ public static class UefiFv
 
     /// <summary>
     /// FFS 表頭校驗和：表頭全部位元組（<b>File 欄與 State 欄視為 0</b>）總和必須為 0。
-    /// 實測過的韌體有不符的個案——回傳 false 如實呈現，不拒收整個檔案。
+    /// 無完整基本表頭或範圍無效時回false；校驗不符亦如實呈現，不拒收整個檔案。
     /// </summary>
     [SpecRef("UEFI PI Specification, Vol. 3, §2.1.4 EFI_FFS_FILE_HEADER.IntegrityCheck：Header 校驗把 IntegrityCheck.Checksum.File 與 State 兩欄視為 0 後使表頭總和為 0；"
-           + "File 校驗在 FFS_ATTRIB_CHECKSUM 未設時為固定值 0xAA（FFS_FIXED_CHECKSUM）")]
+           + "File 校驗在 FFS_ATTRIB_CHECKSUM 未設時為固定值 0xAA（FFS_FIXED_CHECKSUM）；基本FFS header為24 bytes，核對edk2 PiFirmwareFile.h commit9816c5cd6d79895342b19886afc0160878b71f4c")]
     public static bool VerifyHeaderChecksum(byte[] data, int offset, int headerLength)
     {
+        if (offset < 0 || headerLength < 0x18 || offset > data.Length - headerLength) return false;
         int sum = 0;
         for (int i = 0; i < headerLength; i++)
         {

@@ -119,7 +119,7 @@ public static class PciCapabilities
     [SpecRef("PCIe Base Spec, DVSEC Extended Capability（ID 0x23）：DVSEC Vendor ID @+0x04、DVSEC Revision @+0x06 bits[3:0]、DVSEC Length @+0x06 bits[15:4]、DVSEC ID @+0x08")]
     public static DvsecInfo? Dvsec(ReadOnlySpan<byte> config4k, int dvsecOffset)
     {
-        if (dvsecOffset < ExtendedStart || dvsecOffset + 0x0A > config4k.Length) return null;
+        if (dvsecOffset < ExtendedStart || dvsecOffset > config4k.Length - 0x0A) return null;
         ushort vendor = BitConverter.ToUInt16(config4k[(dvsecOffset + 0x04)..(dvsecOffset + 0x06)]);
         ushort revisionLength = BitConverter.ToUInt16(config4k[(dvsecOffset + 0x06)..(dvsecOffset + 0x08)]);
         ushort id = BitConverter.ToUInt16(config4k[(dvsecOffset + 0x08)..(dvsecOffset + 0x0A)]);
@@ -130,7 +130,7 @@ public static class PciCapabilities
     [SpecRef("PCIe Base Spec, Link Capabilities Register（PCIe 能力 @+0x0C）：Max Link Speed bits[3:0]、Maximum Link Width bits[9:4]、ASPM Support bits[11:10]；核對 Linux pci_regs.h（PCI_EXP_LNKCAP 0x0C）")]
     public static PcieLinkCap? LinkCapabilities(ReadOnlySpan<byte> config4k, int pcieCapOffset)
     {
-        if (pcieCapOffset < 0x40 || pcieCapOffset + 0x10 > config4k.Length) return null;
+        if (pcieCapOffset < 0x40 || pcieCapOffset > config4k.Length - 0x10) return null;
         uint v = BitConverter.ToUInt32(config4k[(pcieCapOffset + 0x0C)..(pcieCapOffset + 0x10)]);
         return new PcieLinkCap(v & 0xF, (v >> 4) & 0x3F, (v >> 10) & 0x3);
     }
@@ -139,7 +139,7 @@ public static class PciCapabilities
     [SpecRef("PCIe Base Spec, MSI-X Message Control Register（MSI-X 能力 @+0x02）：Table Size bits[10:0] 為 N−1 編碼；核對 Linux pci_regs.h（PCI_MSIX_FLAGS 0x02）")]
     public static int? MsixTableSize(ReadOnlySpan<byte> config4k, int msixCapOffset)
     {
-        if (msixCapOffset < 0x40 || msixCapOffset + 4 > config4k.Length) return null;
+        if (msixCapOffset < 0x40 || msixCapOffset > config4k.Length - 4) return null;
         ushort control = BitConverter.ToUInt16(config4k[(msixCapOffset + 0x02)..(msixCapOffset + 0x04)]);
         return (control & 0x07FF) + 1;
     }
@@ -148,7 +148,7 @@ public static class PciCapabilities
     [SpecRef("PCIe Base Spec, ACS Capability Register（ACS 擴充能力 @+0x04）：SV 0x0001、TB 0x0002、RR 0x0004、CR 0x0008、UF 0x0010、EC 0x0020、DT 0x0040；核對 Linux pci_regs.h")]
     public static string AcsFlags(ReadOnlySpan<byte> config4k, int acsCapOffset)
     {
-        if (acsCapOffset < ExtendedStart || acsCapOffset + 6 > config4k.Length) return "";
+        if (acsCapOffset < ExtendedStart || acsCapOffset > config4k.Length - 6) return "";
         ushort cap = BitConverter.ToUInt16(config4k[(acsCapOffset + 0x04)..(acsCapOffset + 0x06)]);
         var on = new List<string>();
         if ((cap & 0x0001) != 0) on.Add("SV");
@@ -165,7 +165,7 @@ public static class PciCapabilities
     [SpecRef("PCIe Base Spec, SR-IOV 擴充能力：InitialVFs u16@+0x0C、TotalVFs u16@+0x0E、NumVFs u16@+0x10、Function Dependency Link u16@+0x12、First VF Offset u16@+0x14、VF Stride u16@+0x16；核對 Linux pci_regs.h")]
     public static SriovInfo? Sriov(ReadOnlySpan<byte> config4k, int sriovCapOffset)
     {
-        if (sriovCapOffset < ExtendedStart || sriovCapOffset + 0x18 > config4k.Length) return null;
+        if (sriovCapOffset < ExtendedStart || sriovCapOffset > config4k.Length - 0x18) return null;
         return new SriovInfo(
             BitConverter.ToUInt16(config4k[(sriovCapOffset + 0x0C)..(sriovCapOffset + 0x0E)]),
             BitConverter.ToUInt16(config4k[(sriovCapOffset + 0x0E)..(sriovCapOffset + 0x10)]),
@@ -178,7 +178,7 @@ public static class PciCapabilities
     [SpecRef("PCIe Base Spec, L1 PM Substates 擴充能力：Capabilities u32@+0x04（bit0 PCI-PM L1.2、bit1 PCI-PM L1.1、bit2 ASPM L1.2、bit3 ASPM L1.1、bit4 L1PMSS Supported）、Control1 u32@+0x08、Control2 u32@+0x0C；核對 Linux pci_regs.h")]
     public static L1PmSubstates? L1Pm(ReadOnlySpan<byte> config4k, int l1ssCapOffset)
     {
-        if (l1ssCapOffset < ExtendedStart || l1ssCapOffset + 0x10 > config4k.Length) return null;
+        if (l1ssCapOffset < ExtendedStart || l1ssCapOffset > config4k.Length - 0x10) return null;
         return new L1PmSubstates(
             BitConverter.ToUInt32(config4k[(l1ssCapOffset + 0x04)..(l1ssCapOffset + 0x08)]),
             BitConverter.ToUInt32(config4k[(l1ssCapOffset + 0x08)..(l1ssCapOffset + 0x0C)]),
@@ -189,7 +189,7 @@ public static class PciCapabilities
     [SpecRef("PCIe Base Spec, Downstream Port Containment 擴充能力（DPC Capability Register @+0x04，u16）；識別碼 0x1D 核對 Linux pci_regs.h（PCI_EXT_CAP_ID_DPC）——位元語意未收錄，只報原值")]
     public static DpcCapability? Dpc(ReadOnlySpan<byte> config4k, int dpcCapOffset)
     {
-        if (dpcCapOffset < ExtendedStart || dpcCapOffset + 6 > config4k.Length) return null;
+        if (dpcCapOffset < ExtendedStart || dpcCapOffset > config4k.Length - 6) return null;
         return new DpcCapability(BitConverter.ToUInt16(config4k[(dpcCapOffset + 0x04)..(dpcCapOffset + 0x06)]));
     }
 
@@ -197,7 +197,7 @@ public static class PciCapabilities
     [SpecRef("PCIe Base Spec, Virtual Channel 擴充能力：Port VC Capability Register 1 u32@+0x04、Port VC Capability Register 2 u32@+0x08、Port VC Control Register u16@+0x0C；核對 Linux pci_regs.h（PCI_VC_PORT_CAP1/CAP2/CTRL）")]
     public static VcInfo? VirtualChannel(ReadOnlySpan<byte> config4k, int vcCapOffset)
     {
-        if (vcCapOffset < ExtendedStart || vcCapOffset + 0x10 > config4k.Length) return null;
+        if (vcCapOffset < ExtendedStart || vcCapOffset > config4k.Length - 0x10) return null;
         return new VcInfo(
             BitConverter.ToUInt32(config4k[(vcCapOffset + 0x04)..(vcCapOffset + 0x08)]),
             BitConverter.ToUInt32(config4k[(vcCapOffset + 0x08)..(vcCapOffset + 0x0C)]),
@@ -211,7 +211,7 @@ public static class PciCapabilities
     [SpecRef("PCIe Base Spec, AER 擴充能力（cap id 0x0001）：Uncorrectable Error Status @+0x04、Mask @+0x08、Severity @+0x0C、Correctable Error Status @+0x10、Mask @+0x14、Advanced Error Capabilities and Control @+0x18")]
     public static AerFull? AerFullDecode(ReadOnlySpan<byte> config4k, int aerCapOffset)
     {
-        if (aerCapOffset < ExtendedStart || aerCapOffset + 0x1C > config4k.Length) return null;
+        if (aerCapOffset < ExtendedStart || aerCapOffset > config4k.Length - 0x1C) return null;
         return new AerFull(
             BitConverter.ToUInt32(config4k[(aerCapOffset + 0x04)..(aerCapOffset + 0x08)]),
             BitConverter.ToUInt32(config4k[(aerCapOffset + 0x08)..(aerCapOffset + 0x0C)]),

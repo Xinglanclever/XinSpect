@@ -517,3 +517,9 @@ PCI能力只按有界已觀察範圍發布。null／短資料／能力鏈壞尾�
 NPSS有效0..31，宣告數與完整PSD前綴分開；排名逐欄小於宣告數，非法或未確認不印為有效名次。APST資料列設定、目標domain與非運作屬性分別驗證，ITPT0停用且忽略target，缺PSD不能補猜NOPS。APSTA只宣告能力；APSTE是否啟用、本次是否轉換均未查詢或觀察。
 
 EXLAT是退出指定狀態的宣告最大延遲，不是整條I/O耗時上限。首筆讀取差值與最大已報告非運作EXLAT只比較量級；500us／0.5／3沿既有比較門檻，不是校準雜訊、因果或故障／合規判準。各已量測分支保留基線／最慢樣本、閒置時間、差值、可得參考與比例及不確定性。
+
+## 公開decoder偏移與UEFI長度視窗（R660–671）
+
+公開PCI body helper在各自最低位移之上，以offset<=Length-need驗證完整body，不先加offset+need，避免int回繞。保留原null／ACS空字串拒絕形狀與真零，公開極端int反例不是正式硬體pointer會達該值的證據。
+
+FFS校驗先驗完整基本24-byte header、非負offset與可容納的length；缺少資料、負或零長度不能產生checksum通過。仍僅校驗所供header，忽略File／State並保留24／32-byte有效算式，不是韌體認證。FV與FFS長度先比較容器剩餘視窗，避免ulong加法回繞導致重訪；無效FV保留已有prefix停止、無效FFS沿既有skip／break政策。
