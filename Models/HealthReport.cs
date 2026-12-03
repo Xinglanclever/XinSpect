@@ -70,6 +70,13 @@ public sealed class HealthReport : ObservableObject
 
     internal void Update(SensorService? live, IEnumerable<VolumeInfo> volumes)
     {
+        // Capture before observable item updates can publish another provider poll.
+        var frame = live?.CurrentSensorFrame;
+        var cpu = live?.CaptureCpuDiagnosticSnapshot(frame);
+        var gpu = live?.CaptureGpuDiagnosticSnapshot(frame);
+        var memory = live?.CaptureMemorySnapshot(frame);
+        string gpuName = live?.PrimaryGpu?.Name ?? "";
+        bool gpuEnumerated = live?.HasGpu == true;
         int penalty = 0;
 
         void Set(HealthItem it, string value, Severity sev, string detail = "")
@@ -87,17 +94,21 @@ public sealed class HealthReport : ObservableObject
         }
 
         // CPU 溫度 / 負載
-        Set(_cpuT, live?.CpuTemp is double ct ? $"{ct:0} °C" : "—", Health.Cpu(live?.CpuTemp));
-        Set(_cpuL, live is not null ? $"{live.CpuLoad:0} %" : "—", live is not null ? Health.Load(live.CpuLoad) : Severity.Neutral);
+        Set(_cpuT, cpu?.TemperatureC is double ct ? $"{ct:0} °C" : "—", Health.Cpu(cpu?.TemperatureC),
+            cpu?.TemperatureC is not null ? "" : "本拍未取得有效的 CPU 溫度；尚未確認。");
+        Set(_cpuL, cpu?.LoadPercent is double cl ? $"{cl:0} %" : "—",
+            cpu?.LoadPercent is double cpuLoad ? Health.Load(cpuLoad) : Severity.Neutral,
+            cpu?.LoadPercent is not null ? "" : "本拍未取得有效的 CPU 負載；尚未確認。");
 
         // GPU 溫度
-        if (live is { HasGpu: true, PrimaryGpu: { } gpu })
-            Set(_gpuT, gpu.TempC is double gt ? $"{gt:0} °C" : "—", Health.Gpu(gpu.TempC), gpu.Name);
-        else
-            Set(_gpuT, "無獨立顯示卡", Severity.Neutral);
+        string gpuDetail = gpuName;
+        if (gpu?.TemperatureC is null)
+            gpuDetail += (gpuDetail.Length > 0 ? "；" : "") + (gpuEnumerated
+                ? "本拍未取得有效的 GPU 溫度；尚未確認。"
+                : "感測服務未列舉顯示卡；不能據此確認硬體不存在。");
+        Set(_gpuT, gpu?.TemperatureC is double gt ? $"{gt:0} °C" : "—", Health.Gpu(gpu?.TemperatureC), gpuDetail);
 
         // 記憶體負載
-        var memory = live?.CaptureMemorySnapshot();
         bool hasMemoryLoad = memory?.LoadPercent is not null;
         string memoryDetail = memory?.UsedGb is double used && memory?.TotalGb is double total
             ? $"{used:0.0} / {total:0.0} GB" : "記憶體容量讀值不完整；總量未確認。";
@@ -151,19 +162,22 @@ public sealed class HealthReport : ObservableObject
         ScoreSeverity = score >= 85 ? Severity.Good : score >= 70 ? Severity.Warning : score >= 50 ? Severity.Serious : Severity.Critical;
         Summary = ScoreSeverity switch
         {
-            Severity.Good => "系統狀態良好，各項指標正常。",
+            Severity.Good => "已取得的指標未見高風險。",
             Severity.Warning => "整體正常，部分指標偏高，建議留意。",
             Severity.Serious => "多項指標偏高，建議檢查散熱與負載。",
             _ => "偵測到警示指標，建議立即檢查散熱與磁碟。",
         };
-        if (!hasMemoryLoad)
-            Summary = ScoreSeverity == Severity.Good
-                ? "已取得的指標未見高風險；記憶體負載尚未確認。"
-                : Summary + " 記憶體負載尚未確認。";
+        var unconfirmed = new List<string>();
+        if (cpu?.TemperatureC is null) unconfirmed.Add("CPU 溫度尚未確認");
+        if (cpu?.LoadPercent is null) unconfirmed.Add("CPU 負載尚未確認");
+        if (gpu?.TemperatureC is null) unconfirmed.Add("GPU 溫度尚未確認");
+        if (!hasMemoryLoad) unconfirmed.Add("記憶體負載尚未確認");
+        string missing = string.Join("；", unconfirmed);
+        if (unconfirmed.Count > 0) Summary += " " + missing + "。";
 
         var flagged = Items.Where(i => i.Severity is Severity.Serious or Severity.Critical).Select(i => i.Label).ToList();
-        Advice = flagged.Count > 0 ? "需留意：" + string.Join("、", flagged) : "無異常項目";
-        if (!hasMemoryLoad) Advice = flagged.Count > 0 ? Advice + "；記憶體負載尚未確認。" : "記憶體負載尚未確認。";
+        Advice = flagged.Count > 0 ? "需留意：" + string.Join("、", flagged) : "已取得的指標未見需立即處理的異常。";
+        if (unconfirmed.Count > 0) Advice = flagged.Count > 0 ? Advice + "；" + missing + "。" : missing + "。";
     }
 
     private static Severity LifeSeverity(double? life)

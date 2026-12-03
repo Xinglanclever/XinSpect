@@ -736,7 +736,9 @@ public sealed class SensorObservationTests
         Assert.Contains("尚未確認", report.Summary);
         provider.Load = 0; provider.Live.Refresh(); report.Update(provider.Live, Array.Empty<VolumeInfo>());
         Assert.Equal("0 %", memory.ValueText); Assert.Equal(Severity.Good, memory.Severity);
-        Assert.DoesNotContain("尚未確認", report.Summary);
+        Assert.DoesNotContain("記憶體負載尚未確認", report.Summary);
+        Assert.Contains("CPU 負載尚未確認", report.Summary);
+        Assert.Contains("GPU 溫度尚未確認", report.Summary);
     }
 
     [Fact]
@@ -1578,6 +1580,226 @@ public sealed class SensorObservationTests
         public BottleneckFacts Collect()
         {
             var facts = new BottleneckFacts(); BottleneckFactsCollector.CollectLiveGpu(Live, facts); return facts;
+        }
+        public void Dispose() => Live.Dispose();
+    }
+
+    [Theory]
+    [InlineData(0f, Severity.Good, 100)]
+    [InlineData(50f, Severity.Warning, 92)]
+    [InlineData(80f, Severity.Serious, 82)]
+    [InlineData(100f, Severity.Critical, 68)]
+    public void HealthCpuLoadUsesPublishedZeroAndExistingPenaltyThresholds(float load, Severity severity, int score)
+    {
+        using var provider = new HealthProvider(); provider.CpuLoad = load; provider.Live.Refresh();
+        var report = new HealthReport(); int reads = provider.ValueReads; report.Update(provider.Live, Array.Empty<VolumeInfo>());
+        var item = Assert.Single(report.Items, i => i.Label == "CPU 負載");
+        Assert.Equal($"{load:0} %", item.ValueText); Assert.Equal(severity, item.Severity);
+        Assert.Equal(score, report.Score); Assert.DoesNotContain("尚未確認", report.Summary);
+        Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    [InlineData(float.NegativeInfinity)]
+    [InlineData(-1f)]
+    [InlineData(101f)]
+    public void HealthMissingCpuLoadIsNeutralAndCannotDeclareAllIndicatorsNormal(float? load)
+    {
+        using var provider = new HealthProvider(); provider.CpuLoad = load; provider.Live.Refresh();
+        var report = new HealthReport(); int reads = provider.ValueReads; report.Update(provider.Live, Array.Empty<VolumeInfo>());
+        var item = Assert.Single(report.Items, i => i.Label == "CPU 負載");
+        Assert.Equal("—", item.ValueText); Assert.Equal(Severity.Neutral, item.Severity);
+        Assert.Contains("尚未確認", item.Detail); Assert.Contains("CPU 負載尚未確認", report.Summary);
+        Assert.Contains("CPU 負載尚未確認", report.Advice); Assert.DoesNotContain("各項指標正常", report.Summary);
+        Assert.Equal("40 °C", Assert.Single(report.Items, i => i.Label == "CPU 溫度").ValueText);
+        Assert.Equal(100, report.Score); Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData("cpu", 90f, Severity.Serious, 82)]
+    [InlineData("gpu", 90f, Severity.Critical, 68)]
+    [InlineData("cpu", null, Severity.Neutral, 100)]
+    [InlineData("gpu", null, Severity.Neutral, 100)]
+    [InlineData("cpu", 0f, Severity.Neutral, 100)]
+    [InlineData("gpu", 0f, Severity.Neutral, 100)]
+    [InlineData("cpu", 131f, Severity.Neutral, 100)]
+    [InlineData("gpu", 131f, Severity.Neutral, 100)]
+    [InlineData("cpu", float.NaN, Severity.Neutral, 100)]
+    [InlineData("gpu", float.PositiveInfinity, Severity.Neutral, 100)]
+    public void HealthTemperaturesUseOnlyValidPublishedAbsoluteValues(string role, float? temperature, Severity severity, int score)
+    {
+        using var provider = new HealthProvider();
+        if (role == "cpu") provider.CpuTemperature = temperature; else provider.GpuTemperature = temperature;
+        provider.Live.Refresh(); var report = new HealthReport(); report.Update(provider.Live, Array.Empty<VolumeInfo>());
+        string label = role == "cpu" ? "CPU 溫度" : "GPU 溫度";
+        var item = Assert.Single(report.Items, i => i.Label == label);
+        Assert.Equal(severity == Severity.Neutral ? "—" : "90 °C", item.ValueText);
+        Assert.Equal(severity, item.Severity); Assert.Equal(score, report.Score);
+        if (severity == Severity.Neutral)
+        {
+            Assert.Contains(label + "尚未確認", report.Summary); Assert.Contains(label + "尚未確認", report.Advice);
+        }
+    }
+
+    [Theory]
+    [InlineData("failed")]
+    [InlineData("stale")]
+    [InlineData("future")]
+    [InlineData("disposed")]
+    [InlineData("missing-id")]
+    [InlineData("duplicate-id")]
+    [InlineData("ambiguous-role")]
+    public void HealthCannotUseStaleFailedOrAmbiguousCpuAndGpuEvidence(string state)
+    {
+        using var provider = new HealthProvider(state); var report = new HealthReport();
+        provider.CpuLoad = 100; provider.CpuTemperature = 100; provider.GpuTemperature = 90; provider.Live.Refresh();
+        if (state == "failed")
+        {
+            provider.Fail = true; Assert.Throws<InvalidOperationException>(provider.Live.Poll); provider.Live.PublishSensorObservations();
+        }
+        if (state == "stale") provider.Now = provider.Live.CurrentSensorFrame.CapturedTimestamp + Stopwatch.Frequency * 31;
+        if (state == "future") provider.Now = provider.Live.CurrentSensorFrame.CapturedTimestamp - 1;
+        if (state == "disposed") provider.Live.Dispose();
+        int reads = provider.ValueReads; report.Update(provider.Live, Array.Empty<VolumeInfo>());
+        foreach (string label in new[] { "CPU 溫度", "CPU 負載", "GPU 溫度", "記憶體負載" })
+        {
+            var item = Assert.Single(report.Items, i => i.Label == label);
+            Assert.Equal("—", item.ValueText); Assert.Equal(Severity.Neutral, item.Severity);
+            Assert.Contains(label + "尚未確認", report.Summary); Assert.Contains(label + "尚未確認", report.Advice);
+        }
+        Assert.Equal(100, report.Score); Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Fact]
+    public void HealthRejectsAnUnpublishedPollAndMutableGpuRowThenUpdatesOnPublication()
+    {
+        using var provider = new HealthProvider(); var report = new HealthReport();
+        provider.CpuLoad = 100; provider.CpuTemperature = 100; provider.GpuTemperature = 90; provider.MemLoad = 100;
+        provider.Live.Poll(); provider.Live.PrimaryGpu!.TempC = 90;
+        int reads = provider.ValueReads; report.Update(provider.Live, Array.Empty<VolumeInfo>());
+        Assert.Equal("0 %", Assert.Single(report.Items, i => i.Label == "CPU 負載").ValueText);
+        Assert.Equal("40 °C", Assert.Single(report.Items, i => i.Label == "CPU 溫度").ValueText);
+        Assert.Equal("40 °C", Assert.Single(report.Items, i => i.Label == "GPU 溫度").ValueText);
+        Assert.Equal("0 %", Assert.Single(report.Items, i => i.Label == "記憶體負載").ValueText);
+        Assert.Equal(100, report.Score); Assert.Equal(reads, provider.ValueReads);
+        provider.Live.PublishSensorObservations(); report.Update(provider.Live, Array.Empty<VolumeInfo>());
+        Assert.Equal("100 %", Assert.Single(report.Items, i => i.Label == "CPU 負載").ValueText);
+        Assert.Equal("100 °C", Assert.Single(report.Items, i => i.Label == "CPU 溫度").ValueText);
+        Assert.Equal("90 °C", Assert.Single(report.Items, i => i.Label == "GPU 溫度").ValueText);
+        Assert.Equal("100 %", Assert.Single(report.Items, i => i.Label == "記憶體負載").ValueText);
+        Assert.Equal(0, report.Score);
+    }
+
+    [Fact]
+    public void HealthCapturesCpuGpuAndMemoryBeforeAnItemCallbackPublishesANewerFrame()
+    {
+        using var provider = new HealthProvider(); var report = new HealthReport(); bool reentered = false;
+        Assert.Single(report.Items, i => i.Label == "CPU 溫度").PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(HealthItem.ValueText) || reentered) return;
+            reentered = true; provider.CpuLoad = 100; provider.CpuTemperature = 100;
+            provider.GpuTemperature = 90; provider.MemLoad = 100; provider.Live.Refresh();
+        };
+        report.Update(provider.Live, Array.Empty<VolumeInfo>());
+        Assert.True(reentered); Assert.Equal(100, provider.Live.CaptureCpuDiagnosticSnapshot().LoadPercent);
+        Assert.Equal("0 %", Assert.Single(report.Items, i => i.Label == "CPU 負載").ValueText);
+        Assert.Equal("40 °C", Assert.Single(report.Items, i => i.Label == "GPU 溫度").ValueText);
+        Assert.Equal("0 %", Assert.Single(report.Items, i => i.Label == "記憶體負載").ValueText);
+        Assert.Equal(100, report.Score); Assert.DoesNotContain("尚未確認", report.Summary);
+        report.Update(provider.Live, Array.Empty<VolumeInfo>()); Assert.Equal(0, report.Score);
+    }
+
+    [Fact]
+    public void HealthMissingPrimaryGpuDoesNotUseAHealthySecondGpuOrClaimNoHardware()
+    {
+        using var provider = new DiagnosticGpuProvider("two-devices"); provider.Temperature = null; provider.Live.Refresh();
+        var report = new HealthReport(); report.Update(provider.Live, Array.Empty<VolumeInfo>());
+        var item = Assert.Single(report.Items, i => i.Label == "GPU 溫度");
+        Assert.Equal("—", item.ValueText); Assert.Equal(Severity.Neutral, item.Severity);
+        Assert.Contains("GPU 溫度尚未確認", report.Summary); Assert.DoesNotContain("無獨立顯示卡", item.ValueText);
+    }
+
+    [Fact]
+    public void HealthWithoutAnEnumeratedGpuOrServiceDoesNotCertifyHardwareAbsence()
+    {
+        using var provider = new HealthProvider("no-gpu"); var report = new HealthReport();
+        foreach (var live in new SensorService?[] { provider.Live, null })
+        {
+            report.Update(live, Array.Empty<VolumeInfo>()); var item = Assert.Single(report.Items, i => i.Label == "GPU 溫度");
+            Assert.Equal("—", item.ValueText); Assert.Equal(Severity.Neutral, item.Severity);
+            Assert.Contains("不能據此確認硬體不存在", item.Detail); Assert.Contains("GPU 溫度尚未確認", report.Summary);
+            Assert.Contains("GPU 溫度尚未確認", report.Advice);
+        }
+    }
+
+    [Fact]
+    public void HealthRecoveryKeepsMissingInputsNeutralWhileRetainingKnownCriticalAdvice()
+    {
+        using var provider = new HealthProvider(); var report = new HealthReport();
+        provider.CpuTemperature = null; provider.CpuLoad = 100; provider.GpuTemperature = 90; provider.Live.Refresh();
+        report.Update(provider.Live, Array.Empty<VolumeInfo>());
+        Assert.Equal(36, report.Score); Assert.Contains("需留意：CPU 負載、GPU 溫度", report.Advice);
+        Assert.Contains("CPU 溫度尚未確認", report.Advice); Assert.Contains("CPU 溫度尚未確認", report.Summary);
+        Assert.DoesNotContain("各項指標正常", report.Summary);
+        provider.CpuTemperature = 40; provider.CpuLoad = 0; provider.GpuTemperature = 40; provider.Live.Refresh();
+        report.Update(provider.Live, Array.Empty<VolumeInfo>());
+        Assert.Equal(100, report.Score); Assert.DoesNotContain("尚未確認", report.Summary); Assert.DoesNotContain("尚未確認", report.Advice);
+        Assert.Equal("0 %", Assert.Single(report.Items, i => i.Label == "CPU 負載").ValueText);
+    }
+
+    [Fact]
+    public void HealthRejectsMultipleCpuSelectionWhileKeepingPublishedGpuAndMemory()
+    {
+        using var provider = new HealthProvider("two-cpus"); var report = new HealthReport(); report.Update(provider.Live, Array.Empty<VolumeInfo>());
+        foreach (string label in new[] { "CPU 溫度", "CPU 負載" })
+        {
+            var item = Assert.Single(report.Items, i => i.Label == label);
+            Assert.Equal("—", item.ValueText); Assert.Equal(Severity.Neutral, item.Severity);
+        }
+        Assert.Equal("40 °C", Assert.Single(report.Items, i => i.Label == "GPU 溫度").ValueText);
+        Assert.Equal("0 %", Assert.Single(report.Items, i => i.Label == "記憶體負載").ValueText);
+        Assert.Contains("CPU 負載尚未確認", report.Summary);
+    }
+
+    private sealed class HealthProvider : IDisposable
+    {
+        public float? CpuLoad = 0, CpuTemperature = 40, GpuTemperature = 40, MemLoad = 0;
+        public long Now = Stopwatch.Frequency * 10;
+        public bool Fail;
+        public int ValueReads;
+        public SensorService Live { get; }
+
+        public HealthProvider(string variant = "")
+        {
+            ISensor Sensor(string device, string name, SensorType type, int index, Func<float?> get)
+                => TestSensor(name, type, variant == "missing-id" ? null : new Identifier(device, type.ToString(), index.ToString()),
+                    () => { ValueReads++; return get(); });
+            ISensor[] Sensors(string device, (string Name, SensorType Type, Func<float?> Get)[] values)
+            {
+                var sensors = values.Select((v, i) => Sensor(device, v.Name, v.Type, i, v.Get)).ToList();
+                if (variant == "duplicate-id") sensors.AddRange(sensors.ToArray());
+                if (variant == "ambiguous-role") sensors.AddRange(values.Select((v, i) => Sensor(device, v.Name, v.Type, 100 + i, v.Get)));
+                return sensors.ToArray();
+            }
+            void Update() { if (Fail) throw new InvalidOperationException("Injected health poll failure"); }
+            var cpu = Sensors("intelcpu", [("CPU Total", SensorType.Load, () => CpuLoad),
+                ("CPU Package", SensorType.Temperature, () => CpuTemperature)]);
+            var devices = new List<IHardware>
+            {
+                TestHardware(new Identifier("intelcpu", "0"), "CPU", cpu, Update, HardwareType.Cpu),
+                TestHardware(new Identifier("memory", "0"), "Memory", Sensors("memory",
+                    [("Memory", SensorType.Load, () => MemLoad), ("Memory Used", SensorType.Data, () => 8),
+                     ("Memory Available", SensorType.Data, () => 24)]), Update, HardwareType.Memory)
+            };
+            if (variant != "no-gpu") devices.Add(TestHardware(new Identifier("gpu", "0"), "GPU",
+                Sensors("gpu", [("GPU Core", SensorType.Temperature, () => GpuTemperature)]), Update));
+            if (variant == "two-cpus") devices.Add(TestHardware(new Identifier("intelcpu", "1"), "CPU two",
+                Sensors("intelcpu-two", [("CPU Total", SensorType.Load, () => CpuLoad),
+                    ("CPU Package", SensorType.Temperature, () => CpuTemperature)]), Update, HardwareType.Cpu));
+            Live = new SensorService(TestComputer(devices.ToArray()), () => { }, () => { }, () => Now);
         }
         public void Dispose() => Live.Dispose();
     }
