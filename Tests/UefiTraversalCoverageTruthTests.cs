@@ -183,7 +183,8 @@ public class UefiTraversalCoverageTruthTests
         Assert.Equal(FactAvailability.Unknown, gaps.Availability); Assert.Null(gaps.NumericValue);
         Assert.Contains("缺少 2 筆檔案明細", gaps.UnavailableReason);
         var cross = FirmwareFvCrossFactsService.Collect(At, [fv]);
-        Assert.Equal(1d, cross.NumericValue); Assert.Contains("缺少 2 筆檔案明細", cross.Value);
+        Assert.Null(cross.NumericValue); Assert.Equal(FactAvailability.Unknown, cross.Availability);
+        Assert.Contains("缺少 2 筆檔案明細", cross.Value);
     }
 
     [Fact]
@@ -196,6 +197,9 @@ public class UefiTraversalCoverageTruthTests
         Assert.Equal(UefiSectionWalkStatus.Complete, Assert.Single(fv.Files).SectionWalkStatus);
         var facts = UefiFvFactsService.CollectFromBytes(image, false, At);
         Assert.Equal(FactAvailability.Unknown, Fact(facts, UefiPeModuleFactsService.CountKey).Availability);
+        var cross = Fact(facts, FirmwareFvCrossFactsService.CrossKey);
+        Assert.Equal(FactAvailability.Unknown, cross.Availability); Assert.Null(cross.NumericValue);
+        Assert.Contains("完整檔案總數未確認", cross.Value);
         Assert.Contains("NATIVE", Fact(facts, UefiPeModuleFactsService.ListKey).Value);
         var gaps = Fact(facts, UefiParseGapsFactsService.GapsKey);
         Assert.Equal(1d, gaps.NumericValue); Assert.Contains("FFS 容器走訪早停 1 處", gaps.Value);

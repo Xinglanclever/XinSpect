@@ -32,7 +32,8 @@ public sealed record UefiFvFile(
 }
 
 /// <summary>一個韌體磁碟區（FV）的解碼結果。<see cref="SkippedCount"/> 是 FFS 表頭／長度截斷或損壞造成的早停數；
-/// <see cref="ChecksumMismatchCount"/> 是表頭校驗和不符合規格的檔案數——如實呈現，不拒收也不掩蓋。</summary>
+/// <see cref="ChecksumMismatchCount"/> 是表頭校驗和不符合規格的檔案數——如實呈現，不拒收也不掩蓋。
+/// <see cref="ExtHeader"/> 只代表非零 ExtHeaderOffset 宣告；無效延伸表頭由 FileWalkComplete／FileStopReason 表達。</summary>
 public sealed record UefiFvInfo(
     int Index, ulong Offset, string FileSystemGuid, ulong Length, int Revision,
     int FileCount, int SkippedCount, int ChecksumMismatchCount, bool HeaderChecksumOk, bool ExtHeader,
@@ -203,22 +204,18 @@ public static class UefiFv
         for (int i = 0; i + 2 <= headerLength; i += 2) sum += BitConverter.ToUInt16(data, (int)pos + i);
         headerChecksumOk = (sum & 0xFFFF) == 0;
 
-        bool extHeader = extHeaderOffset != 0 && pos + extHeaderOffset + 20 <= pos + fvLen;
+        bool extHeader = extHeaderOffset != 0;
         ulong filesStart = Align8(pos + (uint)headerLength);
+        string? fileStopReason = null;
         if (extHeader)
-        {
-            int extSize = BitConverter.ToInt32(data, (int)pos + extHeaderOffset + 16);
-            if (extSize > 0 && pos + extHeaderOffset + (ulong)extSize <= pos + fvLen)
-                filesStart = Align8(pos + (ulong)extHeaderOffset + (ulong)extSize);
-        }
+            fileStopReason = ResolveExtendedFilesStart(data, pos, fvLen, headerLength, extHeaderOffset, out filesStart);
 
         var files = new List<UefiFvFile>();
         int skipped = 0, checksumMismatch = 0;
-        string? fileStopReason = null;
         byte erasedByte = erasePolarity ? (byte)0xFF : (byte)0;
         ulong p = filesStart;
         ulong fvEnd = pos + fvLen;
-        while (p + 0x18 <= fvEnd)
+        while (fileStopReason is null && p + 0x18 <= fvEnd)
         {
             // HEADER_INVALID 不等於自由空間；真正抹除區域須符合 erase polarity。
             // 不恢復掃描可疑尾段，但也不能讓未走訪 suffix 冒充完整。
@@ -282,6 +279,28 @@ public static class UefiFv
         return new UefiFvInfo(index, pos, FormatGuid(guidFs), fvLen, revision,
             files.Count, skipped, checksumMismatch, headerChecksumOk, extHeader, files)
         { FileWalkComplete = fileStopReason is null, FileStopReason = fileStopReason };
+    }
+
+    [SpecRef("UEFI PI 1.8A Vol.3 §3.2.1/3.2.2：ExtHeaderOffset相對FV起點、4-byte對齊；ExtHeaderSize為UINT32且包含GUID＋UINT32固定20 bytes；"
+           + "edk2 Pei/FwVol/FwVol.c commit9816c5cd6d79895342b19886afc0160878b71f4c：首FFS取延伸表頭結尾後8-byte對齊；無效宣告停止而不fallback是本版保守政策")]
+    private static string? ResolveExtendedFilesStart(byte[] data, ulong pos, ulong fvLength,
+        int headerLength, ushort offset, out ulong filesStart)
+    {
+        filesStart = pos; // 失敗時不使用此值；呼叫端須停止FFS走訪，不能退回普通表頭結尾。
+        if ((offset & 3) != 0) return "FV 延伸表頭位移未對齊 4 bytes";
+        if (offset < 0x38) return "FV 延伸表頭與固定表頭重疊";
+        if ((ulong)offset > fvLength || fvLength - offset < 20)
+            return "FV 延伸表頭固定結構超出磁碟區";
+        uint size = BitConverter.ToUInt32(data, (int)(pos + offset) + 16);
+        if (size < 20) return $"FV 延伸表頭長度 {size} 小於固定結構 20 bytes";
+        if ((ulong)size > fvLength - offset)
+            return $"FV 延伸表頭長度 0x{size:X} 超出磁碟區";
+        filesStart = Align8(pos + offset + size);
+        // 不要求offset大於HeaderLength：完整表頭可涵蓋延伸結構或對齊填充。
+        // 但FFS不能從已宣告的FV表頭內重新開始；只檢查實際對齊後的起點。
+        if (filesStart < pos + (uint)headerLength)
+            return "FV 延伸表頭對齊後的 FFS 起點落在 FV 表頭內";
+        return null;
     }
 
     private static bool IsErased(byte[] data, ulong start, ulong end, byte erasedByte)

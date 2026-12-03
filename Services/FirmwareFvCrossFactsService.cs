@@ -70,6 +70,11 @@ public static class FirmwareFvCrossFactsService
             x.Sections.Any(s => s.TypeName == "FIRMWARE_VOLUME_IMAGE")));
         int skipped = fvs.Sum(f => f.SkippedCount);
         var coverage = UefiSectionCoverage.Read(fvs);
+        // 區段早停不影響已確認的FFS總數；FFS容器早停／缺列則無法發布完整檔案數。
+        bool incompleteCount = scan?.ScanComplete == false || coverage.FfsStops > 0 || coverage.CountMismatches > 0;
+        string? countReason = incompleteCount
+            ? scan?.ScanComplete == false ? scan.Description : coverage.Description
+            : null;
 
         var perFv = fvs.Take(8).Select(f =>
             $"FV#{f.Index}：檔案 {f.FileCount}"
@@ -82,17 +87,17 @@ public static class FirmwareFvCrossFactsService
             : string.Join("；", perFv);
 
         return new HardwareFact(CrossKey, Category, "FV／FFS 分解對照",
-            $"{perFvText}。合計：FFS 檔案 {totalFiles} 個；{coverage.Description}；"
+            $"{perFvText}。合計：已列 FFS 檔案 {totalFiles} 個"
+            + (incompleteCount ? "（完整檔案總數未確認）" : "") + $"；{coverage.Description}；"
             + $"「只列名不解開」的有：含未展開壓縮區段的檔案 {withCompression} 個、巢狀 FV 引用 {nestedFv} 個"
             + "（**那是本專案的界線**：解壓需要壓縮引擎、遞迴需要第二輪走訪，都不是解析失敗）；"
             + (named > 0 ? $"具 UI 名 {named} 個、僅以 GUID 呈現 {guidOnly} 個" : $"全數僅以 GUID 呈現")
             + "；" + UefiSectionCoverage.ChecksumText(fvs)
             + (skipped > 0 ? $"；FFS 表頭／長度截斷或損壞而略過 {skipped} 個（早停位置）" : "")
             + (scan is not null ? "；" + scan.Description : ""),
-            "檔", Source, scan?.ScanComplete == false ? FactTrustLevel.Unknown : FactTrustLevel.Measured,
-            false, at, scan?.ScanComplete == false ? null : totalFiles,
-            scan?.ScanComplete == false ? FactAvailability.Unknown : FactAvailability.Present,
-            scan?.ScanComplete == false ? scan.Description : null);
+            "檔", Source, incompleteCount ? FactTrustLevel.Unknown : FactTrustLevel.Measured,
+            false, at, incompleteCount ? null : totalFiles,
+            incompleteCount ? FactAvailability.Unknown : FactAvailability.Present, countReason);
     }
 
     private static HardwareFact Unavailable(DateTimeOffset at, FactAvailability availability, string reason)

@@ -120,10 +120,10 @@ public static class UefiFvFactsService
     private static string SummaryText(UefiFvInfo fv)
     {
         var text = new StringBuilder();
-        text.Append($"GUID {fv.FileSystemGuid}、長 {SizeText(fv.Length)}、修訂 {fv.Revision}、頂層 FFS 檔案 {fv.FileCount} 個");
+        text.Append($"GUID {fv.FileSystemGuid}、長 {SizeText(fv.Length)}、修訂 {fv.Revision}、已列頂層 FFS 檔案 {fv.FileCount} 個");
         if (fv.SkippedCount > 0) text.Append($"（FFS 表頭／長度截斷或損壞，走訪早停 {fv.SkippedCount} 處）");
         text.Append(fv.HeaderChecksumOk ? "、FV 表頭校驗和過" : "、FV 表頭校驗和不符");
-        if (fv.ExtHeader) text.Append("、含延伸標頭");
+        if (fv.ExtHeader) text.Append("、宣告延伸標頭");
         if (fv.Files.Count > 0)
         {
             text.Append("。檔案：");
@@ -157,13 +157,13 @@ public static class UefiFvFactsService
         var rows = new List<UefiFvRow>(fvs.Count);
         foreach (var fv in fvs)
         {
-            string detail = $"GUID {fv.FileSystemGuid} ・ 長 {SizeText(fv.Length)} ・ 修訂 {fv.Revision} ・ 檔案 {fv.FileCount}"
+            string detail = $"GUID {fv.FileSystemGuid} ・ 長 {SizeText(fv.Length)} ・ 修訂 {fv.Revision} ・ 已列檔案 {fv.FileCount}"
                 + (fv.SkippedCount > 0 ? $" ・ 略過 {fv.SkippedCount}" : "")
                 + " ・ " + UefiSectionCoverage.ChecksumText([fv])
                 + " ・ " + UefiSectionCoverage.Read([fv]).Description
                 + " ・ " + scan.Description;
             string files = fv.Files.Count == 0
-                ? "（無已生效檔案）"
+                ? fv.FileWalkComplete == false ? "（未列出檔案；FFS 走訪未完成）" : "（無已生效檔案）"
                 : string.Join("、", fv.Files.Take(16).Select(FileLabel)) + (fv.Files.Count > 16 ? $" 等 {fv.Files.Count} 個" : "");
             rows.Add(new UefiFvRow($"FV {fv.Index}", detail, files));
         }

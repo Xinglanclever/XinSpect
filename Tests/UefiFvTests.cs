@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Text;
 using System.Text.Json;
 using Xunit;
@@ -260,6 +261,187 @@ public class UefiFvTests
         Assert.Equal("未收錄 (0x77)", UefiFv.FileTypeName(0x77));
         Assert.Equal("未收錄 (0x99)", UefiFv.SectionTypeName(0x99));
         Assert.Equal("DRIVER", UefiFv.FileTypeName(0x07));
+    }
+
+    public static IEnumerable<object[]> InvalidExtensionSizes()
+    {
+        for (uint size = 0; size < 20; size++) yield return [size, "小於固定結構"];
+        foreach (uint size in new uint[] { 65, 0x7FFF_FFFF, 0x8000_0000, uint.MaxValue })
+            yield return [size, "超出磁碟區"];
+    }
+
+    [Theory]
+    [MemberData(nameof(InvalidExtensionSizes))]
+    public void 無效延伸長度不能退回普通起點或發布完整零(uint size, string reason)
+    {
+        var image = ExtendedFv(0xC0, size, bait: true);
+        AssertInvalidExtension(image, reason);
+    }
+
+    [Theory]
+    [InlineData(0xF0)] [InlineData(0x100)] [InlineData(0x104)] [InlineData(0xFFFC)]
+    public void 非零延伸位移的固定結構須完全位於自己FV內(int offset)
+    {
+        AssertInvalidExtension(ExtendedFv((ushort)offset, 20, bait: true), "固定結構超出");
+    }
+
+    [Theory]
+    [InlineData(0x49)] [InlineData(0xC1)] [InlineData(0xFF)]
+    public void 延伸位移須依規格四位元組對齊(int offset)
+    {
+        AssertInvalidExtension(ExtendedFv((ushort)offset, 20, bait: true), "未對齊");
+    }
+
+    [Theory]
+    [InlineData(4)] [InlineData(0x20)] [InlineData(0x34)]
+    public void 延伸固定結構不得與FV固定欄位交疊(int offset)
+    {
+        AssertInvalidExtension(ExtendedFv((ushort)offset, 20, bait: true), "固定表頭重疊");
+    }
+
+    [Fact]
+    public void 延伸結尾不得讓FFS重新從宣告FV表頭內開始()
+    {
+        AssertInvalidExtension(ExtendedFv(0x60, 20, headerLength: 0xA0, bait: true), "起點落在 FV 表頭內");
+    }
+
+    [Theory]
+    [InlineData(20, false)] [InlineData(20, true)]
+    [InlineData(24, false)] [InlineData(24, true)]
+    [InlineData(28, false)] [InlineData(28, true)]
+    public void 合法延伸結構按結尾對齊且容許HeaderLength涵蓋延伸結構(int size, bool includedInHeader)
+    {
+        int firstFile = (0x60 + size + 7) & ~7;
+        var image = ExtendedFv(0x60, (uint)size, headerLength: includedInHeader ? firstFile : 0x48);
+        WriteExtensionPad(image, 0x60, size);
+        for (int i = 0x60 + size; i < firstFile; i++) image[i] = 0xA5; // 只略過對齊，不能把padding當FFS。
+        var file = FfsFile("9B680FCE-AD6B-4F3A-B60B-F59899003443", 7, [UiSection("AfterExtension")]);
+        file.CopyTo(image, firstFile);
+        FixFvChecksum(image);
+        var original = image.ToArray();
+        var scan = UefiFv.DecodeFvsDetailed(image); var fv = Assert.Single(scan.Volumes);
+        Assert.True(scan.ScanComplete); Assert.True(fv.ExtHeader); Assert.True(fv.HeaderChecksumOk);
+        Assert.True(fv.FileWalkComplete); Assert.Null(fv.FileStopReason);
+        Assert.Equal("AfterExtension", Assert.Single(fv.Files).UiName); Assert.Equal(0, fv.SkippedCount);
+        var facts = UefiFvFactsService.CollectFromBytes(image, false, At);
+        var cross = Assert.Single(facts, x => x.Key == FirmwareFvCrossFactsService.CrossKey);
+        Assert.Equal(FactAvailability.Present, cross.Availability); Assert.Equal(1d, cross.NumericValue);
+        Assert.Equal(0d, Assert.Single(facts, x => x.Key == UefiParseGapsFactsService.GapsKey).NumericValue);
+        Assert.Equal(original, image);
+    }
+
+    [Theory]
+    [InlineData(20)] [InlineData(24)]
+    public void 延伸結構恰好到FV結尾是可確認的空FFS集合(int size)
+    {
+        var image = ExtendedFv(0x60, (uint)size, length: 0x60 + size);
+        WriteExtensionPad(image, 0x60, size); FixFvChecksum(image);
+        var fv = Assert.Single(UefiFv.DecodeFvs(image));
+        Assert.True(fv.HeaderChecksumOk); Assert.True(fv.FileWalkComplete); Assert.Empty(fv.Files);
+        Assert.Null(fv.FileStopReason); Assert.Equal(0, fv.SkippedCount);
+        var facts = UefiFvFactsService.CollectFromBytes(image, false, At);
+        Assert.Equal(0d, Assert.Single(facts, x => x.Key == FirmwareFvCrossFactsService.CrossKey).NumericValue);
+        Assert.Equal(FactAvailability.NotApplicable, Assert.Single(facts, x => x.Key == UefiPeModuleFactsService.CountKey).Availability);
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void 內層延伸失敗不阻斷外層FV掃描並傳到正式快照與明細列(bool withPrefix)
+    {
+        var good = UefiFvTestData.FvWithOneFile("FollowingVolume");
+        var bad = ExtendedFv(0xF4, 20, bait: true); // 只有12 bytes留在自己的FV，不能借下一個FV。
+        byte[] image = withPrefix ? [.. good, .. bad, .. good] : [.. bad, .. good];
+        var original = image.ToArray(); var scan = UefiFv.DecodeFvsDetailed(image);
+        Assert.True(scan.ScanComplete); Assert.Equal(withPrefix ? 3 : 2, scan.CandidatesSeen);
+        var broken = scan.Volumes[withPrefix ? 1 : 0];
+        Assert.False(broken.FileWalkComplete); Assert.Empty(broken.Files); Assert.True(broken.ExtHeader);
+        Assert.Equal("FollowingVolume", Assert.Single(scan.Volumes[^1].Files).UiName);
+        var facts = UefiFvFactsService.CollectFromBytes(image, false, At);
+        var count = Assert.Single(facts, x => x.Key == UefiFvFactsService.CountKey);
+        Assert.Equal(FactAvailability.Present, count.Availability); Assert.Equal((double)scan.Volumes.Count, count.NumericValue);
+        var gaps = Assert.Single(facts, x => x.Key == UefiParseGapsFactsService.GapsKey);
+        Assert.Equal(FactAvailability.Present, gaps.Availability); Assert.Equal(1d, gaps.NumericValue);
+        using var json = JsonDocument.Parse(HardwareSnapshotService.ToJson(HardwareSnapshotService.Create("3.36", facts, false)));
+        foreach (var key in new[] { UefiPeModuleFactsService.CountKey, UefiPeModuleFactsService.ListKey, FirmwareFvCrossFactsService.CrossKey })
+        {
+            var fact = Assert.Single(facts, x => x.Key == key);
+            Assert.Equal(FactAvailability.Unknown, fact.Availability); Assert.Null(fact.NumericValue);
+            Assert.InRange(fact.UnavailableReason!.Length, 1, 512);
+            var item = Assert.Single(json.RootElement.GetProperty("facts").EnumerateArray(), x => x.GetProperty("key").GetString() == key);
+            Assert.Equal("Unknown", item.GetProperty("availability").GetString());
+            Assert.Equal(JsonValueKind.Null, item.GetProperty("numericValue").ValueKind);
+            Assert.False(string.IsNullOrWhiteSpace(item.GetProperty("value").GetString()));
+        }
+        var rows = UefiFvFactsService.DescribeRows(new FakeSpiPci(), new FakeSpiFlashMmio(Fregs, MakeFlash(image)));
+        var row = rows[withPrefix ? 1 : 0];
+        Assert.Contains(broken.FileStopReason!, row.Detail); Assert.Contains("FFS 走訪未完成", row.Files);
+        Assert.DoesNotContain("無已生效檔案", row.Files); Assert.Equal(original, image);
+    }
+
+    [Fact]
+    public void 零延伸位移仍依普通HeaderLength解析且保留舊API()
+    {
+        var image = ExtendedFv(0, 0, bait: true); var scan = UefiFv.DecodeFvsDetailed(image);
+        var fv = Assert.Single(scan.Volumes); Assert.False(fv.ExtHeader); Assert.True(fv.FileWalkComplete);
+        Assert.Equal("FallbackBait", Assert.Single(fv.Files).UiName);
+        var legacy = Assert.Single(UefiFv.DecodeFvs(image));
+        Assert.Equal(fv.Offset, legacy.Offset); Assert.Equal(fv.FileWalkComplete, legacy.FileWalkComplete);
+        Assert.Equal(Assert.Single(fv.Files).UiName, Assert.Single(legacy.Files).UiName);
+    }
+
+    private static void AssertInvalidExtension(byte[] image, string reason)
+    {
+        var original = image.ToArray(); var scan = UefiFv.DecodeFvsDetailed(image);
+        var fv = Assert.Single(scan.Volumes); Assert.True(scan.ScanComplete); Assert.Equal(1, scan.CandidatesSeen);
+        Assert.True(fv.ExtHeader); Assert.True(fv.HeaderChecksumOk); Assert.False(fv.FileWalkComplete);
+        Assert.Contains(reason, fv.FileStopReason); Assert.InRange(fv.FileStopReason!.Length, 1, 100);
+        Assert.Empty(fv.Files); Assert.Equal(0, fv.FileCount); Assert.Equal(0, fv.SkippedCount);
+        var facts = UefiFvFactsService.CollectFromBytes(image, false, At);
+        foreach (string key in new[] { UefiPeModuleFactsService.CountKey, UefiPeModuleFactsService.ListKey, FirmwareFvCrossFactsService.CrossKey })
+        {
+            var fact = Assert.Single(facts, x => x.Key == key);
+            Assert.Equal(FactAvailability.Unknown, fact.Availability); Assert.Null(fact.NumericValue);
+            Assert.NotEmpty(fact.Value); Assert.Contains(reason, fact.UnavailableReason);
+            Assert.InRange(fact.UnavailableReason!.Length, 1, 512);
+        }
+        Assert.Equal(1d, Assert.Single(facts, x => x.Key == UefiParseGapsFactsService.GapsKey).NumericValue);
+        var summary = Assert.Single(facts, x => x.Key == "ufv.fv.0.summary");
+        Assert.Contains("宣告延伸標頭", summary.Value); Assert.Contains(reason, summary.Value);
+        Assert.DoesNotContain("FallbackBait", summary.Value); Assert.Equal(original, image);
+    }
+
+    private static byte[] ExtendedFv(ushort offset, uint size, int length = 0x100, int headerLength = 0x48, bool bait = false)
+    {
+        var image = new byte[length]; BuildFv([]).CopyTo(image, 0);
+        BitConverter.GetBytes((ulong)length).CopyTo(image, 0x20);
+        BitConverter.GetBytes((ushort)headerLength).CopyTo(image, 0x30);
+        if (bait) FfsFile("9B680FCE-AD6B-4F3A-B60B-F59899003443", 7, [UiSection("FallbackBait")]).CopyTo(image, headerLength);
+        if (offset >= 0x38 && offset + 20 <= image.Length)
+        {
+            new Guid("11111111-2222-3333-4444-555555555555").ToByteArray().CopyTo(image, offset);
+            BitConverter.GetBytes(size).CopyTo(image, offset + 16);
+            if (size is >= 24 and <= 64 && offset + size <= (uint)image.Length)
+            {
+                BitConverter.GetBytes((ushort)(size - 20)).CopyTo(image, offset + 20);
+                BitConverter.GetBytes((ushort)0x7FFF).CopyTo(image, offset + 22); // 未解碼的延伸entry型別。
+            }
+        }
+        BitConverter.GetBytes(offset).CopyTo(image, 0x34); FixFvChecksum(image); return image;
+    }
+
+    private static void WriteExtensionPad(byte[] image, int offset, int size)
+    {
+        int padSize = offset + size - 0x48;
+        image[0x48 + 0x12] = UefiFv.FileTypePad; image[0x48 + 0x14] = (byte)padSize; image[0x48 + 0x17] = 7;
+        image[0x48 + 0x10] = UefiFvTestData.ComputeFileHeaderChecksum(image[0x48..0x60]);
+        image[0x48 + 0x11] = 0xAA;
+    }
+
+    private static void FixFvChecksum(byte[] image)
+    {
+        image[0x32] = image[0x33] = 0; ushort sum = 0;
+        for (int i = 0; i < BitConverter.ToUInt16(image, 0x30); i += 2) sum += BitConverter.ToUInt16(image, i);
+        BitConverter.GetBytes((ushort)(0 - sum)).CopyTo(image, 0x32);
     }
 
     // ── 服務層：BIOS 區選取與三態 ──────────────────────────────────────────
