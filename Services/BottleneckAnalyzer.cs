@@ -73,7 +73,7 @@ public sealed class BottleneckFacts
     /// <summary>系統磁碟區剩餘空間百分比。</summary>
     public double? SystemFreePercent { get; set; }
 
-    // ── 逐核負載分佈（判斷「全核吃滿」還是「一顆核心卡住」） ──────────────
+    // ── 已列舉逐核負載的分佈；樣本數不代表已驗證的實體核心拓撲 ─────────────
     public int CoreCount { get; set; }
     public double? MaxCoreLoad { get; set; }
     public double? MedianCoreLoad { get; set; }
@@ -303,24 +303,31 @@ public static class BottleneckAnalyzer
 
     // ── 處理器 ──────────────────────────────────────────────────────────────
 
+    private static bool CoreDistributionUsable(BottleneckFacts f)
+        => f.CoreCount > 0 && f.MaxCoreLoad is >= 0 and <= 100
+            && f.MedianCoreLoad is >= 0 and <= 100 && f.MedianCoreLoad <= f.MaxCoreLoad;
+
     private static void Cpu(BottleneckFacts f, List<BottleneckFinding> to)
     {
-        if (f.MedianCoreLoad is double med && f.CoreCount > 0 && med >= 85)
-            Add(to, BottleneckKind.Cpu, "全核都吃滿了", Severity.Warning, 76,
-                $"{f.CoreCount} 顆核心的負載中位數 {med:0} %"
+        bool coreDistributionUsable = CoreDistributionUsable(f);
+        if (coreDistributionUsable && f.MedianCoreLoad is double med && med >= 85)
+            Add(to, BottleneckKind.Cpu, "逐核負載中位數偏高", Severity.Warning, 76,
+                $"本拍 {f.CoreCount} 項已列舉逐核負載的中位數 {med:0} %"
                 + (f.MaxCoreLoad is double mx ? $"，最高 {mx:0} %" : "")
-                + (f.CpuClockMhz is double c ? $"，當下時脈 {c:0} MHz" : "") + "。",
-                "處理器本身就是現在的上限。要知道「吃滿」是真的在算還是在等記憶體，去跑 Top-down 分析——"
-                + "後端受限代表在等資料，前端受限代表在等指令，兩者要做的事完全不同。",
+                + (f.CpuClockMhz is double c ? $"，當下時脈 {c:0} MHz" : "")
+                + "；樣本數不是已驗證的實體核心數，中位數也不能證明每顆核心都滿載。",
+                "這是當拍負載分佈的線索，尚未確認處理器造成效能上限。請持續觀察並配合 Top-down 分析與工作負載量測，"
+                + "再區分計算、資料等待與其他限制。",
                 "效能 → Top-down 微架構分析");
 
-        // 一顆滿載、其餘閒著＝單執行緒卡住：加核心不會有幫助，這件事值得單獨講
-        if (f.MaxCoreLoad is double hot && f.MedianCoreLoad is double rest
+        // Maximum plus median cannot identify the number of busy threads or prove causality.
+        if (coreDistributionUsable && f.MaxCoreLoad is double hot && f.MedianCoreLoad is double rest
             && f.CoreCount >= 4 && hot >= 90 && rest <= 35)
-            Add(to, BottleneckKind.Cpu, "卡在單一執行緒", Severity.Warning, 70,
-                $"最忙的核心 {hot:0} %，但 {f.CoreCount} 顆核心的中位數只有 {rest:0} %。",
-                "有一顆核心在滿載而其他都閒著：這種情況加核心數不會變快，只有單核效能（時脈／IPC）有用。"
-                + "先確認是哪個程式——工作管理員按「CPU」排序就看得到。",
+            Add(to, BottleneckKind.Cpu, "逐核負載分佈不均", Severity.Warning, 70,
+                $"本拍 {f.CoreCount} 項已列舉逐核負載，最高 {hot:0} %、中位數 {rest:0} %；"
+                + "兩個統計量不能證明只有一個忙碌執行緒。",
+                "先在逐核歸因或行程工具確認負載是否持續集中及其來源；"
+                + "本拍分佈不能證明單執行緒瓶頸，也不足以判定增加核心或提升時脈的效益。",
                 "處理器 → 逐核歸因");
 
         if (f.TdBackend is double back && back >= 40)
@@ -539,6 +546,9 @@ public static class BottleneckAnalyzer
 
         if (f.CpuPowerW is null)
             u.Add("讀不到封裝功耗，無法看出離功耗牆多遠（感測器）。");
+
+        if (!CoreDistributionUsable(f))
+            u.Add("未取得完整且有效的已列舉逐核負載樣本，略過負載分佈；不據缺值推定閒置或實體核心數（感測器）。");
 
         if (f.MaxDpcPercent is null)
             u.Add("還沒做逐核歸因，因此不知道有沒有驅動程式在 DPC／中斷上吃掉時間（處理器 → 逐核歸因）。");

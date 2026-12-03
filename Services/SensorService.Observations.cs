@@ -68,6 +68,30 @@ public sealed partial class SensorService
         return (load is >= 0 and <= 100 ? load : null, PublishedCpuTemperature(frame), clock);
     }
 
+    internal (int Count, double? Maximum, double? Median) CaptureCoreLoadDistribution(SensorFrame? snapshot = null)
+    {
+        var frame = snapshot ?? CurrentSensorFrame;
+        if (_disposed || _cpuDeviceCount != 1 || _cores.Count == 0
+            || !frame.IsFresh(_timestamp(), TimeSpan.FromSeconds(30))) return (0, null, null);
+
+        var loads = new double[_cores.Count];
+        for (int i = 0; i < _cores.Count; i++)
+        {
+            var core = _cores[i];
+            // A numeric label can alias SMT threads or hybrid core groups. Do not
+            // choose one silently, or turn a missing member into an idle core.
+            if (core.LoadCandidates != 1) return (0, null, null);
+            var value = PublishedDiagnosticReading(frame, core.Load, "%")?.Value;
+            if (value is not (>= 0 and <= 100)) return (0, null, null);
+            loads[i] = value.Value;
+        }
+        Array.Sort(loads);
+        int middle = loads.Length / 2;
+        double median = loads.Length % 2 == 1 ? loads[middle] : (loads[middle - 1] + loads[middle]) / 2;
+        // Coverage is the complete cached binding set, not verified physical topology.
+        return (loads.Length, loads[^1], median);
+    }
+
     internal (double? PowerW, double? VoltageV) CaptureCpuElectricalSnapshot(SensorFrame? snapshot = null)
     {
         var frame = snapshot ?? CurrentSensorFrame;

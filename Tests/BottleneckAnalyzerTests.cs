@@ -63,23 +63,23 @@ public class BottleneckAnalyzerTests
     }
 
     [Fact]
-    public void 一核滿載其餘閒著要單獨指出單執行緒瓶頸()
+    public void 最高負載高中位數低只指出分佈不均()
     {
         var f = new BottleneckFacts { CoreCount = 16, MaxCoreLoad = 99, MedianCoreLoad = 10 };
         var r = BottleneckAnalyzer.Analyze(f);
 
-        Assert.Contains(r.Findings, x => x.Title.Contains("單一執行緒"));
-        Assert.DoesNotContain(r.Findings, x => x.Title.Contains("全核都吃滿"));
+        Assert.Contains(r.Findings, x => x.Title.Contains("分佈不均"));
+        Assert.DoesNotContain(r.Findings, x => x.Title.Contains("中位數偏高"));
     }
 
     [Fact]
-    public void 全核吃滿與單執行緒不會同時成立()
+    public void 中位數偏高與低中位數的分佈不均不會同時成立()
     {
         var f = new BottleneckFacts { CoreCount = 8, MaxCoreLoad = 99, MedianCoreLoad = 95 };
         var r = BottleneckAnalyzer.Analyze(f);
 
-        Assert.Contains(r.Findings, x => x.Title.Contains("全核都吃滿"));
-        Assert.DoesNotContain(r.Findings, x => x.Title.Contains("單一執行緒"));
+        Assert.Contains(r.Findings, x => x.Title.Contains("中位數偏高"));
+        Assert.DoesNotContain(r.Findings, x => x.Title.Contains("分佈不均"));
     }
 
     [Fact]
@@ -347,6 +347,45 @@ public class BottleneckAnalyzerTests
         Assert.DoesNotContain("NaN", finding.Evidence);
         Assert.Contains(result.Unknowns, x => x.Contains("缺少目前實體容量"));
         Assert.Contains(result.Unknowns, x => x.Contains("即時記憶體總量無效"));
+    }
+
+    [Theory]
+    [InlineData(0, 100.0, 95.0)]
+    [InlineData(4, null, 95.0)]
+    [InlineData(4, 100.0, null)]
+    [InlineData(4, 101.0, 95.0)]
+    [InlineData(4, 100.0, -1.0)]
+    [InlineData(4, double.PositiveInfinity, 95.0)]
+    [InlineData(4, 100.0, double.NaN)]
+    [InlineData(4, 90.0, 95.0)]
+    [InlineData(4, 100.0, 101.0)]
+    public void InvalidCoreLoadDistributionDoesNotCreateLoadFindings(int count, double? maximum, double? median)
+    {
+        var report = BottleneckAnalyzer.Analyze(new BottleneckFacts
+            { CoreCount = count, MaxCoreLoad = maximum, MedianCoreLoad = median });
+        Assert.DoesNotContain(report.Findings, x => x.Title.Contains("逐核負載"));
+        Assert.Contains(report.Unknowns, x => x.Contains("已列舉逐核負載樣本"));
+    }
+
+    [Fact]
+    public void HighMedianDoesNotClaimEveryCoreIsSaturatedOrEstablishThePerformanceLimit()
+    {
+        // Both [0, 95, 95, 95] and [95, 95, 95, 95] have these summaries.
+        var report = BottleneckAnalyzer.Analyze(new BottleneckFacts { CoreCount = 4, MaxCoreLoad = 95, MedianCoreLoad = 95 });
+        var finding = Assert.Single(report.Findings, x => x.Title.Contains("中位數偏高"));
+        Assert.Contains("已列舉", finding.Evidence); Assert.Contains("不能證明每顆核心都滿載", finding.Evidence);
+        Assert.Contains("尚未確認", finding.Advice); Assert.DoesNotContain("全核都吃滿", finding.Title);
+    }
+
+    [Fact]
+    public void UnevenDistributionDoesNotProveASingleBusyThreadOrAnUpgradeBenefit()
+    {
+        // [0, 0, 0, 0, 100, 100] also has maximum100/median0.
+        var report = BottleneckAnalyzer.Analyze(new BottleneckFacts { CoreCount = 6, MaxCoreLoad = 100, MedianCoreLoad = 0 });
+        var finding = Assert.Single(report.Findings, x => x.Title.Contains("分佈不均"));
+        Assert.Contains("不能證明只有一個忙碌執行緒", finding.Evidence);
+        Assert.Contains("不能證明單執行緒瓶頸", finding.Advice); Assert.Contains("不足以判定", finding.Advice);
+        Assert.DoesNotContain("卡在單一執行緒", finding.Title);
     }
 
     [Fact]

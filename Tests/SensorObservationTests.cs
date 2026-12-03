@@ -2145,6 +2145,155 @@ public sealed class SensorObservationTests
         finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
     }
 
+    [Theory]
+    [InlineData(0f, 0f, 0f, 0f, 0.0, 0.0)]
+    [InlineData(0f, 10f, 20f, 100f, 100.0, 15.0)]
+    [InlineData(95f, 95f, 0f, 95f, 95.0, 95.0)]
+    [InlineData(10f, 10f, 10f, 99f, 99.0, 10.0)]
+    [InlineData(100f, 100f, 100f, 100f, 100.0, 100.0)]
+    public void CoreLoadDistributionUsesCompletePublishedSamplesAndRetainsRealZero(
+        float a, float b, float c, float d, double maximum, double median)
+    {
+        using var provider = new CoreLoadProvider(); provider.Loads = [a, b, c, d]; provider.Live.Refresh();
+        int reads = provider.ValueReads; var value = provider.Live.CaptureCoreLoadDistribution(); var facts = provider.Collect();
+        Assert.Equal(4, value.Count); Assert.Equal(maximum, value.Maximum); Assert.Equal(median, value.Median);
+        Assert.Equal(4, facts.CoreCount); Assert.Equal(maximum, facts.MaxCoreLoad); Assert.Equal(median, facts.MedianCoreLoad);
+        Assert.Equal(reads, provider.ValueReads);
+        Assert.DoesNotContain(BottleneckAnalyzer.Analyze(facts).Unknowns, x => x.Contains("已列舉逐核負載樣本"));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(-1f)]
+    [InlineData(101f)]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    public void MissingOrInvalidMemberCannotBecomeAnIdleCoreOrAPartialDistribution(float? load)
+    {
+        using var provider = new CoreLoadProvider(); provider.Loads[0] = load; provider.Live.Refresh();
+        int reads = provider.ValueReads; var value = provider.Live.CaptureCoreLoadDistribution(); var facts = provider.Collect();
+        Assert.Equal(0, value.Count); Assert.Null(value.Maximum); Assert.Null(value.Median);
+        Assert.Equal(0, facts.CoreCount); Assert.Null(facts.MaxCoreLoad); Assert.Null(facts.MedianCoreLoad);
+        var report = BottleneckAnalyzer.Analyze(facts);
+        Assert.DoesNotContain(report.Findings, x => x.Title.Contains("逐核負載"));
+        Assert.Contains(report.Unknowns, x => x.Contains("已列舉逐核負載樣本")); Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData("failed")]
+    [InlineData("stale")]
+    [InlineData("future")]
+    [InlineData("disposed")]
+    [InlineData("missing-id")]
+    [InlineData("duplicate-id")]
+    [InlineData("ambiguous-role")]
+    [InlineData("alias-role")]
+    [InlineData("hybrid-role")]
+    [InlineData("multiple-devices")]
+    [InlineData("no-devices")]
+    [InlineData("clock-only-core")]
+    public void CoreLoadDistributionRejectsUnavailableEvidenceAndNumericCoreAliases(string state)
+    {
+        using var provider = new CoreLoadProvider(state);
+        if (state == "failed")
+        {
+            provider.Fail = true; Assert.Throws<InvalidOperationException>(provider.Live.Poll); provider.Live.PublishSensorObservations();
+        }
+        if (state == "stale") provider.Now = provider.Live.CurrentSensorFrame.CapturedTimestamp + Stopwatch.Frequency * 31;
+        if (state == "future") provider.Now = provider.Live.CurrentSensorFrame.CapturedTimestamp - 1;
+        if (state == "disposed") provider.Live.Dispose();
+        var facts = new BottleneckFacts { CoreCount = 4, MaxCoreLoad = 99, MedianCoreLoad = 10 }; int reads = provider.ValueReads;
+        BottleneckFactsCollector.CollectLiveCores(provider.Live, facts);
+        Assert.Equal(0, facts.CoreCount); Assert.Null(facts.MaxCoreLoad); Assert.Null(facts.MedianCoreLoad);
+        Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData(30, 0, true)]
+    [InlineData(30, 1, false)]
+    [InlineData(0, -1, false)]
+    public void CoreLoadDistributionUsesTheExistingExactFreshnessBoundary(int seconds, int extraTicks, bool usable)
+    {
+        using var provider = new CoreLoadProvider();
+        provider.Now = provider.Live.CurrentSensorFrame.CapturedTimestamp + seconds * Stopwatch.Frequency + extraTicks;
+        var value = provider.Live.CaptureCoreLoadDistribution();
+        Assert.Equal(usable ? 4 : 0, value.Count); Assert.Equal(usable ? (double?)99 : null, value.Maximum);
+        Assert.Equal(usable ? (double?)10 : null, value.Median);
+    }
+
+    [Fact]
+    public void OddCoreLoadDistributionUsesTheMiddlePublishedSample()
+    {
+        using var provider = new CoreLoadProvider("three-cores"); provider.Loads = [0, 50, 100]; provider.Live.Refresh();
+        var value = provider.Live.CaptureCoreLoadDistribution();
+        Assert.Equal(3, value.Count); Assert.Equal(100, value.Maximum); Assert.Equal(50, value.Median);
+    }
+
+    [Fact]
+    public void CoreLoadDistributionIgnoresMutableRowsAndUnpublishedProviderValues()
+    {
+        using var provider = new CoreLoadProvider(); provider.Loads = [100, 100, 100, 100]; provider.Live.Poll();
+        foreach (var core in provider.Live.CpuCores) core.LoadPercent = 0;
+        int reads = provider.ValueReads; var facts = provider.Collect();
+        Assert.Equal(4, facts.CoreCount); Assert.Equal(99, facts.MaxCoreLoad); Assert.Equal(10, facts.MedianCoreLoad);
+        provider.Live.PublishSensorObservations(); facts = provider.Collect();
+        Assert.Equal(100, facts.MaxCoreLoad); Assert.Equal(100, facts.MedianCoreLoad); Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Fact]
+    public void CoreLoadDistributionHonorsTheCallerFrameAndClearsFactsWhenTheServiceIsAbsent()
+    {
+        using var provider = new CoreLoadProvider(); var frame = provider.Live.CurrentSensorFrame;
+        provider.Loads = [100, 100, 100, 100]; provider.Live.Refresh(); int reads = provider.ValueReads;
+        var facts = new BottleneckFacts(); BottleneckFactsCollector.CollectLiveCores(provider.Live, facts, frame);
+        Assert.Equal(4, facts.CoreCount); Assert.Equal(99, facts.MaxCoreLoad); Assert.Equal(10, facts.MedianCoreLoad);
+        BottleneckFactsCollector.CollectLiveCores(null, facts);
+        Assert.Equal(0, facts.CoreCount); Assert.Null(facts.MaxCoreLoad); Assert.Null(facts.MedianCoreLoad);
+        Assert.Equal(reads, provider.ValueReads);
+    }
+
+    private sealed class CoreLoadProvider : IDisposable
+    {
+        public float?[] Loads = [10, 10, 10, 99];
+        public long Now = Stopwatch.Frequency * 10;
+        public bool Fail;
+        public int ValueReads;
+        public SensorService Live { get; }
+
+        public CoreLoadProvider(string variant = "")
+        {
+            ISensor Sensor(string name, SensorType type, int index, Func<float?> get, int device)
+                => TestSensor(name, type, variant == "missing-id" ? null
+                    : new Identifier("intelcpu", device.ToString(), type.ToString(), index.ToString()),
+                    () => { ValueReads++; return get(); });
+            ISensor[] Sensors(int device)
+            {
+                var sensors = new List<ISensor>(); int count = variant == "three-cores" ? 3 : 4;
+                for (int i = 0; i < count; i++)
+                {
+                    int index = i; string name = variant == "hybrid-role" && i == 0 ? "P-Core #1" : $"CPU Core #{i + 1}";
+                    if (variant == "clock-only-core" && i == 0) sensors.Add(Sensor(name, SensorType.Clock, i, () => 3000, device));
+                    else sensors.Add(Sensor(name, SensorType.Load, i, () => Loads[index], device));
+                }
+                if (variant == "duplicate-id") sensors.Add(sensors[0]);
+                if (variant is "ambiguous-role" or "alias-role" or "hybrid-role")
+                    sensors.Add(Sensor(variant == "hybrid-role" ? "E-Core #1"
+                        : variant == "alias-role" ? "CPU Core #1 Thread #2" : "CPU Core #1", SensorType.Load, 10, () => 100, device));
+                return sensors.ToArray();
+            }
+            void Update() { if (Fail) throw new InvalidOperationException("Injected core load poll failure"); }
+            var devices = new List<IHardware>();
+            if (variant != "no-devices") devices.Add(TestHardware(new Identifier("intelcpu", "0"), "CPU", Sensors(0), Update, HardwareType.Cpu));
+            if (variant == "multiple-devices") devices.Add(TestHardware(new Identifier("intelcpu", "1"), "CPU two", Sensors(1), Update, HardwareType.Cpu));
+            Live = new SensorService(TestComputer(devices.ToArray()), () => { }, () => { }, () => Now);
+        }
+        public BottleneckFacts Collect()
+        {
+            var facts = new BottleneckFacts(); BottleneckFactsCollector.CollectLiveCores(Live, facts); return facts;
+        }
+        public void Dispose() => Live.Dispose();
+    }
+
     private sealed class AuxiliaryTemperatureProvider : IDisposable
     {
         public float? Vrm = 70, FirstDrive = 40, SecondDrive = 55;

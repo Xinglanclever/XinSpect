@@ -41,7 +41,7 @@ public sealed partial class SensorService : ObservableObject, IDisposable
     private volatile bool _disposed;
     private IReadOnlyList<CoreTemperatureSample> _coreTemperatureSamples = Array.Empty<CoreTemperatureSample>();
 
-    private sealed class CoreBind { public int Index; public ISensor? Clk, Load, Temp; public CoreRow Row = null!; }
+    private sealed class CoreBind { public int Index, LoadCandidates; public ISensor? Clk, Load, Temp; public CoreRow Row = null!; }
     private sealed class GpuBind { public ISensor? Temp, HotSpot, VramTemp, Load, CoreClk, MemClk, Fan, FanRpm, Power, VramUsed, VramTotal; public GpuRow Row = null!; }
     private sealed class StorageBind { public ISensor? Temp, Life, Used, Activity; public bool LifeConsumed; public StorageRow Row = null!; }
 
@@ -210,7 +210,7 @@ public sealed partial class SensorService : ObservableObject, IDisposable
             switch (s.SensorType)
             {
                 case SensorType.Clock: b.Clk = s; break;
-                case SensorType.Load: b.Load ??= s; break;
+                case SensorType.Load: b.LoadCandidates++; b.Load ??= s; break;
                 case SensorType.Temperature when !s.Name.Contains("TjMax", StringComparison.OrdinalIgnoreCase):
                     b.Temp = s;
                     break;

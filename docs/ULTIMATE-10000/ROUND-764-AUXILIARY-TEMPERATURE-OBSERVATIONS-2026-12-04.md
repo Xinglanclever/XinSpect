@@ -12,7 +12,7 @@ HistoryMetrics十三欄現在都先經相應發布觀測snapshot後編碼；GPU�
 
 健康總評在第一個HealthItem通知前捕獲auxiliary snapshot，磁碟溫度不因前項回呼發布新poll而混拍。卡點Live同frame呼叫CollectLiveStorageTemperature，缺服務清舊MaxDiskTempC。磁碟壽命／活動／SMART與UI／超頻raw scalar另批，未宣稱全服務已修。
 
-新增10方法（5 Fact、5 Theory）宣告33個展開案例待實跑確認：VRM及磁碟非法溫度、8類不可用／歧義、部分可用最大值／名稱、30秒精確邊界、mutable／pending隔離、caller frame、缺服務、多主機板／無主機板、健康通知重入及實際HistoryStore v2存讀。只用注入provider，不開硬體／驅動／RAPL負載／網路，消費端斷言provider讀取數不增加。
+新增10方法（5 Fact、5 Theory）實跑33個新增展開案例通過：VRM及磁碟非法溫度、8類不可用／歧義、部分可用最大值／名稱、30秒精確邊界、mutable／pending隔離、caller frame、缺服務、多主機板／無主機板、健康通知重入及實際HistoryStore v2存讀。只用注入provider，不開硬體／驅動／RAPL負載／網路，消費端斷言provider讀取數不增加。
 
 乾淨來源8282 Fact（含7 Property）＋1224 Theory＝9506方法，經反射文件守門確認；主樹另有原native候選27方法，來源統計為8297＋1236＝9533，未宣稱主樹本輪完整測試。739服務／1910 C#／867頂層測試檔不變，非功能完成率。
 

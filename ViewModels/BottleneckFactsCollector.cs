@@ -19,7 +19,6 @@ internal static class BottleneckFactsCollector
         var f = new BottleneckFacts();
         Thresholds(vm, f);
         Live(vm, f);
-        Cores(vm, f);
         Fans(vm, f);
         Sticky(vm, f);
         CoreTime(vm, f);
@@ -48,6 +47,7 @@ internal static class BottleneckFactsCollector
         var frame = live?.CurrentSensorFrame;
         CollectLiveMemory(live, f, frame);
         CollectLiveCpu(live, f, frame);
+        CollectLiveCores(live, f, frame);
         CollectLiveGpu(live, f, frame);
         CollectLiveStorageTemperature(live, f, frame);
         if (live is not null)
@@ -101,18 +101,12 @@ internal static class BottleneckFactsCollector
 
     // ── 逐核負載分佈 ────────────────────────────────────────────────────────
 
-    private static void Cores(MainViewModel vm, BottleneckFacts f)
+    internal static void CollectLiveCores(SensorService? live, BottleneckFacts f, SensorFrame? frame = null)
     {
-        var cores = vm.Live?.CpuCores;
-        if (cores is null || cores.Count == 0) return;
-
-        var loads = cores.Select(x => x.LoadPercent).OrderBy(x => x).ToList();
-        f.CoreCount = loads.Count;
-        f.MaxCoreLoad = loads[^1];
-        // 中位數：偶數個取中間兩個的平均，避免核心數為偶數時偏一邊
-        f.MedianCoreLoad = loads.Count % 2 == 1
-            ? loads[loads.Count / 2]
-            : (loads[loads.Count / 2 - 1] + loads[loads.Count / 2]) / 2.0;
+        var cores = live?.CaptureCoreLoadDistribution(frame);
+        f.CoreCount = cores?.Count ?? 0;
+        f.MaxCoreLoad = cores?.Maximum;
+        f.MedianCoreLoad = cores?.Median;
     }
 
     // ── 風扇 ────────────────────────────────────────────────────────────────
