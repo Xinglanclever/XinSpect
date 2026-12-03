@@ -73,6 +73,8 @@ internal sealed class MetricsPump
                 {
                     // Publish failed evidence for consumers; do not push cached numbers into histories.
                     PublishFailedMemoryHistory(live, _vm.MemHist);
+                    try { _vm.Health.Update(live, _vm.Volumes); }
+                    catch (Exception ex) { Diag.Swallow("失敗拍健康摘要", ex, "本拍未更新健康摘要"); }
                     try { _vm.SensorLog.Sample(live, _vm.Settings); }
                     catch (Exception ex) { Diag.Swallow("失敗拍感測記錄", ex, "本拍未寫入 CSV"); }
                     try { _vm.Alerts.CheckFailedFrame(live.CurrentSensorFrame, _vm.Settings.AlertsEnabled); }
@@ -153,6 +155,6 @@ internal sealed class MetricsPump
     {
         live.PublishSensorObservations();
         // Advance the time slot without counting a failed provider cache as a measurement.
-        PushMemoryHistory(live, history);
+        history.Push(null);
     }
 }

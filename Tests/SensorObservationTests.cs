@@ -580,6 +580,185 @@ public sealed class SensorObservationTests
         finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
     }
 
+    [Fact]
+    public void LegacyMemoryPropertiesAndLabelsUsePublishedValuesWithoutReadingMutableCache()
+    {
+        using var provider = new DiagnosticMemoryProvider();
+        void Check(double load, double used, double available, double total)
+        {
+            int reads = provider.ValueReads;
+            Assert.Equal(load, provider.Live.MemLoad);
+            Assert.Equal(used, provider.Live.MemUsedGB); Assert.Equal(available, provider.Live.MemAvailGB);
+            Assert.Equal(total, provider.Live.MemTotalGB);
+            Assert.Equal($"{load:0} %", provider.Live.MemLoadText);
+            Assert.Equal($"{used:0.0} / {total:0.0} GB", provider.Live.MemUsageText);
+            Assert.Equal(Health.Load(load), provider.Live.MemLoadSeverity);
+            Assert.Equal(reads, provider.ValueReads);
+        }
+        provider.Load = 98; provider.Used = 16; provider.Available = 48;
+        Check(0, 8, 24, 32);
+        provider.Live.Poll(); Check(0, 8, 24, 32);
+        provider.Live.PublishSensorObservations(); Check(98, 16, 48, 64);
+    }
+
+    [Theory]
+    [InlineData("load")]
+    [InlineData("used")]
+    [InlineData("available")]
+    public void MemoryPresentationDoesNotTurnMissingLoadIntoGoodOrPartialCapacityIntoTotal(string missing)
+    {
+        using var provider = new DiagnosticMemoryProvider(omit: missing);
+        provider.Load = 25; provider.Live.Refresh();
+        int reads = provider.ValueReads;
+        bool hasLoad = missing != "load", hasTotal = missing == "load";
+        Assert.Equal(hasLoad ? "25 %" : "—", provider.Live.MemLoadText);
+        Assert.Equal(hasLoad ? Severity.Good : Severity.Neutral, provider.Live.MemLoadSeverity);
+        Assert.Equal(hasTotal ? 32 : 0, provider.Live.MemTotalGB);
+        Assert.Equal(hasTotal ? "8.0 / 32.0 GB" : "—", provider.Live.MemUsageText);
+        var report = new HealthReport(); report.Update(provider.Live, Array.Empty<VolumeInfo>());
+        var memory = Assert.Single(report.Items, i => i.Label == "記憶體負載");
+        Assert.Equal(provider.Live.MemLoadText, memory.ValueText);
+        Assert.Equal(provider.Live.MemLoadSeverity, memory.Severity);
+        if (!hasLoad) Assert.Contains("記憶體負載尚未確認", report.Summary);
+        if (!hasTotal) Assert.Contains("總量未確認", memory.Detail);
+        string summary = SpecSummary.Build(new SpecFacts { RamGB = provider.Live.MemTotalGB });
+        Assert.Contains(hasTotal ? "32 GB" : "記憶體：—", summary);
+        Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    [InlineData(float.NegativeInfinity)]
+    [InlineData(-1f)]
+    [InlineData(101f)]
+    public void InvalidPublishedMemoryLoadIsUnknownInLabelsAndHealthReport(float? load)
+    {
+        using var provider = new DiagnosticMemoryProvider();
+        provider.Load = load; provider.Live.Refresh();
+        int reads = provider.ValueReads;
+        Assert.Equal(0, provider.Live.MemLoad); // numeric compatibility API is not an availability flag
+        Assert.Equal("—", provider.Live.MemLoadText); Assert.Equal(Severity.Neutral, provider.Live.MemLoadSeverity);
+        Assert.Equal("8.0 / 32.0 GB", provider.Live.MemUsageText);
+        var report = new HealthReport(); report.Update(provider.Live, Array.Empty<VolumeInfo>());
+        var memory = Assert.Single(report.Items, i => i.Label == "記憶體負載");
+        Assert.Equal("—", memory.ValueText); Assert.Equal(Severity.Neutral, memory.Severity);
+        Assert.Contains("本拍未取得有效", memory.Detail);
+        Assert.Contains("記憶體負載尚未確認", report.Summary);
+        Assert.DoesNotContain("各項指標正常", report.Summary);
+        Assert.Contains("尚未確認", report.Advice); Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData("stale")]
+    [InlineData("future")]
+    [InlineData("disposed")]
+    public void MemoryPresentationRejectsExpiredFutureOrDisposedObservations(string state)
+    {
+        using var provider = new DiagnosticMemoryProvider();
+        provider.Load = 98; provider.Live.Refresh();
+        long captured = provider.Live.CurrentSensorFrame.CapturedTimestamp;
+        if (state == "stale") provider.Now = captured + Stopwatch.Frequency * 31;
+        else if (state == "future") provider.Now = captured - 1;
+        else provider.Live.Dispose();
+        int reads = provider.ValueReads;
+        Assert.Equal("—", provider.Live.MemLoadText); Assert.Equal("—", provider.Live.MemUsageText);
+        Assert.Equal(0, provider.Live.MemUsedGB); Assert.Equal(0, provider.Live.MemAvailGB);
+        Assert.Equal(0, provider.Live.MemTotalGB); Assert.Equal(Severity.Neutral, provider.Live.MemLoadSeverity);
+        var report = new HealthReport(); report.Update(provider.Live, Array.Empty<VolumeInfo>());
+        var memory = Assert.Single(report.Items, i => i.Label == "記憶體負載");
+        Assert.Equal("—", memory.ValueText); Assert.Equal(Severity.Neutral, memory.Severity);
+        Assert.Contains("尚未確認", report.Summary); Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Fact]
+    public void FailedAndSameSequencePublicationNotifiesLegacyMemoryBindings()
+    {
+        using var provider = new DiagnosticMemoryProvider();
+        provider.Load = 98; provider.Live.Refresh();
+        provider.Fail = true; Assert.Throws<InvalidOperationException>(provider.Live.Poll);
+        var names = new List<string?>();
+        provider.Live.PropertyChanged += (_, e) => names.Add(e.PropertyName);
+        int reads = provider.ValueReads;
+        provider.Live.PublishSensorObservations();
+        foreach (string name in new[] { nameof(SensorService.MemLoad), nameof(SensorService.MemLoadText),
+            nameof(SensorService.MemLoadSeverity), nameof(SensorService.MemUsedGB), nameof(SensorService.MemAvailGB),
+            nameof(SensorService.MemTotalGB), nameof(SensorService.MemUsageText) })
+            Assert.Equal(1, names.Count(n => n == name));
+        Assert.Equal("—", provider.Live.MemLoadText); Assert.Equal(reads, provider.ValueReads);
+        provider.Fail = false; provider.Live.Refresh(); names.Clear();
+        provider.Now += Stopwatch.Frequency * 31;
+        provider.Live.PublishSensorObservations();
+        Assert.Contains(nameof(SensorService.MemLoadText), names);
+        Assert.Equal("—", provider.Live.MemLoadText);
+    }
+
+    [Fact]
+    public void HealthReportUsesPublishedMemoryAndRetainsActualZeroAfterMissingRecovery()
+    {
+        using var provider = new DiagnosticMemoryProvider();
+        var report = new HealthReport();
+        provider.Load = 99; provider.Live.Poll();
+        int reads = provider.ValueReads;
+        report.Update(provider.Live, Array.Empty<VolumeInfo>());
+        var memory = Assert.Single(report.Items, i => i.Label == "記憶體負載");
+        Assert.Equal("0 %", memory.ValueText); Assert.Equal(Severity.Good, memory.Severity);
+        Assert.Equal(100, report.Score); Assert.Equal(reads, provider.ValueReads);
+        provider.Live.PublishSensorObservations(); report.Update(provider.Live, Array.Empty<VolumeInfo>());
+        Assert.Equal("99 %", memory.ValueText); Assert.Equal(Severity.Critical, memory.Severity);
+        Assert.Equal(68, report.Score);
+        provider.Load = null; provider.Live.Refresh(); report.Update(provider.Live, Array.Empty<VolumeInfo>());
+        Assert.Equal("—", memory.ValueText); Assert.Equal(Severity.Neutral, memory.Severity);
+        Assert.Contains("尚未確認", report.Summary);
+        provider.Load = 0; provider.Live.Refresh(); report.Update(provider.Live, Array.Empty<VolumeInfo>());
+        Assert.Equal("0 %", memory.ValueText); Assert.Equal(Severity.Good, memory.Severity);
+        Assert.DoesNotContain("尚未確認", report.Summary);
+    }
+
+    [Fact]
+    public void HealthReportWithoutSensorServiceDoesNotDeclareMemoryHealthy()
+    {
+        var report = new HealthReport(); report.Update(null, Array.Empty<VolumeInfo>());
+        var memory = Assert.Single(report.Items, i => i.Label == "記憶體負載");
+        Assert.Equal("—", memory.ValueText); Assert.Equal(Severity.Neutral, memory.Severity);
+        Assert.Contains("尚未確認", report.Summary); Assert.Contains("尚未確認", report.Advice);
+    }
+
+    [Fact]
+    public void FailedMemoryHistorySlotRemainsMissingWhenPublicationCallbackPublishesRecovery()
+    {
+        using var provider = new DiagnosticMemoryProvider();
+        provider.Load = 90; provider.Live.Refresh();
+        var history = new MetricHistory(5); MetricsPump.PushMemoryHistory(provider.Live, history);
+        provider.Fail = true; Assert.Throws<InvalidOperationException>(provider.Live.Poll);
+        bool reentered = false;
+        provider.Live.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(SensorService.CurrentSensorFrame) || reentered) return;
+            reentered = true; provider.Fail = false; provider.Load = 99; provider.Live.Refresh();
+        };
+        MetricsPump.PublishFailedMemoryHistory(provider.Live, history);
+        Assert.True(reentered); Assert.Equal(99, provider.Live.CaptureMemorySnapshot().LoadPercent);
+        Assert.Equal("—", history.CurrentText); Assert.Equal(90, history.Avg);
+        MetricsPump.PushMemoryHistory(provider.Live, history);
+        Assert.Equal("99 %", history.CurrentText); Assert.Equal(94.5, history.Avg);
+    }
+
+    [Theory]
+    [InlineData(0f, 32f, 32.0)]
+    [InlineData(32f, 0f, 32.0)]
+    [InlineData(0f, 0f, 0.0)]
+    public void MemoryCapacityPresentationPreservesZeroPartsWithoutInventingZeroTotal(float used, float available, double total)
+    {
+        using var provider = new DiagnosticMemoryProvider();
+        provider.Used = used; provider.Available = available; provider.Live.Refresh();
+        Assert.Equal(used, provider.Live.MemUsedGB); Assert.Equal(available, provider.Live.MemAvailGB);
+        Assert.Equal(total, provider.Live.MemTotalGB);
+        Assert.Equal(total > 0 ? $"{used:0.0} / {total:0.0} GB" : "—", provider.Live.MemUsageText);
+        Assert.Equal("0 %", provider.Live.MemLoadText); Assert.Equal(Severity.Good, provider.Live.MemLoadSeverity);
+    }
+
     private sealed class DiagnosticMemoryProvider : IDisposable
     {
         public float? Load = 0, Used = 8, Available = 24;

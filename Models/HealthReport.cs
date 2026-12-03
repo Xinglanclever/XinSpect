@@ -66,7 +66,9 @@ public sealed class HealthReport : ObservableObject
     private string _advice = "";
     public string Advice { get => _advice; private set => SetProperty(ref _advice, value); }
 
-    public void Update(SensorService? live, VolumeService vols)
+    public void Update(SensorService? live, VolumeService vols) => Update(live, vols.Volumes);
+
+    internal void Update(SensorService? live, IEnumerable<VolumeInfo> volumes)
     {
         int penalty = 0;
 
@@ -95,8 +97,13 @@ public sealed class HealthReport : ObservableObject
             Set(_gpuT, "無獨立顯示卡", Severity.Neutral);
 
         // 記憶體負載
-        Set(_memL, live is not null ? $"{live.MemLoad:0} %" : "—", live is not null ? Health.Load(live.MemLoad) : Severity.Neutral,
-            live?.MemUsageText ?? "");
+        var memory = live?.CaptureMemorySnapshot();
+        bool hasMemoryLoad = memory?.LoadPercent is not null;
+        string memoryDetail = memory?.UsedGb is double used && memory?.TotalGb is double total
+            ? $"{used:0.0} / {total:0.0} GB" : "記憶體容量讀值不完整；總量未確認。";
+        if (!hasMemoryLoad) memoryDetail += " 本拍未取得有效的記憶體使用率。";
+        Set(_memL, memory?.LoadPercent is double load ? $"{load:0} %" : "—",
+            memory?.LoadPercent is double percent ? Health.Load(percent) : Severity.Neutral, memoryDetail);
 
         // 磁碟溫度（取最高）
         double? maxDiskTemp = null; string hotDisk = "";
@@ -107,7 +114,7 @@ public sealed class HealthReport : ObservableObject
 
         // 磁碟空間（取最滿）
         VolumeInfo? fullest = null;
-        foreach (var v in vols.Volumes)
+        foreach (var v in volumes)
             if (fullest is null || v.UsedFraction > fullest.UsedFraction) fullest = v;
         if (fullest is not null)
             Set(_diskS, $"{fullest.Name} {fullest.UsedFraction * 100:0}%", Health.Space(fullest.UsedFraction * 100), fullest.FreeText);
@@ -149,9 +156,14 @@ public sealed class HealthReport : ObservableObject
             Severity.Serious => "多項指標偏高，建議檢查散熱與負載。",
             _ => "偵測到警示指標，建議立即檢查散熱與磁碟。",
         };
+        if (!hasMemoryLoad)
+            Summary = ScoreSeverity == Severity.Good
+                ? "已取得的指標未見高風險；記憶體負載尚未確認。"
+                : Summary + " 記憶體負載尚未確認。";
 
         var flagged = Items.Where(i => i.Severity is Severity.Serious or Severity.Critical).Select(i => i.Label).ToList();
         Advice = flagged.Count > 0 ? "需留意：" + string.Join("、", flagged) : "無異常項目";
+        if (!hasMemoryLoad) Advice = flagged.Count > 0 ? Advice + "；記憶體負載尚未確認。" : "記憶體負載尚未確認。";
     }
 
     private static Severity LifeSeverity(double? life)

@@ -369,10 +369,6 @@ public sealed partial class SensorService : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CpuVoltage));
         OnPropertyChanged(nameof(CpuPowerW));
         OnPropertyChanged(nameof(VrmTempC));
-        OnPropertyChanged(nameof(MemLoad));
-        OnPropertyChanged(nameof(MemLoadText));
-        OnPropertyChanged(nameof(MemLoadSeverity));
-        OnPropertyChanged(nameof(MemUsageText));
         OnPropertyChanged(nameof(HasGpu));
         OnPropertyChanged(nameof(PrimaryGpu));
         OnPropertyChanged(nameof(GpuLoadText));
@@ -529,13 +525,22 @@ public sealed partial class SensorService : ObservableObject, IDisposable
     }
     public double? VrmTempC => Val(_vrmTemp);
 
-    public double MemLoad => Val(_memLoad) ?? 0;
-    public string MemLoadText => $"{MemLoad:0} %";
-    public Severity MemLoadSeverity => Health.Load(MemLoad);
-    public double MemUsedGB => Val(_memUsed) ?? 0;
-    public double MemAvailGB => Val(_memAvail) ?? 0;
-    public double MemTotalGB => MemUsedGB + MemAvailGB;
-    public string MemUsageText => MemTotalGB > 0 ? $"{MemUsedGB:0.0} / {MemTotalGB:0.0} GB" : "—";
+    // Numeric legacy APIs retain 0 for absence; presentation and decisions use nullable observations.
+    public double MemLoad => CaptureMemorySnapshot().LoadPercent ?? 0;
+    public string MemLoadText => CaptureMemorySnapshot().LoadPercent is double p ? $"{p:0} %" : "—";
+    public Severity MemLoadSeverity => CaptureMemorySnapshot().LoadPercent is double p ? Health.Load(p) : Severity.Neutral;
+    public double MemUsedGB => CaptureMemorySnapshot().UsedGb ?? 0;
+    public double MemAvailGB => CaptureMemorySnapshot().AvailableGb ?? 0;
+    public double MemTotalGB => CaptureMemorySnapshot().TotalGb ?? 0;
+    public string MemUsageText
+    {
+        get
+        {
+            var memory = CaptureMemorySnapshot();
+            return memory.UsedGb is double used && memory.TotalGb is double total
+                ? $"{used:0.0} / {total:0.0} GB" : "—";
+        }
+    }
 
     public bool HasGpu => _gpuBinds.Count > 0;
     public bool HasDrives => _diskBinds.Count > 0;
