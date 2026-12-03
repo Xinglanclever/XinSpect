@@ -999,6 +999,181 @@ public sealed class SensorObservationTests
         Assert.Equal(before, reads);
     }
 
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(50f)]
+    [InlineData(100f)]
+    public void CpuDiagnosisKeepsRealZeroAndValidPublishedLoadWithoutProviderReads(float load)
+    {
+        using var provider = new DiagnosticCpuProvider();
+        provider.Load = load; provider.Live.Refresh(); int reads = provider.ValueReads;
+        var facts = provider.Collect();
+        Assert.Equal(load, facts.CpuLoad); Assert.Equal(40, facts.CpuTempC); Assert.Equal(3000, facts.CpuClockMhz);
+        Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    [InlineData(float.NegativeInfinity)]
+    [InlineData(-1f)]
+    [InlineData(101f)]
+    public void CpuDiagnosisRejectsInvalidLoadWithoutDiscardingValidTemperatureOrClock(float? load)
+    {
+        using var provider = new DiagnosticCpuProvider();
+        provider.Load = load; provider.Live.Refresh(); int reads = provider.ValueReads;
+        var facts = provider.Collect();
+        Assert.Null(facts.CpuLoad); Assert.Equal(40, facts.CpuTempC); Assert.Equal(3000, facts.CpuClockMhz);
+        Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(float.NaN)]
+    [InlineData(0f)]
+    [InlineData(-1f)]
+    [InlineData(131f)]
+    [InlineData(255f)]
+    public void CpuDiagnosisDoesNotTurnAnUnavailableTemperatureIntoAZero(float? temperature)
+    {
+        using var provider = new DiagnosticCpuProvider();
+        provider.Temperature = temperature; provider.Live.Refresh();
+        var facts = provider.Collect();
+        Assert.Equal(0, facts.CpuLoad); Assert.Null(facts.CpuTempC); Assert.Equal(3000, facts.CpuClockMhz);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0f)]
+    [InlineData(-1f)]
+    [InlineData(12001f)]
+    [InlineData(float.PositiveInfinity)]
+    public void CpuDiagnosisDoesNotInventAClockWhenThePublishedCoreClockIsMissing(float? clock)
+    {
+        using var provider = new DiagnosticCpuProvider();
+        provider.Clock = clock; provider.Live.Refresh();
+        var facts = provider.Collect();
+        Assert.Equal(0, facts.CpuLoad); Assert.Equal(40, facts.CpuTempC); Assert.Null(facts.CpuClockMhz);
+    }
+
+    [Theory]
+    [InlineData("failed")]
+    [InlineData("stale")]
+    [InlineData("future")]
+    [InlineData("disposed")]
+    [InlineData("multiple-devices")]
+    [InlineData("missing-id")]
+    [InlineData("duplicate-id")]
+    [InlineData("ambiguous-role")]
+    public void CpuDiagnosisRejectsUnavailableOrAmbiguousCpuEvidence(string state)
+    {
+        using var provider = new DiagnosticCpuProvider(state);
+        if (state == "failed")
+        {
+            provider.Fail = true; Assert.Throws<InvalidOperationException>(provider.Live.Poll); provider.Live.PublishSensorObservations();
+        }
+        if (state == "stale") provider.Now = provider.Live.CurrentSensorFrame.CapturedTimestamp + Stopwatch.Frequency * 31;
+        if (state == "future") provider.Now = provider.Live.CurrentSensorFrame.CapturedTimestamp - 1;
+        if (state == "disposed") provider.Live.Dispose();
+        int reads = provider.ValueReads; var facts = provider.Collect();
+        Assert.Null(facts.CpuLoad); Assert.Null(facts.CpuTempC); Assert.Null(facts.CpuClockMhz);
+        Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Fact]
+    public void CpuDiagnosisCannotConsumeMutableOrUnpublishedProviderCache()
+    {
+        using var provider = new DiagnosticCpuProvider();
+        provider.Load = 99; provider.Temperature = 90; provider.Clock = 5000;
+        int reads = provider.ValueReads; var facts = provider.Collect();
+        Assert.Equal(0, facts.CpuLoad); Assert.Equal(40, facts.CpuTempC); Assert.Equal(3000, facts.CpuClockMhz);
+        Assert.Equal(reads, provider.ValueReads);
+        provider.Live.Poll(); reads = provider.ValueReads; facts = provider.Collect();
+        Assert.Equal(0, facts.CpuLoad); Assert.Equal(40, facts.CpuTempC); Assert.Equal(3000, facts.CpuClockMhz);
+        Assert.Equal(reads, provider.ValueReads);
+        provider.Live.PublishSensorObservations(); facts = provider.Collect();
+        Assert.Equal(99, facts.CpuLoad); Assert.Equal(90, facts.CpuTempC); Assert.Equal(5000, facts.CpuClockMhz);
+        Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Fact]
+    public void CpuDiagnosisClearsPreviousFactsWhenTheSensorServiceIsAbsent()
+    {
+        var facts = new BottleneckFacts { CpuLoad = 90, CpuTempC = 90, CpuClockMhz = 5000 };
+        BottleneckFactsCollector.CollectLiveCpu(null, facts);
+        Assert.Null(facts.CpuLoad); Assert.Null(facts.CpuTempC); Assert.Null(facts.CpuClockMhz);
+    }
+
+    [Fact]
+    public void CpuDiagnosisCanConsumeTheCallersCapturedFrameAfterANewerPublication()
+    {
+        using var provider = new DiagnosticCpuProvider();
+        var frame = provider.Live.CurrentSensorFrame;
+        provider.Load = 99; provider.Temperature = 90; provider.Clock = 5000; provider.Live.Refresh();
+        var facts = new BottleneckFacts(); int reads = provider.ValueReads;
+        BottleneckFactsCollector.CollectLiveCpu(provider.Live, facts, frame);
+        Assert.Equal(0, facts.CpuLoad); Assert.Equal(40, facts.CpuTempC); Assert.Equal(3000, facts.CpuClockMhz);
+        Assert.Equal(reads, provider.ValueReads);
+        BottleneckFactsCollector.CollectLiveCpu(provider.Live, facts);
+        Assert.Equal(99, facts.CpuLoad); Assert.Equal(90, facts.CpuTempC); Assert.Equal(5000, facts.CpuClockMhz);
+    }
+
+    [Fact]
+    public void CpuDiagnosisTakesTheMaximumOfAvailableCoreClocksWithoutFillingMissingCores()
+    {
+        using var provider = new DiagnosticCpuProvider("two-clocks");
+        Assert.Equal(4000, provider.Collect().CpuClockMhz);
+        provider.Clock = null; provider.Live.Refresh(); Assert.Equal(4000, provider.Collect().CpuClockMhz);
+        provider.SecondClock = null; provider.Live.Refresh(); Assert.Null(provider.Collect().CpuClockMhz);
+    }
+
+    private sealed class DiagnosticCpuProvider : IDisposable
+    {
+        public float? Load = 0, Temperature = 40, Clock = 3000, SecondClock = 4000;
+        public long Now = Stopwatch.Frequency * 10;
+        public bool Fail;
+        public int ValueReads;
+        public SensorService Live { get; }
+
+        public DiagnosticCpuProvider(string variant = "")
+        {
+            ISensor Sensor(string name, SensorType type, int index, Func<float?> get, int device = 0)
+                => TestSensor(name, type, variant == "missing-id" ? null
+                    : new Identifier("intelcpu", device.ToString(), type.ToString(), index.ToString()),
+                    () => { ValueReads++; return get(); });
+            var sensors = new List<ISensor>
+            {
+                Sensor("CPU Total", SensorType.Load, 0, () => Load),
+                Sensor("CPU Package", SensorType.Temperature, 0, () => Temperature),
+                Sensor("CPU Core #1", SensorType.Clock, 0, () => Clock)
+            };
+            if (variant == "duplicate-id") sensors.AddRange(sensors.ToArray());
+            if (variant == "ambiguous-role") sensors.AddRange(new[]
+            {
+                Sensor("CPU Total", SensorType.Load, 1, () => Load),
+                Sensor("CPU Package", SensorType.Temperature, 1, () => Temperature),
+                Sensor("CPU Core #1", SensorType.Clock, 1, () => Clock)
+            });
+            if (variant == "two-clocks") sensors.Add(Sensor("CPU Core #2", SensorType.Clock, 1, () => SecondClock));
+            void Update() { if (Fail) throw new InvalidOperationException("Injected CPU poll failure"); }
+            var devices = new List<IHardware>
+            {
+                TestHardware(new Identifier("intelcpu", "0"), "CPU", sensors.ToArray(), Update, HardwareType.Cpu)
+            };
+            if (variant == "multiple-devices") devices.Add(TestHardware(new Identifier("intelcpu", "1"), "CPU two",
+                [Sensor("CPU Total", SensorType.Load, 0, () => Load, 1),
+                 Sensor("CPU Package", SensorType.Temperature, 0, () => Temperature, 1),
+                 Sensor("CPU Core #1", SensorType.Clock, 0, () => Clock, 1)], Update, HardwareType.Cpu));
+            Live = new SensorService(TestComputer(devices.ToArray()), () => { }, () => { }, () => Now);
+        }
+        public BottleneckFacts Collect()
+        {
+            var facts = new BottleneckFacts(); BottleneckFactsCollector.CollectLiveCpu(Live, facts); return facts;
+        }
+        public void Dispose() => Live.Dispose();
+    }
+
     private static ISensor TestSensor(string name, SensorType type, Identifier? id, Func<float?> value)
         => Fake<ISensor>((method, _) => method.Name switch
         {

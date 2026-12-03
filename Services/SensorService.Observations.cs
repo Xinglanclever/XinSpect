@@ -53,18 +53,31 @@ public sealed partial class SensorService
     {
         var frame = snapshot ?? CurrentSensorFrame;
         if (_disposed || !frame.IsFresh(_timestamp(), TimeSpan.FromSeconds(30))) return (null, null);
-        double? Temperature(ISensor? sensor)
-        {
-            var reading = PublishedDiagnosticReading(frame, sensor, "°C");
-            // Distance/limit sensors are not an absolute current core temperature.
-            if (reading is null || reading.Name.Contains("TjMax", StringComparison.OrdinalIgnoreCase)) return null;
-            return reading.Value is double value && value > 0 && value <= SensorSanity.MaxTemperatureC ? value : null;
-        }
-        double? cpu = _cpuDeviceCount == 1 ? Temperature(_cpuPkgTemp)
-            ?? _cores.Select(c => c.Temp).Concat(_coreTempFallback).Select(Temperature)
+        return (PublishedCpuTemperature(frame), _gpuBinds.Count > 0 ? PublishedTemperature(frame, _gpuBinds[0].Temp) : null);
+    }
+
+    internal (double? LoadPercent, double? TemperatureC, double? ClockMhz) CaptureCpuDiagnosticSnapshot(SensorFrame? snapshot = null)
+    {
+        var frame = snapshot ?? CurrentSensorFrame;
+        if (_disposed || _cpuDeviceCount != 1 || !frame.IsFresh(_timestamp(), TimeSpan.FromSeconds(30)))
+            return (null, null, null);
+        double? load = PublishedDiagnosticReading(frame, _cpuLoad, "%")?.Value;
+        double? clock = _cores.Select(c => PublishedDiagnosticReading(frame, c.Clk, "MHz")?.Value)
+            .Where(v => v is > 0 && v <= SensorSanity.MaxClockMHz).DefaultIfEmpty(null).Max();
+        return (load is >= 0 and <= 100 ? load : null, PublishedCpuTemperature(frame), clock);
+    }
+
+    private double? PublishedCpuTemperature(SensorFrame frame)
+        => _cpuDeviceCount == 1 ? PublishedTemperature(frame, _cpuPkgTemp)
+            ?? _cores.Select(c => c.Temp).Concat(_coreTempFallback).Select(s => PublishedTemperature(frame, s))
                 .Where(v => v.HasValue).DefaultIfEmpty(null).Max() : null;
-        double? gpu = _gpuBinds.Count > 0 ? Temperature(_gpuBinds[0].Temp) : null;
-        return (cpu, gpu);
+
+    private double? PublishedTemperature(SensorFrame frame, ISensor? sensor)
+    {
+        var reading = PublishedDiagnosticReading(frame, sensor, "°C");
+        // Distance/limit sensors are not an absolute current core temperature.
+        if (reading is null || reading.Name.Contains("TjMax", StringComparison.OrdinalIgnoreCase)) return null;
+        return reading.Value is double value && value > 0 && value <= SensorSanity.MaxTemperatureC ? value : null;
     }
 
     private SensorReading? PublishedDiagnosticReading(SensorFrame frame, ISensor? sensor, string unit)

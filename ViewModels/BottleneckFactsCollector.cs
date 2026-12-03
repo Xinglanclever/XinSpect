@@ -45,16 +45,12 @@ internal static class BottleneckFactsCollector
     private static void Live(MainViewModel vm, BottleneckFacts f)
     {
         var live = vm.Live;
-        CollectLiveMemory(live, f);
+        var frame = live?.CurrentSensorFrame;
+        CollectLiveMemory(live, f, frame);
+        CollectLiveCpu(live, f, frame);
         if (live is not null)
         {
-            // 負載讀不到時 SensorService 會回 0；0 % 與「沒量到」在這裡差很多——
-            // 前者會讓「卡在顯示卡」寫出「處理器只有 0 %」這種不存在的證據，所以比照時脈留 null
-            f.CpuLoad = live.CpuLoad > 0 ? live.CpuLoad : null;
-
-            f.CpuTempC = live.CpuTemp;
             f.CpuPowerW = live.CpuPowerW;
-            f.CpuClockMhz = live.CpuClock > 0 ? live.CpuClock : null;
 
             // 顯示卡：只有真的有讀到那張卡才填，沒有獨顯或讀不到就留 null
             if (live.PrimaryGpu is { } g)
@@ -84,9 +80,17 @@ internal static class BottleneckFactsCollector
         if (c is { TotalBytes: > 0 }) f.SystemFreePercent = 100.0 * c.FreeBytes / c.TotalBytes;
     }
 
-    internal static void CollectLiveMemory(SensorService? live, BottleneckFacts facts)
+    internal static void CollectLiveCpu(SensorService? live, BottleneckFacts facts, SensorFrame? frame = null)
     {
-        var memory = live?.CaptureMemorySnapshot();
+        var cpu = live?.CaptureCpuDiagnosticSnapshot(frame);
+        facts.CpuLoad = cpu?.LoadPercent;
+        facts.CpuTempC = cpu?.TemperatureC;
+        facts.CpuClockMhz = cpu?.ClockMhz;
+    }
+
+    internal static void CollectLiveMemory(SensorService? live, BottleneckFacts facts, SensorFrame? frame = null)
+    {
+        var memory = live?.CaptureMemorySnapshot(frame);
         facts.MemLoad = memory?.LoadPercent;
         facts.MemTotalGb = memory?.TotalGb;
     }
