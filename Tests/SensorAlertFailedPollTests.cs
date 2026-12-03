@@ -258,6 +258,243 @@ public sealed class SensorAlertFailedPollTests : IDisposable
         Assert.False(alerts.AnyActive); Assert.Equal(2, alerts.Events.Count);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LegacyTemperatureUsesThePublishedPollWithoutReadingMutableProviderOrGpuRows(bool gpu)
+    {
+        using var provider = new TemperatureProvider(gpu, 40);
+        var alerts = CreateLegacyOnly(); var settings = TemperatureSettings();
+        provider.Value = 90;
+        if (gpu) provider.Live.PrimaryGpu!.TempC = 90;
+        int reads = provider.ValueReads; alerts.Check(provider.Live, settings);
+        Assert.Empty(alerts.Events); Assert.Equal(reads, provider.ValueReads);
+        provider.Live.Poll(); reads = provider.ValueReads; alerts.Check(provider.Live, settings);
+        Assert.Empty(alerts.Events); Assert.Equal(reads, provider.ValueReads);
+        provider.Live.PublishSensorObservations(); alerts.Check(provider.Live, settings);
+        Assert.Single(alerts.Events); Assert.True(alerts.AnyActive); Assert.Equal(reads, provider.ValueReads);
+        provider.Value = 40;
+        if (gpu) provider.Live.PrimaryGpu!.TempC = 40;
+        alerts.Check(provider.Live, settings);
+        Assert.True(alerts.AnyActive); Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(false, float.NaN)]
+    [InlineData(false, float.PositiveInfinity)]
+    [InlineData(false, float.NegativeInfinity)]
+    [InlineData(false, 0f)]
+    [InlineData(false, -1f)]
+    [InlineData(false, 131f)]
+    [InlineData(false, 255f)]
+    [InlineData(true, null)]
+    [InlineData(true, float.NaN)]
+    [InlineData(true, float.PositiveInfinity)]
+    [InlineData(true, float.NegativeInfinity)]
+    [InlineData(true, 0f)]
+    [InlineData(true, -1f)]
+    [InlineData(true, 131f)]
+    [InlineData(true, 255f)]
+    public void MissingTemperatureKeepsAnActiveAlertVisibleUntilValidHysteresisRecovery(bool gpu, float? value)
+    {
+        using var provider = new TemperatureProvider(gpu, 90);
+        var alerts = CreateLegacyOnly(); var settings = TemperatureSettings();
+        int diagnoses = 0; alerts.Diagnose = (_, _) => diagnoses++;
+        alerts.Check(provider.Live, settings); Assert.Single(alerts.Events);
+        provider.Publish(value); int reads = provider.ValueReads;
+        alerts.Check(provider.Live, settings);
+        Assert.True(alerts.AnyActive); Assert.Single(alerts.Events); Assert.Equal(reads, provider.ValueReads);
+        Assert.Contains((gpu ? "GPU" : "CPU") + " 溫度（本拍無可用讀值；尚未確認恢復）", alerts.BannerText);
+        provider.Publish(80); alerts.Check(provider.Live, settings); Assert.True(alerts.AnyActive);
+        provider.Publish(77); alerts.Check(provider.Live, settings); Assert.True(alerts.AnyActive); // exact recovery boundary stays active
+        provider.Publish(76); alerts.Check(provider.Live, settings); Assert.False(alerts.AnyActive);
+        provider.Publish(90); alerts.Check(provider.Live, settings);
+        Assert.Equal(2, alerts.Events.Count); Assert.Equal(1, diagnoses); // ten-minute diagnosis cooldown remains
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OrdinaryCheckCannotTriggerTemperatureFromAnUnsuccessfulPoll(bool gpu)
+    {
+        using var provider = new TemperatureProvider(gpu, 40);
+        var alerts = CreateLegacyOnly(); var settings = TemperatureSettings();
+        provider.Value = 90; provider.FailAndPublish();
+        int reads = provider.ValueReads; alerts.Check(provider.Live, settings);
+        Assert.Empty(alerts.Events); Assert.False(alerts.AnyActive); Assert.Equal(reads, provider.ValueReads);
+        provider.Publish(90); alerts.Check(provider.Live, settings);
+        Assert.Single(alerts.Events); Assert.True(alerts.AnyActive);
+    }
+
+    [Theory]
+    [InlineData(false, "stale")]
+    [InlineData(false, "future")]
+    [InlineData(false, "disposed")]
+    [InlineData(true, "stale")]
+    [InlineData(true, "future")]
+    [InlineData(true, "disposed")]
+    public void UnavailableTemperatureFramesCannotDismissOrRetriggerAnActiveAlert(bool gpu, string state)
+    {
+        using var provider = new TemperatureProvider(gpu, 90);
+        var alerts = CreateLegacyOnly(); var settings = TemperatureSettings();
+        alerts.Check(provider.Live, settings); Assert.Single(alerts.Events);
+        if (state == "stale") provider.ClockOffset = Stopwatch.Frequency * 31;
+        if (state == "future")
+        {
+            provider.ClockOffset = Stopwatch.Frequency * 31; provider.Publish(40); provider.ClockOffset = 0;
+        }
+        provider.Value = 40;
+        if (state == "disposed") provider.Live.Dispose();
+        int reads = provider.ValueReads; alerts.Check(provider.Live, settings);
+        Assert.Single(alerts.Events); Assert.True(alerts.AnyActive); Assert.Equal(reads, provider.ValueReads);
+        Assert.Contains("尚未確認恢復", alerts.BannerText);
+        if (state != "disposed")
+        {
+            provider.ClockOffset = 0; provider.Publish(40); alerts.Check(provider.Live, settings);
+            Assert.False(alerts.AnyActive);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, "missing-id")]
+    [InlineData(false, "duplicate-id")]
+    [InlineData(false, "ambiguous-role")]
+    [InlineData(true, "missing-id")]
+    [InlineData(true, "duplicate-id")]
+    [InlineData(true, "ambiguous-role")]
+    public void TemperatureAlertDoesNotGuessAnUnidentifiedOrAmbiguousSensor(bool gpu, string variant)
+    {
+        using var provider = new TemperatureProvider(gpu, 90, variant);
+        var alerts = CreateLegacyOnly(); int reads = provider.ValueReads;
+        alerts.Check(provider.Live, TemperatureSettings());
+        Assert.Empty(alerts.Events); Assert.False(alerts.AnyActive); Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Fact]
+    public void TemperatureAlertDoesNotAssignTheLastSocketToTheWholeCpu()
+    {
+        using var provider = new TemperatureProvider(false, 90, "two-devices");
+        var alerts = CreateLegacyOnly(); alerts.Check(provider.Live, TemperatureSettings());
+        Assert.Null(provider.Live.CaptureTemperatureSnapshot().CpuC); Assert.Empty(alerts.Events);
+    }
+
+    [Fact]
+    public void CpuTemperatureFallbackUsesAvailableAbsoluteCoresAndExcludesDistanceToTjMax()
+    {
+        using var provider = new TemperatureProvider(false, 90, "core-fallback");
+        var alerts = CreateLegacyOnly(); var settings = TemperatureSettings();
+        Assert.Equal(90, provider.Live.CaptureTemperatureSnapshot().CpuC);
+        alerts.Check(provider.Live, settings); Assert.Single(alerts.Events);
+        provider.Publish(40); alerts.Check(provider.Live, settings);
+        Assert.Equal(40, provider.Live.CaptureTemperatureSnapshot().CpuC); Assert.False(alerts.AnyActive);
+    }
+
+    [Fact]
+    public void PrimaryGpuTemperatureDoesNotSilentlySwitchToASecondGpuOrItsMutableRow()
+    {
+        using var provider = new TemperatureProvider(true, null, "two-devices");
+        var alerts = CreateLegacyOnly(); Assert.Equal(2, provider.Live.Gpus.Count);
+        provider.Live.PrimaryGpu!.TempC = 99;
+        int reads = provider.ValueReads; alerts.Check(provider.Live, TemperatureSettings());
+        Assert.Null(provider.Live.CaptureTemperatureSnapshot().GpuC); Assert.Empty(alerts.Events);
+        Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CustomAndLegacyTemperatureAlertsKeepOneFrameAcrossNotificationPublication(bool gpu)
+    {
+        using var provider = new TemperatureProvider(gpu, 40);
+        var reading = Assert.Single(provider.Live.CurrentSensorFrame.Readings);
+        var custom = new SensorAlertService(new SensorAlertStore(Path.Combine(_directory, Guid.NewGuid().ToString("N") + ".json")));
+        Assert.True(custom.SaveRule(new SensorAlertRule
+        {
+            Id = Guid.NewGuid(), Name = "Explicit temperature", SensorId = reading.Id, Unit = "°C",
+            Direction = SensorAlertDirection.Above, Threshold = 80, RecoveryThreshold = 70,
+            DurationSeconds = 0, CooldownSeconds = 60
+        }, out var error), error);
+        var alerts = new AlertService(custom); var settings = TemperatureSettings();
+        custom.Transition += change => { if (change.Kind == SensorAlertTransitionKind.Triggered) provider.Publish(40); };
+        provider.Publish(90); alerts.Check(provider.Live, settings);
+        Assert.Equal(40, Assert.Single(provider.Live.CurrentSensorFrame.Readings).Value);
+        Assert.Equal(2, alerts.Events.Count); Assert.Contains((gpu ? "GPU" : "CPU") + " 溫度 90°C", alerts.BannerText);
+        alerts.Check(provider.Live, settings); Assert.False(alerts.AnyActive); Assert.Equal(2, alerts.Events.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MasterDisableClearsAnUnresolvedTemperatureLatchWithoutClaimingRecovery(bool gpu)
+    {
+        using var provider = new TemperatureProvider(gpu, 90);
+        var alerts = CreateLegacyOnly(); var settings = TemperatureSettings();
+        alerts.Check(provider.Live, settings); provider.Publish(null); alerts.Check(provider.Live, settings);
+        Assert.True(alerts.AnyActive);
+        settings.AlertsEnabled = false; alerts.Check(provider.Live, settings);
+        Assert.False(alerts.AnyActive); Assert.Empty(alerts.BannerText); Assert.Single(alerts.Events);
+        settings.AlertsEnabled = true; alerts.Check(provider.Live, settings);
+        Assert.False(alerts.AnyActive); Assert.Single(alerts.Events);
+        provider.Publish(90); alerts.Check(provider.Live, settings); Assert.Equal(2, alerts.Events.Count);
+    }
+
+    private static SettingsService TemperatureSettings()
+        => new(false) { AlertsEnabled = true, CpuTempThreshold = 80, GpuTempThreshold = 80, MemLoadThreshold = 80 };
+
+    private sealed class TemperatureProvider : IDisposable
+    {
+        public float? Value;
+        public int ValueReads;
+        public long ClockOffset;
+        private bool _fail;
+        public SensorService Live { get; }
+
+        public TemperatureProvider(bool gpu, float? value, string variant = "")
+        {
+            Value = value;
+            string prefix = gpu ? "gpu" : "intelcpu";
+            string name = gpu ? "GPU Core" : "CPU Package";
+            ISensor Sensor(string label, int index, Func<float?> get, bool missing = false, int device = 0)
+                => Fake<ISensor>((method, _) => method.Name switch
+                {
+                    "get_Name" => label, "get_SensorType" => SensorType.Temperature,
+                    "get_Identifier" => missing ? null : new Identifier(prefix, device.ToString(), "temperature", index.ToString()),
+                    "get_Value" => Read(get), _ => null
+                });
+            float? Read(Func<float?> get) { ValueReads++; return get(); }
+            IHardware Hardware(int index, ISensor[] sensors) => Fake<IHardware>((method, _) => method.Name switch
+            {
+                "get_Name" => prefix + index, "get_HardwareType" => gpu ? HardwareType.GpuNvidia : HardwareType.Cpu,
+                "get_Identifier" => new Identifier(prefix, index.ToString()), "get_Sensors" => sensors,
+                "get_SubHardware" => Array.Empty<IHardware>(),
+                "Update" => Invoke(() => { if (_fail) throw new InvalidOperationException("Injected temperature poll failure"); }), _ => null
+            });
+            var sensors = variant == "core-fallback"
+                ? new List<ISensor> { Sensor("CPU Core #1", 0, () => Value - 20), Sensor("CPU Core #2", 1, () => Value),
+                    Sensor("Distance to TjMax", 2, () => 125) }
+                : new List<ISensor> { Sensor(name, 0, () => Value, variant == "missing-id") };
+            if (variant is "duplicate-id" or "ambiguous-role")
+                sensors.Add(Sensor(name, variant == "duplicate-id" ? 0 : 1, () => Value));
+            var devices = new List<IHardware> { Hardware(0, sensors.ToArray()) };
+            if (variant == "two-devices") devices.Add(Hardware(1, [Sensor(name, 0, () => 99, device: 1)]));
+            IComputer computer = null!;
+            computer = Fake<IComputer>((method, args) => method.Name switch
+            {
+                "get_Hardware" => devices.ToArray(),
+                "Accept" => Invoke(() => ((IVisitor)args![0]!).VisitComputer(computer)),
+                "Traverse" => Invoke(() => { foreach (var hardware in devices) ((IVisitor)args![0]!).VisitHardware(hardware); }), _ => null
+            });
+            Live = new SensorService(computer, () => { }, () => { }, () => Stopwatch.GetTimestamp() + ClockOffset);
+        }
+        public void Publish(float? value) { _fail = false; Value = value; Live.Refresh(); }
+        public void FailAndPublish()
+        {
+            _fail = true; Assert.Throws<InvalidOperationException>(Live.Poll); Live.PublishSensorObservations();
+        }
+        public void Dispose() => Live.Dispose();
+    }
+
     private AlertService CreateLegacyOnly()
         => new(new SensorAlertService(new SensorAlertStore(
             Path.Combine(_directory, Guid.NewGuid().ToString("N") + ".json"))));

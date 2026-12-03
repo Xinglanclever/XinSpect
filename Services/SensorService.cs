@@ -144,6 +144,7 @@ public sealed partial class SensorService : ObservableObject, IDisposable
             switch (hw.HardwareType)
             {
                 case HardwareType.Cpu:
+                    _cpuDeviceCount++;
                     CpuName = hw.Name;
                     BuildCpu(hw);
                     break;

@@ -106,6 +106,7 @@ public sealed class AlertService : ObservableObject
     {
         // Snapshot exactly once; all arbitrary rules consume the same immutable whole poll.
         var frame = live.CurrentSensorFrame;
+        var temperatures = live.CaptureTemperatureSnapshot(frame);
         SensorAlerts.Check(frame, s.AlertsEnabled);
         if (!s.AlertsEnabled)
         {
@@ -120,12 +121,15 @@ public sealed class AlertService : ObservableObject
 
         var active = new List<string>();
 
-        if (live.CpuTemp is double ct)
+        if (temperatures.CpuC is double ct)
             Evaluate(ct, s.CpuTempThreshold, TempMargin, ref _cpuTempActive, "CPU 溫度", $"{ct:0}°C", "°C", active);
+        else if (_cpuTempActive)
+            active.Add("CPU 溫度（本拍無可用讀值；尚未確認恢復）");
 
-        var g = live.PrimaryGpu;
-        if (g?.TempC is double gt)
+        if (temperatures.GpuC is double gt)
             Evaluate(gt, s.GpuTempThreshold, TempMargin, ref _gpuTempActive, "GPU 溫度", $"{gt:0}°C", "°C", active);
+        else if (_gpuTempActive)
+            active.Add("GPU 溫度（本拍無可用讀值；尚未確認恢復）");
 
         if (live.CaptureMemorySnapshot(frame).LoadPercent is double memoryLoad)
             Evaluate(memoryLoad, s.MemLoadThreshold, LoadMargin, ref _memLoadActive, "記憶體負載", $"{memoryLoad:0}%", "%", active);
