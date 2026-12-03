@@ -49,14 +49,12 @@ internal static class BottleneckFactsCollector
         CollectLiveMemory(live, f, frame);
         CollectLiveCpu(live, f, frame);
         CollectLiveGpu(live, f, frame);
+        CollectLiveStorageTemperature(live, f, frame);
         if (live is not null)
         {
             var drives = live.Drives;
             if (drives.Count > 0)
             {
-                var temps = drives.Where(d => d.TempC.HasValue).Select(d => d.TempC!.Value).ToList();
-                if (temps.Count > 0) f.MaxDiskTempC = temps.Max();
-
                 var lives = drives.Where(d => d.RemainingLife.HasValue).Select(d => d.RemainingLife!.Value).ToList();
                 if (lives.Count > 0) f.WorstDiskLifePercent = lives.Min();
             }
@@ -66,6 +64,9 @@ internal static class BottleneckFactsCollector
         var c = vm.Volumes.Volumes.FirstOrDefault(v => v.Name.StartsWith('C'));
         if (c is { TotalBytes: > 0 }) f.SystemFreePercent = 100.0 * c.FreeBytes / c.TotalBytes;
     }
+
+    internal static void CollectLiveStorageTemperature(SensorService? live, BottleneckFacts facts, SensorFrame? frame = null)
+        => facts.MaxDiskTempC = live?.CaptureAuxiliaryTemperatureSnapshot(frame).DriveC;
 
     internal static void CollectLiveGpu(SensorService? live, BottleneckFacts facts, SensorFrame? frame = null)
     {

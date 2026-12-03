@@ -1977,6 +1977,209 @@ public sealed class SensorObservationTests
         public void Dispose() => Live.Dispose();
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0f)]
+    [InlineData(-1f)]
+    [InlineData(131f)]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    public void AuxiliaryTemperatureHistoryRejectsInvalidVrmWithoutDiscardingValidDrives(float? temperature)
+    {
+        using var provider = new AuxiliaryTemperatureProvider(); provider.Vrm = temperature; provider.Live.Refresh();
+        int reads = provider.ValueReads; var value = provider.Live.CaptureAuxiliaryTemperatureSnapshot();
+        var history = new float[HistoryMetrics.Count]; HistoryMetrics.Read(provider.Live, history);
+        Assert.Null(value.VrmC); Assert.Equal(0, history[HistoryMetrics.VrmTemp]);
+        Assert.Equal(55, value.DriveC); Assert.Equal(55, history[HistoryMetrics.DriveTemp]); Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0f)]
+    [InlineData(-1f)]
+    [InlineData(131f)]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    public void AuxiliaryTemperatureConsumersRejectInvalidDriveTemperatureWithoutDiscardingVrm(float? temperature)
+    {
+        using var provider = new AuxiliaryTemperatureProvider(); provider.FirstDrive = temperature; provider.SecondDrive = null;
+        provider.Live.Refresh(); var history = new float[HistoryMetrics.Count]; int reads = provider.ValueReads;
+        HistoryMetrics.Read(provider.Live, history); var facts = new BottleneckFacts();
+        BottleneckFactsCollector.CollectLiveStorageTemperature(provider.Live, facts);
+        var report = new HealthReport(); report.Update(provider.Live, Array.Empty<VolumeInfo>());
+        var item = Assert.Single(report.Items, i => i.Label == "磁碟溫度");
+        Assert.Null(facts.MaxDiskTempC); Assert.Equal(0, history[HistoryMetrics.DriveTemp]);
+        Assert.Equal("—", item.ValueText); Assert.Equal(Severity.Neutral, item.Severity); Assert.Contains("尚未確認", item.Detail);
+        Assert.Equal(70, history[HistoryMetrics.VrmTemp]); Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData("failed")]
+    [InlineData("stale")]
+    [InlineData("future")]
+    [InlineData("disposed")]
+    [InlineData("missing-id")]
+    [InlineData("duplicate-id")]
+    [InlineData("ambiguous-role")]
+    [InlineData("no-devices")]
+    public void AuxiliaryTemperatureConsumersRejectUnavailableOrAmbiguousEvidence(string state)
+    {
+        using var provider = new AuxiliaryTemperatureProvider(state);
+        if (state == "failed")
+        {
+            provider.Fail = true; Assert.Throws<InvalidOperationException>(provider.Live.Poll); provider.Live.PublishSensorObservations();
+        }
+        if (state == "stale") provider.Now = provider.Live.CurrentSensorFrame.CapturedTimestamp + Stopwatch.Frequency * 31;
+        if (state == "future") provider.Now = provider.Live.CurrentSensorFrame.CapturedTimestamp - 1;
+        if (state == "disposed") provider.Live.Dispose();
+        int reads = provider.ValueReads; var value = provider.Live.CaptureAuxiliaryTemperatureSnapshot();
+        var history = new float[HistoryMetrics.Count]; HistoryMetrics.Read(provider.Live, history);
+        var facts = new BottleneckFacts { MaxDiskTempC = 90 }; BottleneckFactsCollector.CollectLiveStorageTemperature(provider.Live, facts);
+        var report = new HealthReport(); report.Update(provider.Live, Array.Empty<VolumeInfo>());
+        Assert.Null(value.VrmC); Assert.Null(value.DriveC); Assert.Equal("", value.DriveName); Assert.Null(facts.MaxDiskTempC);
+        Assert.Equal(0, history[HistoryMetrics.VrmTemp]); Assert.Equal(0, history[HistoryMetrics.DriveTemp]);
+        Assert.Equal(0, HistoryMetrics.HottestDriveTemp(provider.Live));
+        var item = Assert.Single(report.Items, i => i.Label == "磁碟溫度");
+        Assert.Equal("—", item.ValueText); Assert.Equal(Severity.Neutral, item.Severity); Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData(40f, 55f, 55.0, "SSD B")]
+    [InlineData(60f, 55f, 60.0, "SSD A")]
+    [InlineData(null, 55f, 55.0, "SSD B")]
+    [InlineData(40f, null, 40.0, "SSD A")]
+    [InlineData(null, null, null, "")]
+    public void StorageTemperatureMaximumUsesOnlyAvailablePublishedSamples(float? first, float? second, double? expected, string name)
+    {
+        using var provider = new AuxiliaryTemperatureProvider(); provider.FirstDrive = first; provider.SecondDrive = second;
+        provider.Live.Refresh(); var value = provider.Live.CaptureAuxiliaryTemperatureSnapshot();
+        var facts = new BottleneckFacts(); BottleneckFactsCollector.CollectLiveStorageTemperature(provider.Live, facts);
+        var report = new HealthReport(); report.Update(provider.Live, Array.Empty<VolumeInfo>());
+        Assert.Equal(expected, value.DriveC); Assert.Equal(name, value.DriveName); Assert.Equal(expected, facts.MaxDiskTempC);
+        Assert.Equal(expected ?? 0, HistoryMetrics.HottestDriveTemp(provider.Live));
+        var item = Assert.Single(report.Items, i => i.Label == "磁碟溫度");
+        Assert.Equal(expected is double temperature ? $"{temperature:0} °C" : "—", item.ValueText);
+        if (expected.HasValue) { Assert.Contains(name, item.Detail); Assert.Contains("非完整裝置覆蓋", item.Detail); }
+    }
+
+    [Theory]
+    [InlineData(30, 0, true)]
+    [InlineData(30, 1, false)]
+    [InlineData(0, -1, false)]
+    public void AuxiliaryTemperatureFreshnessKeepsTheExistingExactThirtySecondBoundary(int seconds, int extraTicks, bool usable)
+    {
+        using var provider = new AuxiliaryTemperatureProvider();
+        provider.Now = provider.Live.CurrentSensorFrame.CapturedTimestamp + seconds * Stopwatch.Frequency + extraTicks;
+        var value = provider.Live.CaptureAuxiliaryTemperatureSnapshot();
+        Assert.Equal(usable ? (double?)70 : null, value.VrmC); Assert.Equal(usable ? (double?)55 : null, value.DriveC);
+        Assert.Equal(usable ? 55 : 0, HistoryMetrics.HottestDriveTemp(provider.Live));
+    }
+
+    [Fact]
+    public void AuxiliaryTemperatureConsumersIgnoreMutableRowsAndPendingProviderValues()
+    {
+        using var provider = new AuxiliaryTemperatureProvider(); provider.Vrm = 100; provider.FirstDrive = 90; provider.SecondDrive = 100;
+        provider.Live.Poll(); foreach (var row in provider.Live.Drives) row.TempC = 120;
+        int reads = provider.ValueReads; var history = new float[HistoryMetrics.Count]; HistoryMetrics.Read(provider.Live, history);
+        var facts = new BottleneckFacts(); BottleneckFactsCollector.CollectLiveStorageTemperature(provider.Live, facts);
+        var report = new HealthReport(); report.Update(provider.Live, Array.Empty<VolumeInfo>());
+        Assert.Equal(70, history[HistoryMetrics.VrmTemp]); Assert.Equal(55, history[HistoryMetrics.DriveTemp]); Assert.Equal(55, facts.MaxDiskTempC);
+        Assert.Equal("55 °C", Assert.Single(report.Items, i => i.Label == "磁碟溫度").ValueText); Assert.Equal(reads, provider.ValueReads);
+        provider.Live.PublishSensorObservations(); HistoryMetrics.Read(provider.Live, history);
+        Assert.Equal(100, history[HistoryMetrics.VrmTemp]); Assert.Equal(100, history[HistoryMetrics.DriveTemp]); Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Fact]
+    public void AuxiliaryTemperatureSnapshotUsesCallerFrameAndMissingServiceClearsPreviousDiskFacts()
+    {
+        using var provider = new AuxiliaryTemperatureProvider(); var frame = provider.Live.CurrentSensorFrame;
+        provider.Vrm = 100; provider.FirstDrive = 90; provider.SecondDrive = 100; provider.Live.Refresh();
+        int reads = provider.ValueReads; var old = provider.Live.CaptureAuxiliaryTemperatureSnapshot(frame);
+        Assert.Equal(70, old.VrmC); Assert.Equal(55, old.DriveC);
+        var facts = new BottleneckFacts { MaxDiskTempC = 120 };
+        BottleneckFactsCollector.CollectLiveStorageTemperature(provider.Live, facts, frame); Assert.Equal(55, facts.MaxDiskTempC);
+        BottleneckFactsCollector.CollectLiveStorageTemperature(null, facts); Assert.Null(facts.MaxDiskTempC);
+        Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Fact]
+    public void MultipleOrAbsentMotherboardsDoNotGuessVrmWhileDriveSamplesRemainUsable()
+    {
+        foreach (string variant in new[] { "two-boards", "no-board" })
+        {
+            using var provider = new AuxiliaryTemperatureProvider(variant); var value = provider.Live.CaptureAuxiliaryTemperatureSnapshot();
+            var history = new float[HistoryMetrics.Count]; HistoryMetrics.Read(provider.Live, history);
+            Assert.Null(value.VrmC); Assert.Equal(0, history[HistoryMetrics.VrmTemp]);
+            Assert.Equal(55, value.DriveC); Assert.Equal(55, history[HistoryMetrics.DriveTemp]);
+        }
+    }
+
+    [Fact]
+    public void HealthDiskTemperatureUsesItsInitialFrameWhenAnEarlierItemCallbackPublishesNewData()
+    {
+        using var provider = new AuxiliaryTemperatureProvider(); var report = new HealthReport(); bool reentered = false;
+        Assert.Single(report.Items, i => i.Label == "CPU 溫度").PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(HealthItem.Detail) || reentered) return;
+            reentered = true; provider.FirstDrive = 90; provider.SecondDrive = 100; provider.Live.Refresh();
+        };
+        report.Update(provider.Live, Array.Empty<VolumeInfo>()); Assert.True(reentered);
+        var item = Assert.Single(report.Items, i => i.Label == "磁碟溫度");
+        Assert.Equal("55 °C", item.ValueText); Assert.Equal(Severity.Serious, item.Severity); Assert.Equal(82, report.Score);
+        report.Update(provider.Live, Array.Empty<VolumeInfo>());
+        Assert.Equal("100 °C", item.ValueText); Assert.Equal(Severity.Critical, item.Severity); Assert.Equal(68, report.Score);
+    }
+
+    [Fact]
+    public void AuxiliaryTemperatureHistoryStoreRoundTripsPublishedValuesWithTheExistingV2Layout()
+    {
+        using var provider = new AuxiliaryTemperatureProvider(); provider.Vrm = 100; provider.FirstDrive = 90; provider.SecondDrive = 100;
+        provider.Live.Poll(); string directory = Path.Combine(Path.GetTempPath(), "XinSpect-aux-history-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using (var store = new HistoryStore(directory)) store.Sample(provider.Live);
+            using var loaded = new HistoryStore(directory); var series = loaded.Query(DateTime.UtcNow.AddMinutes(-2), DateTime.UtcNow.AddMinutes(1));
+            Assert.Equal(1, series.Count); Assert.Equal(70, series.A(0, HistoryMetrics.VrmTemp));
+            Assert.Equal(55, series.A(0, HistoryMetrics.DriveTemp)); Assert.Equal(13, HistoryMetrics.Count);
+        }
+        finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+    }
+
+    private sealed class AuxiliaryTemperatureProvider : IDisposable
+    {
+        public float? Vrm = 70, FirstDrive = 40, SecondDrive = 55;
+        public long Now = Stopwatch.Frequency * 10;
+        public bool Fail;
+        public int ValueReads;
+        public SensorService Live { get; }
+
+        public AuxiliaryTemperatureProvider(string variant = "")
+        {
+            ISensor Sensor(string device, int index, string name, Func<float?> get)
+                => TestSensor(name, SensorType.Temperature, variant == "missing-id" ? null : new Identifier(device, "temperature", index.ToString()),
+                    () => { ValueReads++; return get(); });
+            ISensor[] Sensors(string device, string name, Func<float?> get)
+            {
+                var sensor = Sensor(device, 0, name, get);
+                return variant == "duplicate-id" ? [sensor, sensor]
+                    : variant == "ambiguous-role" ? [sensor, Sensor(device, 1, name, get)] : [sensor];
+            }
+            void Update() { if (Fail) throw new InvalidOperationException("Injected auxiliary poll failure"); }
+            var devices = new List<IHardware>();
+            if (variant != "no-devices")
+            {
+                if (variant != "no-board") devices.Add(TestHardware(new Identifier("board", "0"), "Board",
+                    Sensors("board0", "VRM", () => Vrm), Update, HardwareType.Motherboard));
+                if (variant == "two-boards") devices.Add(TestHardware(new Identifier("board", "1"), "Board two",
+                    Sensors("board1", "VRM", () => 80), Update, HardwareType.Motherboard));
+                devices.Add(TestHardware(new Identifier("storage", "0"), "SSD A", Sensors("storage0", "Temperature", () => FirstDrive), Update, HardwareType.Storage));
+                devices.Add(TestHardware(new Identifier("storage", "1"), "SSD B", Sensors("storage1", "Temperature", () => SecondDrive), Update, HardwareType.Storage));
+            }
+            Live = new SensorService(TestComputer(devices.ToArray()), () => { }, () => { }, () => Now);
+        }
+        public void Dispose() => Live.Dispose();
+    }
+
     private static ISensor TestSensor(string name, SensorType type, Identifier? id, Func<float?> value)
         => Fake<ISensor>((method, _) => method.Name switch
         {

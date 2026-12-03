@@ -50,7 +50,7 @@ public static class HistoryMetrics
     /// <b>讀不到一律寫 0，這是本格式對「沒讀到」的既有表示法</b>——<see cref="HistorySeries.HasData"/>
     /// 據此把整段皆 0 的指標判為「本機無此感測器」而不當成量測結果。因此新增的每一項都必須
     /// 在呼叫端已確認可為 null 時才傳 0（見下方各自取用方式），不可用 0 冒充真實讀值。
-    /// v2 無法區分逐點缺值與真實零；CPU五欄、記憶體與主GPU先驗證已發布觀測，再沿用本格式的 0 編碼，
+    /// v2 無法區分逐點缺值與真實零；各欄先驗證已發布觀測，再沿用本格式的 0 編碼，
     /// 不因此追認舊資料的有效性。即時 MetricHistory 另以 null 保留缺值狀態。
     /// </remarks>
     public static void Read(SensorService live, float[] dst)
@@ -60,6 +60,7 @@ public static class HistoryMetrics
         var cpu = live.CaptureCpuDiagnosticSnapshot(frame);
         var electrical = live.CaptureCpuElectricalSnapshot(frame);
         var gpu = live.CaptureGpuDiagnosticSnapshot(frame);
+        var auxiliary = live.CaptureAuxiliaryTemperatureSnapshot(frame);
         dst[CpuLoad] = (float)(cpu.LoadPercent ?? 0);
         dst[CpuTemp] = (float)(cpu.TemperatureC ?? 0);
         dst[CpuClock] = (float)(cpu.ClockMhz ?? 0);
@@ -70,24 +71,15 @@ public static class HistoryMetrics
 
         dst[CpuPower] = (float)(electrical.PowerW ?? 0);
         dst[CpuVolt] = (float)(electrical.VoltageV ?? 0);
-        dst[VrmTemp] = (float)(live.VrmTempC ?? 0);
+        dst[VrmTemp] = (float)(auxiliary.VrmC ?? 0);
         dst[GpuPower] = (float)(gpu.PowerW ?? 0);
         dst[MemUsedGB] = (float)(memory.UsedGb ?? 0);
-        // 儲存溫度取「最熱的那一顆」：單碟機就看它，多碟機看最吃緊的那顆，
-        // 不平均（平均會把一顆過熱的碟稀釋掉，正是要抓的情況）。
-        dst[DriveTemp] = (float)HottestDriveTemp(live);
+        // 只取本拍可用上報溫度的最大值，不以平均稀釋，也不代表所有裝置均有資料。
+        dst[DriveTemp] = (float)(auxiliary.DriveC ?? 0);
     }
 
-    /// <summary>內部儲存裝置中最高的溫度；沒有任何一顆回報溫度時為 0（＝沒讀到）。</summary>
-    public static double HottestDriveTemp(SensorService live)
-    {
-        double hottest = 0;
-        for (int i = 0; i < live.Drives.Count; i++)
-        {
-            if (live.Drives[i].TempC is double t && t > hottest) hottest = t;
-        }
-        return hottest;
-    }
+    /// <summary>本拍可用上報儲存溫度的最大值；沒有有效觀測時為 0（本格式的缺值編碼）。</summary>
+    public static double HottestDriveTemp(SensorService live) => live.CaptureAuxiliaryTemperatureSnapshot().DriveC ?? 0;
 }
 /// <summary>
 /// 一次歷史查詢的結果：時間點陣列 + 每點每指標的最小／平均／最大

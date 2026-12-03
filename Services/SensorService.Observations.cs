@@ -15,6 +15,7 @@ public sealed partial class SensorService
     private DateTimeOffset _statisticsStartedAt = DateTimeOffset.UtcNow;
     private int _memoryDeviceCount;
     private int _cpuDeviceCount;
+    private int _motherboardDeviceCount;
 
     public SensorFrame CurrentSensorFrame => Volatile.Read(ref _currentSensorFrame);
 
@@ -97,6 +98,26 @@ public sealed partial class SensorService
         if (used.HasValue && total.HasValue && used.Value > total.Value) used = null;
         return (load is >= 0 and <= 100 ? load : null, PublishedTemperature(frame, gpu.Temp), used, total,
             power is > 0 and <= SensorSanity.MaxPowerW ? power : null);
+    }
+
+    internal (double? VrmC, double? DriveC, string DriveName) CaptureAuxiliaryTemperatureSnapshot(SensorFrame? snapshot = null)
+    {
+        var frame = snapshot ?? CurrentSensorFrame;
+        if (_disposed || !frame.IsFresh(_timestamp(), TimeSpan.FromSeconds(30))) return (null, null, "");
+        double? vrm = _motherboardDeviceCount == 1 ? PublishedTemperature(frame, _vrmTemp) : null;
+        double? hottest = null;
+        string driveName = "";
+        foreach (var disk in _diskBinds)
+        {
+            var temperature = PublishedTemperature(frame, disk.Temp);
+            if (temperature is double value && (hottest is null || value > hottest))
+            {
+                hottest = value;
+                driveName = disk.Row.Name;
+            }
+        }
+        // This is the maximum available published sample, not complete drive coverage.
+        return (vrm, hottest, driveName);
     }
 
     private double? PublishedCpuTemperature(SensorFrame frame)

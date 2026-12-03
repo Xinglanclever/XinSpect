@@ -75,6 +75,7 @@ public sealed class HealthReport : ObservableObject
         var cpu = live?.CaptureCpuDiagnosticSnapshot(frame);
         var gpu = live?.CaptureGpuDiagnosticSnapshot(frame);
         var memory = live?.CaptureMemorySnapshot(frame);
+        var auxiliary = live?.CaptureAuxiliaryTemperatureSnapshot(frame);
         string gpuName = live?.PrimaryGpu?.Name ?? "";
         bool gpuEnumerated = live?.HasGpu == true;
         int penalty = 0;
@@ -116,12 +117,10 @@ public sealed class HealthReport : ObservableObject
         Set(_memL, memory?.LoadPercent is double load ? $"{load:0} %" : "—",
             memory?.LoadPercent is double percent ? Health.Load(percent) : Severity.Neutral, memoryDetail);
 
-        // 磁碟溫度（取最高）
-        double? maxDiskTemp = null; string hotDisk = "";
-        if (live is not null)
-            foreach (var d in live.Drives)
-                if (d.TempC is double dt && (maxDiskTemp is null || dt > maxDiskTemp)) { maxDiskTemp = dt; hotDisk = d.Name; }
-        Set(_diskT, maxDiskTemp is double mdt ? $"{mdt:0} °C" : "—", Health.Disk(maxDiskTemp), hotDisk);
+        // 磁碟溫度：僅為同拍可用上報樣本的最大值，不聲稱完整裝置覆蓋。
+        Set(_diskT, auxiliary?.DriveC is double mdt ? $"{mdt:0} °C" : "—", Health.Disk(auxiliary?.DriveC),
+            auxiliary?.DriveC is not null ? $"{auxiliary?.DriveName}；本拍可用上報溫度的最大值，非完整裝置覆蓋。"
+                : "本拍未取得有效的儲存溫度；尚未確認。");
 
         // 磁碟空間（取最滿）
         VolumeInfo? fullest = null;

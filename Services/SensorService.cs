@@ -165,6 +165,7 @@ public sealed partial class SensorService : ObservableObject, IDisposable
                     BuildStorage(hw);
                     break;
                 case HardwareType.Motherboard:
+                    _motherboardDeviceCount++;
                     // VRM/MOS 溫度多半位於主機板底下的 SuperIO 子硬體，需向下搜尋
                     _vrmTemp = FirstDeep(hw, SensorType.Temperature, "VRM", "VR MOS", "MOS", "VCORE MOS", "CPU VRM");
                     break;
