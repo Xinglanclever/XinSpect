@@ -61,6 +61,7 @@ public static class UefiSectionTreeFactsService
 
         int fileCount = fvs.Sum(f => f.Files.Count);
         int sectionCount = fvs.Sum(f => f.Files.Sum(x => x.Sections.Count));
+        string coverage = UefiSectionCoverage.Read(fvs).Description;
 
         var byType = fvs.SelectMany(f => f.Files)
             .SelectMany(x => x.Sections)
@@ -81,7 +82,7 @@ public static class UefiSectionTreeFactsService
         [
             new HardwareFact(TreeKey, Category, "映像結構樹",
                 $"{fvs.Count} 個 FV、{fileCount} 個檔案、{sectionCount} 個區段"
-                + (sectionCount > 0 ? $"：{detail}" : ""),
+                + (sectionCount > 0 ? $"：{detail}" : "") + "。" + coverage,
                 "個", Source, FactTrustLevel.Measured, false, at, sectionCount,
                 FactAvailability.Present,
                 "**計數不等於完整。**壓縮區段裡的巢狀 FV 不在本版範圍"
@@ -91,17 +92,17 @@ public static class UefiSectionTreeFactsService
                     ? $"——而這一層裡有 {nested} 個區段本身就是巢狀容器"
                       + "（壓縮／GUID_DEFINED／FV 映像），**它們的內容沒有被攤開**"
                     : "")),
-            Depth(at, fvs.Count, fileCount, sectionCount),
+            Depth(at, fvs.Count, fileCount, sectionCount, coverage),
         ];
     }
 
-    private static HardwareFact Depth(DateTimeOffset at, int fv, int file, int section)
+    private static HardwareFact Depth(DateTimeOffset at, int fv, int file, int section, string? coverage = null)
     {
         string shape = fv == 0 ? "（空）"
             : $"FV {fv} → 檔案 {(file == 0 ? 0 : (double)file / fv):0.#}/FV"
               + $" → 區段 {(file == 0 ? 0 : (double)section / file):0.#}/檔案";
 
-        return new HardwareFact(DepthKey, Category, "映像結構樹的形狀", shape, "", Source,
+        return new HardwareFact(DepthKey, Category, "映像結構樹的形狀", shape + (coverage is null ? "" : "。" + coverage), "", Source,
             FactTrustLevel.Derived, false, at,
             // **沒有 FV 時這個數字是空的，不是 0。**
             // 第一版我傳了 section（＝0），而測試當場指出來——

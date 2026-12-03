@@ -1,5 +1,7 @@
 # XinSpect Agent Instructions
 
+R693–707 的15處UEFI區段覆蓋／停止原因與校驗分層修正已完成集中驗證：修正版target02測試／CLI建置exit0（80／6警告、0錯誤），451/451、0失敗／略過，新fixture61/61。19個所列輸入前後hash零漂移；scanner／ledger119精確身份一致、零新增／移除、ledger未寫。target01的439/439保留為前版結果；只讀獨審兩個P2已由Root核實修正，末次九檔hash與target02一致，獨審未執行測試。來源AST739服務／1,910 C#／867測試檔／9,349方法；完整全綠基線仍R432–441實跑12,094，非本批full。固定範圍U1–1000，U10-FW-0050。2026-12-04最新使用者明確允許按需Agent、max思考並保留原模型，覆蓋歷史禁止Agent規則。來源3.36，不發版／tag；R364 blocked、DWPD暫緩。詳見 ROUND-693-707-UEFI-TRAVERSAL-COVERAGE-BATCH-2026-12-04.md。
+
 R682–692 的11處PE宣告目錄／RVA視窗與驅動錯誤狀態修正已完成集中驗證：測試／CLI建置exit0（80／6警告、0錯誤），target01實跑385/385、0失敗／略過；新fixture51/51、既有UefiFv15/15及PE32消費端12/12通過。14個所列輸入前後hash零漂移；scanner／ledger119精確身份一致、零新增／移除、ledger未寫。來源AST739服務／1,909 C#／866測試檔／9,333方法；完整全綠基線仍R432–441實跑12,094，非本批full。使用者禁止啟動Agent，Root單獨覆核及實作，未作獨立審查。來源3.36，不發版／tag；R364 blocked、DWPD暫緩。詳見 ROUND-682-692-PE-DIRECTORY-BOUNDS-BATCH-2026-12-03.md。
 
 R672–681 的10處UEFI一般／延伸區段子表頭與PE32內容範圍修正已完成集中驗證：測試／CLI建置exit0（80／6警告、0錯誤），target01實跑339/339、0失敗／略過；新fixture78/78、既有UefiFv15/15及PE32消費端12/12通過。13個所列輸入前後hash零漂移；scanner／ledger119精確身份一致、零新增／移除、ledger未寫。來源AST739服務／1,908 C#／865測試檔／9,316方法；完整全綠基線仍R432–441實跑12,094，非本批full。使用者禁止啟動Agent，Root單獨覆核及實作，未作獨立審查。來源3.36，不發版／tag；R364 blocked、DWPD暫緩。詳見 ROUND-672-681-UEFI-SECTION-SHAPE-BATCH-2026-12-03.md。

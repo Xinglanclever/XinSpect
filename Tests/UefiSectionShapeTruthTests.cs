@@ -196,11 +196,13 @@ public sealed class UefiSectionShapeTruthTests
     }
 
     [Fact]
-    public void Legacy_record_construction_keeps_four_byte_header_and_existing_PE_behavior()
+    public void Legacy_section_constructor_keeps_four_byte_header_with_explicit_file_walk_coverage()
     {
         var s = new UefiFvSection("PE32", 516, null, 0); Assert.Equal(4, s.CommonHeaderSize);
-        var file = new UefiFvFile(FileGuid, "DRIVER", 540, true, false, null, [s]);
+        var file = new UefiFvFile(FileGuid, "DRIVER", 540, true, false, null, [s])
+            { SectionWalkStatus = UefiSectionWalkStatus.Complete };
         var fv = new UefiFvInfo(0, 0, FileGuid, 540, 2, 1, 0, 0, true, false, [file]);
+        fv = fv with { FileWalkComplete = true };
         var facts = UefiPeModuleFactsService.Collect(At, [fv], Pe());
         Assert.Equal(FactAvailability.Present, facts.Single(f => f.Key == UefiPeModuleFactsService.CountKey).Availability);
     }

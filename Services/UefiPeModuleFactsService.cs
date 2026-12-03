@@ -93,24 +93,33 @@ public static class UefiPeModuleFactsService
             }
         }
 
+        var coverage = UefiSectionCoverage.Read(fvs);
         return
         [
-            CountFact(at, modules, sectionsSeen),
-            ListFact(at, modules),
+            CountFact(at, modules, sectionsSeen, coverage),
+            ListFact(at, modules, coverage),
         ];
     }
 
-    private static HardwareFact CountFact(DateTimeOffset at, List<Module> modules, int sectionsSeen)
+    private static HardwareFact CountFact(DateTimeOffset at, List<Module> modules, int sectionsSeen,
+        UefiSectionCoverage coverage)
     {
         int parsed = modules.Count(m => m.Parsed);
         int native = modules.Count(m => m.Parsed && m.Subsystem.Contains("NATIVE"));
+
+        if (!coverage.IsComplete)
+            return new HardwareFact(CountKey, Category, "映像內的 PE32 模組",
+                $"已觀察 {modules.Count} 個 PE32、{sectionsSeen} 個頂層區段；總數未確認", "個", Source,
+                FactTrustLevel.Unknown, false, at, null, FactAvailability.Unknown,
+                coverage.Description + "。走訪未完成或覆蓋未知，不能把未見當成不存在；已見模組保留於清單"
+                + (parsed < modules.Count ? $"；另有 {modules.Count - parsed} 個 PE32 解析失敗" : ""));
 
         if (modules.Count == 0)
             return new HardwareFact(CountKey, Category, "映像內的 PE32 模組",
                 $"走過 {sectionsSeen} 個區段，沒有 PE32", "個", Source,
                 FactTrustLevel.Measured, false, at, 0, FactAvailability.NotApplicable,
                 "**「沒有 PE32 區段」與「走得進不去」是不同的斷言**——"
-                + "這個結果來自一次成功的走訪，而那次走訪沒有遇到 PE32。"
+                + "已提供 FV 檔案的頂層區段串流已走訪完成，沒有遇到 PE32；RAW FFS 沒有區段串流。"
                 + "另一種可能是整個映像被壓縮成單一區段，那時確實看不到 PE32");
 
         string value = $"{modules.Count} 個 PE32"
@@ -128,12 +137,15 @@ public static class UefiPeModuleFactsService
                   + "所以本服務報子系統，不直接把 NATIVE 標成「驅動」");
     }
 
-    private static HardwareFact ListFact(DateTimeOffset at, List<Module> modules)
+    private static HardwareFact ListFact(DateTimeOffset at, List<Module> modules, UefiSectionCoverage coverage)
     {
         if (modules.Count == 0)
-            return new HardwareFact(ListKey, Category, "PE32 模組清單", "", "", Source,
-                FactTrustLevel.Measured, false, at, null, FactAvailability.NotApplicable,
-                "沒有 PE32 模組可列");
+            return new HardwareFact(ListKey, Category, "PE32 模組清單",
+                coverage.IsComplete ? "" : "已觀察的頂層區段中尚未列出 PE32；完整清單未確認", "", Source,
+                coverage.IsComplete ? FactTrustLevel.Measured : FactTrustLevel.Unknown, false, at, null,
+                coverage.IsComplete ? FactAvailability.NotApplicable : FactAvailability.Unknown,
+                coverage.IsComplete ? "已提供 FV 的頂層區段中沒有 PE32 模組可列"
+                    : "尚未觀察到 PE32 模組，走訪覆蓋不足以確認不存在。" + coverage.Description);
 
         const int cap = 20;
         var shown = modules.Take(cap).Select(m =>
@@ -148,7 +160,7 @@ public static class UefiPeModuleFactsService
 
         return new HardwareFact(ListKey, Category, "PE32 模組清單", value, "", Source,
             FactTrustLevel.Measured, false, at, modules.Count, FactAvailability.Present,
-            "**只走頂層。**巢狀結構（壓縮區段裡的 FV、FV 映像區段）不在本版範圍"
+            coverage.Description + "。**只走頂層。**巢狀結構（壓縮區段裡的 FV、FV 映像區段）不在本版範圍"
             + "——那需要解壓與遞迴，而兩者都有自己的界線。"
             + "所以這是「**看得見的那一層**有幾個 PE32」，"
             + "不是「這顆韌體有幾個 PE32」。"

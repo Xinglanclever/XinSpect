@@ -535,3 +535,13 @@ UefiFvSection.CommonHeaderSize為附加metadata，舊constructor預設4；HEADER
 PE32／PE32+固定optional header分別96／112 bytes，目錄probe同時受SizeOfOptionalHeader與NumberOfRvaAndSizes限制；未宣告index不從後續bytes猜import。匯入descriptor的20 bytes同時在宣告directory與同一raw section／file內；全零五DWORD才是終止項，RVA步進與範圍比較避免uint回繞，走訪預算按descriptor計。
 
 解析失敗不是成功取得靜態驅動結構，DriverInspection.Summary須明確ReadError／Unknown trust／nullnumeric及原因；有效PE保留原語意。64 imports與64字元名字仍是既有顯示上限，不是完整依賴清單或PE／驅動安全認證。本批未補header RVA映射、重疊section仲裁或名稱coverage。
+
+## UEFI 頂層區段覆蓋與兩層校驗（R693–707）
+
+UefiFvFile 的 SectionWalkStatus 預設 Unknown；解析器對已提供檔案的頂層區段提供 Complete／Stopped／RAW NotApplicable 與固定停止原因。RAW FFS 不是 RAW section，不解析其不透明 payload。正常 4-byte 對齊不算截斷；GUID／COMPRESSION 刻意不解壓、巢狀 FV 不遞迴不算語法早停。
+
+缺明細或 coverage 未知不能支持完整數量／absence。uefi.pe.count 在 FFS 或 section 早停時 Unknown／null numeric；已見 PE 清單、Cross／Tree 的已觀察結構保留並說明覆蓋限制。Gaps 分帳 FFS 與 section 已記錄早停，Unknown 不發布完整零缺口。FV 與 FFS header checksum 分層呈現，兩者均非韌體真偽判決。固定三個合成 probe 不是對傳入映像突變，也未覆蓋 FV／FFS／section 分支。
+
+Complete 只限已提供檔案的頂層 stream，不保證全映像 FV 掃描完整或嵌套內容已驗證。沿用原 positional constructor，不把 legacy 缺 metadata 自動升為成功；沒有新增硬體 I/O 或更改風險閘門。
+
+FFS 容器另有 FileWalkComplete／FileStopReason，legacy 為未知；HEADER_INVALID 不等於自由空間，不恢復掃描未確認suffix。依polarity確認完整抹除尾段才標自然完成；不足基本表頭的非抹除尾段記停止，不能支持零PE或完整零缺口。共用覆蓋描述有界，為Unknown理由的512字元匯出契約保留預算。

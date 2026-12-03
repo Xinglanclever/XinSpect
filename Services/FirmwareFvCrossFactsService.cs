@@ -52,15 +52,15 @@ public static class FirmwareFvCrossFactsService
                 "**BIOS 區內沒有可辨識的 _FVH 標記**——這是解析後的答案（可能整顆壓縮或非 FV 佈局），"
                 + "與「沒有走訪」是不同的斷言；不猜");
 
-        int totalFiles = fvs.Sum(f => f.FileCount);
+        int totalFiles = fvs.Sum(f => f.Files.Count);
         int named = fvs.Sum(f => f.Files.Count(x => x.UiName is not null));
         int guidOnly = totalFiles - named;
         int withCompression = fvs.Sum(f => f.Files.Count(x =>
             x.Sections.Any(s => s.TypeName is "COMPRESSION" or "GUID_DEFINED")));
         int nestedFv = fvs.Sum(f => f.Files.Count(x =>
             x.Sections.Any(s => s.TypeName == "FIRMWARE_VOLUME_IMAGE")));
-        int checksumMismatch = fvs.Sum(f => f.ChecksumMismatchCount);
         int skipped = fvs.Sum(f => f.SkippedCount);
+        var coverage = UefiSectionCoverage.Read(fvs);
 
         var perFv = fvs.Take(8).Select(f =>
             $"FV#{f.Index}：檔案 {f.FileCount}"
@@ -73,12 +73,12 @@ public static class FirmwareFvCrossFactsService
             : string.Join("；", perFv);
 
         return new HardwareFact(CrossKey, Category, "FV／FFS 分解對照",
-            $"{perFvText}。合計：FFS 檔案 {totalFiles} 個——**頂層區段全數分解過**；"
+            $"{perFvText}。合計：FFS 檔案 {totalFiles} 個；{coverage.Description}；"
             + $"「只列名不解開」的有：含未展開壓縮區段的檔案 {withCompression} 個、巢狀 FV 引用 {nestedFv} 個"
             + "（**那是本專案的界線**：解壓需要壓縮引擎、遞迴需要第二輪走訪，都不是解析失敗）；"
             + (named > 0 ? $"具 UI 名 {named} 個、僅以 GUID 呈現 {guidOnly} 個" : $"全數僅以 GUID 呈現")
-            + (checksumMismatch > 0 ? $"；表頭校驗和不符 {checksumMismatch} 個（如實呈現，不拒收）" : "；表頭校驗和全過")
-            + (skipped > 0 ? $"；未過資料有效位元而略過 {skipped} 個" : ""),
+            + "；" + UefiSectionCoverage.ChecksumText(fvs)
+            + (skipped > 0 ? $"；FFS 表頭／長度截斷或損壞而略過 {skipped} 個（早停位置）" : ""),
             "檔", Source, FactTrustLevel.Measured, false, at, totalFiles,
             FactAvailability.Present, null);
     }

@@ -21,7 +21,11 @@ public class UefiParseGapsTests
     private static UefiFvInfo Fv(int index, int skipped, int files = 3, ulong offset = 0x1000,
         ulong length = 0x10000)
         => new(index, offset, "00000000-0000-0000-0000-000000000000", length, 2,
-            files, skipped, 0, true, false, []);
+            files, skipped, 0, true, false,
+            Enumerable.Range(0, files).Select(_ => new UefiFvFile(
+                "00000000-0000-0000-0000-000000000000", "DRIVER", 24, true, false, null, [])
+                { SectionWalkStatus = UefiSectionWalkStatus.Complete }).ToArray())
+            { FileWalkComplete = true };
 
     // ── 缺口事實 ────────────────────────────────────────────────────────
 
@@ -53,7 +57,8 @@ public class UefiParseGapsTests
         var g = facts.Single(f => f.Key == UefiParseGapsFactsService.GapsKey);
 
         Assert.Equal(0.0, g.NumericValue);
-        Assert.Contains("2 個 FV 的走訪都自然結束", g.Value);
+        Assert.Contains("2 個已提供 FV 的已記錄早停為 0 處", g.Value);
+        Assert.DoesNotContain("沒有任何截斷或損壞", g.Value);
         // **Present 的事實不得帶理由欄**（HardwareFact 的不變式）：說明被併進了 Value，
         // 所以這一節的斷言讀 f.Value，不是 f.UnavailableReason。
         Assert.Contains("「走到自由空間」不是缺口", g.Value);

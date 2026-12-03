@@ -17,17 +17,31 @@ public sealed record UefiFvSection(string TypeName, ulong Size, string? Extra, u
     public int CommonHeaderSize { get; init; } = 4;
 }
 
+/// <summary>只描述已提供 FFS 內的頂層區段串流，不代表 FV／全映像掃描或巢狀內容完整。</summary>
+public enum UefiSectionWalkStatus { Unknown, Complete, Stopped, NotApplicable }
+
 /// <summary>FV 頂層的一個 FFS 檔案。<see cref="UiName"/> 來自 USER_INTERFACE 區段（UTF-16LE），沒有就為 null。</summary>
 public sealed record UefiFvFile(
     string Guid, string TypeName, ulong Size, bool HeaderChecksumOk, bool Deleted,
-    string? UiName, IReadOnlyList<UefiFvSection> Sections);
+    string? UiName, IReadOnlyList<UefiFvSection> Sections)
+{
+    /// <summary>舊建構方式保留 Unknown；RAW FFS 沒有區段串流，為 NotApplicable。</summary>
+    public UefiSectionWalkStatus SectionWalkStatus { get; init; }
+    /// <summary>早停時的固定、有界原因；已解碼的 prefix 仍保留在 Sections。</summary>
+    public string? SectionStopReason { get; init; }
+}
 
-/// <summary>一個韌體磁碟區（FV）的解碼結果。<see cref="SkippedCount"/> 是未過資料有效位元而略過的檔案數；
+/// <summary>一個韌體磁碟區（FV）的解碼結果。<see cref="SkippedCount"/> 是 FFS 表頭／長度截斷或損壞造成的早停數；
 /// <see cref="ChecksumMismatchCount"/> 是表頭校驗和不符合規格的檔案數——如實呈現，不拒收也不掩蓋。</summary>
 public sealed record UefiFvInfo(
     int Index, ulong Offset, string FileSystemGuid, ulong Length, int Revision,
     int FileCount, int SkippedCount, int ChecksumMismatchCount, bool HeaderChecksumOk, bool ExtHeader,
-    IReadOnlyList<UefiFvFile> Files);
+    IReadOnlyList<UefiFvFile> Files)
+{
+    /// <summary>本 FV 內 FFS 容器走訪的覆蓋；legacy 未提供為 null，不推論完整。</summary>
+    public bool? FileWalkComplete { get; init; }
+    public string? FileStopReason { get; init; }
+}
 
 /// <summary>
 /// UEFI 韌體磁碟區（FV）與 FFS 檔案／區段的純解碼器：輸入一段唯讀讀回的內容（BIOS 區或使用者提供的映像），
@@ -182,13 +196,23 @@ public static class UefiFv
 
         var files = new List<UefiFvFile>();
         int skipped = 0, checksumMismatch = 0;
+        string? fileStopReason = null;
+        byte erasedByte = erasePolarity ? (byte)0xFF : (byte)0;
         ulong p = filesStart;
         ulong fvEnd = pos + fvLen;
         while (p + 0x18 <= fvEnd)
         {
+            // HEADER_INVALID 不等於自由空間；真正抹除區域須符合 erase polarity。
+            // 不恢復掃描可疑尾段，但也不能讓未走訪 suffix 冒充完整。
+            if (IsErased(data, p, p + 0x18, erasedByte))
+            {
+                if (!IsErased(data, p, fvEnd, erasedByte)) fileStopReason = "抹除表頭後仍有非抹除資料";
+                p = fvEnd;
+                break;
+            }
             int state = data[(int)p + 0x17];
             if (erasePolarity) state = ~state & 0xFF; // 抹除極性 1：位元反相後才是邏輯值
-            if ((state & StateHeaderInvalid) != 0) break; // 之後是自由空間
+            if ((state & StateHeaderInvalid) != 0) { fileStopReason = "FFS 表頭狀態無效，尾段未走訪"; break; }
 
             byte type = data[(int)p + 0x12];
             byte attribs = data[(int)p + 0x13];
@@ -197,11 +221,12 @@ public static class UefiFv
             bool large = size == 0xFF_FF_FF && (attribs & FileAttribLargeFile) != 0;
             if (large)
             {
-                if (p + 0x20 > fvEnd) { skipped++; break; }
+                if (p + 0x20 > fvEnd) { skipped++; fileStopReason = "延伸 FFS 表頭截斷"; break; }
                 size = BitConverter.ToUInt64(data, (int)p + 0x18);
                 headerSize = 0x20;
             }
-            if (size < headerSize || size > fvEnd - p) { skipped++; break; }
+            if (size < headerSize || size > fvEnd - p)
+            { skipped++; fileStopReason = "FFS 長度無效或超出磁碟區"; break; }
 
             bool deleted = (state & StateDeleted) != 0;
             bool dataValid = (state & StateDataValid) != 0;
@@ -209,23 +234,43 @@ public static class UefiFv
             {
                 bool ok = VerifyHeaderChecksum(data, (int)p, (int)headerSize);
                 if (!ok) checksumMismatch++;
-                var sections = DecodeSections(data, (int)(p + headerSize), (int)(p + size) - (int)(p + headerSize));
+                // RAW FFS 並非 section stream：edk2 FwVolRead.c（同一固定 commit）的
+                // FvReadFileSection 對 RAW 直接回 EFI_NOT_FOUND，不把 payload 巧合當區段。
+                string? sectionStopReason = null;
+                UefiFvSection[] sections = type == 0x01 ? [] : DecodeSections(data, (int)(p + headerSize),
+                    (int)(p + size) - (int)(p + headerSize), out sectionStopReason);
                 string? uiName = null;
                 foreach (var s in sections)
                     if (s.TypeName == "USER_INTERFACE") { uiName = s.Extra; break; }
                 var guidBytes = new byte[16];
                 Array.Copy(data, (int)p, guidBytes, 0, 16);
                 files.Add(new UefiFvFile(FormatGuid(guidBytes), FileTypeName(type), size, ok, deleted,
-                    uiName, sections));
+                    uiName, sections)
+                {
+                    SectionWalkStatus = type == 0x01 ? UefiSectionWalkStatus.NotApplicable
+                        : sectionStopReason is null ? UefiSectionWalkStatus.Complete : UefiSectionWalkStatus.Stopped,
+                    SectionStopReason = sectionStopReason,
+                });
             }
 
             p = Align8(p + size);
         }
 
+        if (fileStopReason is null && p < fvEnd && !IsErased(data, p, fvEnd, erasedByte))
+            fileStopReason = "FFS 尾端不足基本表頭且並非抹除資料";
+
         var guidFs = new byte[16];
         Array.Copy(data, (int)pos + 0x10, guidFs, 0, 16);
         return new UefiFvInfo(index, pos, FormatGuid(guidFs), fvLen, revision,
-            files.Count, skipped, checksumMismatch, headerChecksumOk, extHeader, files);
+            files.Count, skipped, checksumMismatch, headerChecksumOk, extHeader, files)
+        { FileWalkComplete = fileStopReason is null, FileStopReason = fileStopReason };
+    }
+
+    private static bool IsErased(byte[] data, ulong start, ulong end, byte erasedByte)
+    {
+        for (ulong i = start; i < end; i++)
+            if (data[(int)i] != erasedByte) return false;
+        return true;
     }
 
     /// <summary>
@@ -249,22 +294,25 @@ public static class UefiFv
 
     [SpecRef("edk2 MdePkg/Include/Pi/PiFirmwareFile.h commit9816c5cd6d79895342b19886afc0160878b71f4c：EFI_COMMON_SECTION_HEADER2.ExtendedSize為UINT32；"
            + "GUID_DEFINED的GUID/DataOffset/Attributes接在共通表頭之後，DataOffset從區段起算；COMPRESSION為共通表頭+UINT32 UncompressedLength+UINT8 CompressionType")]
-    private static UefiFvSection[] DecodeSections(byte[] data, int start, int length)
+    private static UefiFvSection[] DecodeSections(byte[] data, int start, int length, out string? stopReason)
     {
         var sections = new List<UefiFvSection>();
         int p = start;
         int end = start + length;
-        while (p + 4 <= end)
+        stopReason = null;
+        while (p < end)
         {
+            if (end - p < 4) { stopReason = "共通區段表頭截斷"; break; }
             ulong size = (ulong)data[p] | ((ulong)data[p + 1] << 8) | ((ulong)data[p + 2] << 16);
             int headerSize = 4;
             if (size == 0xFF_FF_FF)
             {
-                if (p + 8 > end) break; // FFS3 區段需要 ExtendedSize
+                if (end - p < 8) { stopReason = "延伸區段表頭截斷"; break; }
                 size = BitConverter.ToUInt32(data, p + 4);
                 headerSize = 8;
             }
-            if (size < (ulong)headerSize || size > (ulong)(end - p)) break; // 損壞：保留已解prefix並停止
+            if (size < (ulong)headerSize) { stopReason = "區段長度小於表頭"; break; }
+            if (size > (ulong)(end - p)) { stopReason = "區段長度超出檔案"; break; }
             byte type = data[p + 3];
 
             string? extra = null;
@@ -274,10 +322,11 @@ public static class UefiFv
             else if (type == SectTypeGuidDefined)
             {
                 // 子表頭必須在本區段內，不能借用下一區段的位元組。
-                if (size < (ulong)(headerSize + 20)) break;
+                if (size < (ulong)(headerSize + 20)) { stopReason = "GUID_DEFINED 子表頭截斷"; break; }
                 var guid = new Guid(data[(p + headerSize)..(p + headerSize + 16)]);
                 ushort dataOffset = BitConverter.ToUInt16(data, p + headerSize + 16);
-                if (dataOffset < headerSize + 20 || (ulong)dataOffset > size) break;
+                if (dataOffset < headerSize + 20 || (ulong)dataOffset > size)
+                { stopReason = "GUID_DEFINED 資料位移超界"; break; }
                 payloadStart = p + dataOffset;
                 string name = guid == GuidLzmaCustomDecompress ? "LZMA 壓縮"
                     : guid == GuidCrc32GuidedSection ? "CRC32 引導"
@@ -286,7 +335,7 @@ public static class UefiFv
             }
             else if (type == SectTypeCompression)
             {
-                if (size < (ulong)(headerSize + 5)) break;
+                if (size < (ulong)(headerSize + 5)) { stopReason = "COMPRESSION 子表頭截斷"; break; }
                 uint uncomp = BitConverter.ToUInt32(data, p + headerSize);
                 byte compressionType = data[p + headerSize + 4];
                 payloadStart = p + headerSize + 5;
@@ -299,7 +348,9 @@ public static class UefiFv
 
             sections.Add(new UefiFvSection(SectionTypeName(type), size, extra,
                 (ulong)payloadStart) { CommonHeaderSize = headerSize });
-            p = (p + (int)size + 3) & ~3; // 區段以 4 位元組對齊
+            // 只略過已解區段之後的 0–3 bytes 對齊，不把其後短表頭當自然結束。
+            // 用 long 對齊，避免接近 int.MaxValue 的位移加 3 回繞。
+            p = (int)Math.Min(end, ((long)p + (long)size + 3) & ~3L);
         }
         return sections.ToArray();
     }

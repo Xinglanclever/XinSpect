@@ -101,10 +101,8 @@ public static class UefiFvFactsService
         }
         else
         {
-            int mismatch = fvs.Sum(f => f.ChecksumMismatchCount);
-            text.Append(mismatch > 0
-                ? $"。表頭校驗和：{fvs.Count - fvs.Count(f => f.ChecksumMismatchCount > 0)} 個 FV 全過、{fvs.Count(f => f.ChecksumMismatchCount > 0)} 個 FV 含不符檔案（共 {mismatch} 個，如實呈現不拒收）"
-                : "。表頭校驗和全過");
+            text.Append("。" + UefiSectionCoverage.ChecksumText(fvs));
+            text.Append("。" + UefiSectionCoverage.Read(fvs).Description);
         }
         if (chunked) text.Append("。分塊讀取（4096-byte 粒度）");
         text.Append("。結構存在與否不構成對韌體真偽的判決；壓縮區段只列出不解壓");
@@ -117,7 +115,7 @@ public static class UefiFvFactsService
     {
         var text = new StringBuilder();
         text.Append($"GUID {fv.FileSystemGuid}、長 {SizeText(fv.Length)}、修訂 {fv.Revision}、頂層 FFS 檔案 {fv.FileCount} 個");
-        if (fv.SkippedCount > 0) text.Append($"（另略過未過資料有效位元的 {fv.SkippedCount} 個）");
+        if (fv.SkippedCount > 0) text.Append($"（FFS 表頭／長度截斷或損壞，走訪早停 {fv.SkippedCount} 處）");
         text.Append(fv.HeaderChecksumOk ? "、FV 表頭校驗和過" : "、FV 表頭校驗和不符");
         if (fv.ExtHeader) text.Append("、含延伸標頭");
         if (fv.Files.Count > 0)
@@ -126,6 +124,7 @@ public static class UefiFvFactsService
             text.Append(string.Join("、", fv.Files.Take(MaxFilesInText).Select(FileLabel)));
             if (fv.Files.Count > MaxFilesInText) text.Append($" 等 {fv.Files.Count} 個");
         }
+        text.Append("。" + UefiSectionCoverage.Read([fv]).Description);
         return text.ToString();
     }
 
@@ -153,7 +152,8 @@ public static class UefiFvFactsService
         {
             string detail = $"GUID {fv.FileSystemGuid} ・ 長 {SizeText(fv.Length)} ・ 修訂 {fv.Revision} ・ 檔案 {fv.FileCount}"
                 + (fv.SkippedCount > 0 ? $" ・ 略過 {fv.SkippedCount}" : "")
-                + (fv.ChecksumMismatchCount > 0 ? $" ・ 校驗和不符 {fv.ChecksumMismatchCount}" : "");
+                + " ・ " + UefiSectionCoverage.ChecksumText([fv])
+                + " ・ " + UefiSectionCoverage.Read([fv]).Description;
             string files = fv.Files.Count == 0
                 ? "（無已生效檔案）"
                 : string.Join("、", fv.Files.Take(16).Select(FileLabel)) + (fv.Files.Count > 16 ? $" 等 {fv.Files.Count} 個" : "");
@@ -167,4 +167,53 @@ public static class UefiFvFactsService
 
     private static HardwareFact Unavailable(DateTimeOffset at, FactAvailability availability, string reason) =>
         new(CountKey, Category, "UEFI 韌體磁碟區（FV）總數", "", "", Source, FactTrustLevel.Unknown, false, at, null, availability, reason);
+}
+
+/// <summary>同一份 FV 結果的頂層區段覆蓋資訊；不重新解析或推論整張映像完整。</summary>
+internal sealed record UefiSectionCoverage(int CompleteFiles, int StoppedFiles, int UnknownFiles,
+    int RawFiles, int MissingRows, int CountMismatches, int FfsStops, int UnknownFileWalks, string StopReasons)
+{
+    public bool HasUnknown => UnknownFiles > 0 || MissingRows > 0 || CountMismatches > 0 || UnknownFileWalks > 0;
+    public bool IsComplete => !HasUnknown && StoppedFiles == 0 && FfsStops == 0;
+    public string Description
+    {
+        get
+        {
+            string detail = $"頂層區段覆蓋：完成 {CompleteFiles} 個檔案、RAW 無區段 {RawFiles} 個、"
+        + $"早停 {StoppedFiles} 個、完整度未知 {UnknownFiles} 個"
+        + (MissingRows > 0 ? $"；缺少 {MissingRows} 筆檔案明細" : "")
+        + (CountMismatches > 0 ? $"；{CountMismatches} 個 FV 的檔案計數不一致" : "")
+        + (FfsStops > 0 ? $"；FFS 容器走訪早停 {FfsStops} 處" : "")
+        + (UnknownFileWalks > 0 ? $"；{UnknownFileWalks} 個 FV 的 FFS 覆蓋未知" : "")
+        + (StopReasons.Length > 0 ? $"；停止原因：{StopReasons}" : "");
+            // 亦用於 Unknown 的理由欄：為各 consumer 的補充文字保留 512 字元契約預算。
+            return (detail.Length > 240 ? detail[..239] + "…" : detail)
+                + "。僅限已提供 FV 的頂層檔案，不保證全映像 FV 掃描完整";
+        }
+    }
+
+    public static UefiSectionCoverage Read(IReadOnlyList<UefiFvInfo> fvs)
+    {
+        var files = fvs.SelectMany(f => f.Files).ToList();
+        int complete = files.Count(f => f.SectionWalkStatus == UefiSectionWalkStatus.Complete);
+        int stopped = files.Count(f => f.SectionWalkStatus == UefiSectionWalkStatus.Stopped);
+        int raw = files.Count(f => f.SectionWalkStatus == UefiSectionWalkStatus.NotApplicable && f.TypeName == "RAW");
+        string reasons = string.Join("、", fvs.Where(f => f.FileWalkComplete == false).Select(f => f.FileStopReason)
+            .Concat(files.Where(f => f.SectionWalkStatus == UefiSectionWalkStatus.Stopped).Select(f => f.SectionStopReason))
+            .Select(r => r is { Length: > 0 } reason ? reason[..Math.Min(80, reason.Length)] : "原因未提供")
+            .Distinct(StringComparer.Ordinal).Take(3));
+        return new(complete, stopped, files.Count - complete - stopped - raw, raw,
+            fvs.Sum(f => Math.Max(0, f.FileCount - f.Files.Count)),
+            fvs.Count(f => f.FileCount != f.Files.Count),
+            fvs.Sum(f => f.SkippedCount) + fvs.Count(f => f.FileWalkComplete == false && f.SkippedCount == 0),
+            fvs.Count(f => f.FileWalkComplete is null), reasons);
+    }
+
+    public static string ChecksumText(IReadOnlyList<UefiFvInfo> fvs)
+    {
+        int fvMismatch = fvs.Count(f => !f.HeaderChecksumOk);
+        int ffsMismatch = fvs.Sum(f => f.ChecksumMismatchCount);
+        return (fvMismatch > 0 ? $"FV 表頭校驗和不符 {fvMismatch} 個（如實呈現，不拒收）" : "FV 表頭校驗和全過")
+            + "；" + (ffsMismatch > 0 ? $"FFS 表頭校驗和不符 {ffsMismatch} 個（如實呈現，不拒收）" : "已列 FFS 表頭校驗和全過");
+    }
 }
