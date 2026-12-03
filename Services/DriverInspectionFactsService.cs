@@ -105,6 +105,8 @@ public static class DriverInspectionFactsService
         text.Append($"{insp.MachineText}、{insp.SubsystemText}、{insp.Sections.Count} 個區段");
         if (insp.ImportedDlls.Count > 0)
             text.Append("；匯入 " + string.Join("、", insp.ImportedDlls.Take(4)) + (insp.ImportedDlls.Count > 4 ? " 等" : ""));
+        if (insp.TruncatedImportNames > 0)
+            text.Append($"；{insp.TruncatedImportNames} 個 DLL 名稱僅顯示前 64 字元（已確認終止）");
         if (insp.DeviceStrings.Count > 0)
             text.Append("；裝置字串 " + string.Join("、", insp.DeviceStrings.Take(3)) + (insp.DeviceStrings.Count > 3 ? " 等" : ""));
         text.Append($"；IOCTL 候選 {insp.IoctlCandidates.Count} 個");

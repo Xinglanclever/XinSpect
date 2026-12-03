@@ -42,7 +42,11 @@ public sealed record PeInspectResult(
     IReadOnlyList<PeSectionInfo> Sections,
     IReadOnlyList<string> ImportedDlls,
     IReadOnlyList<string> DeviceStrings,
-    IReadOnlyList<PeCtlCandidate> IoctlCandidates);
+    IReadOnlyList<PeCtlCandidate> IoctlCandidates)
+{
+    /// <summary>名稱已確認 NUL 終止，但顯示僅保留前 64 字元的匯入項數。</summary>
+    public int TruncatedImportNames { get; init; }
+}
 
 /// <summary>
 /// 驅動檔（.sys）的純靜態檢視：不載入驅動、不呼叫 IOCTL，只解析 PE 結構與內嵌字串。
@@ -77,6 +81,8 @@ public static class PeInspect
 
     /// <summary>匯入表條目上限；超過如實截斷。</summary>
     public const int MaxImports = 64;
+    /// <summary>每個匯入名稱的終止搜尋預算（含 NUL）；這是本機預算，不是 PE 格式長度限制。</summary>
+    public const int MaxImportNameBytes = 4096;
     /// <summary>裝置字串上限。</summary>
     public const int MaxDeviceStrings = 32;
     /// <summary>IOCTL 候選上限。</summary>
@@ -177,6 +183,7 @@ public static class PeInspect
         }
 
         var imports = new List<string>();
+        int truncatedNames = 0;
         if (importRva != 0 || importSize != 0)
         {
             if (importRva == 0 || importSize < 20) return Fail("匯入表位址或宣告長度不完整");
@@ -186,8 +193,8 @@ public static class PeInspect
                 ulong delta = 20ul * (uint)n;
                 if (delta + 20 > importSize) return Fail("匯入表宣告範圍內缺少完整終止項");
                 ulong descriptorRva = (ulong)importRva + delta;
-                if (descriptorRva > uint.MaxValue) return Fail("匯入描述符RVA越界");
-                int descOff = RvaToFile(sections, (uint)descriptorRva, data.Length, 20) ?? -1;
+                if (descriptorRva + 20 > (ulong)uint.MaxValue + 1) return Fail("匯入描述符RVA越界");
+                int descOff = RvaToFile(sections, (uint)descriptorRva, data.Length, 20)?.Offset ?? -1;
                 if (descOff < 0) return Fail("匯入描述符未完整位於檔案區段內");
                 uint lookupRva = BitConverter.ToUInt32(data, descOff);
                 uint stamp = BitConverter.ToUInt32(data, descOff + 4);
@@ -196,9 +203,18 @@ public static class PeInspect
                 uint firstThunk = BitConverter.ToUInt32(data, descOff + 16);
                 if ((lookupRva | stamp | forwarder | nameRva | firstThunk) == 0) break;
                 if (nameRva == 0) return Fail("非空匯入描述符缺少DLL名稱RVA");
-                int nameOff = RvaToFile(sections, nameRva, data.Length) ?? -1;
-                if (nameOff < 0) return Fail("匯入DLL名稱RVA未對映到檔案");
-                imports.Add(ReadAsciiZ(data, nameOff, 64));
+                var nameWindow = RvaToFile(sections, nameRva, data.Length);
+                if (nameWindow is null) return Fail("匯入DLL名稱RVA未對映到唯一檔案區段");
+                var (nameOff, readable) = nameWindow.Value;
+                int budget = Math.Min(readable, MaxImportNameBytes);
+                int end = Array.IndexOf(data, (byte)0, nameOff, budget);
+                if (end < 0) return Fail(readable > budget
+                    ? "匯入DLL名稱終止搜尋超出本版4096-byte預算"
+                    : "匯入DLL名稱在唯一raw視窗內缺少NUL終止");
+                // 先驗證完整名稱的有界終止，再套顯示上限；不能把 64 字元當格式長度上限。
+                int length = end - nameOff;
+                imports.Add(ReadAsciiZ(data, nameOff, Math.Min(length, 64)));
+                if (length > 64) truncatedNames++;
             }
         }
 
@@ -208,27 +224,41 @@ public static class PeInspect
         var (deviceStrings, ioctlCandidates) = signals.Value;
 
         return new PeInspectResult(true, null, MachineText(machine), SubsystemText(subsystem), timeStamp,
-            sections, imports, deviceStrings, ioctlCandidates);
+            sections, imports, deviceStrings, ioctlCandidates) { TruncatedImportNames = truncatedNames };
     }
 
     private static PeInspectResult Fail(string reason) =>
         new(false, reason, "", "", 0, [], [], [], []);
 
     // fileLength 由呼叫端傳入（data.Length）：換算結果必須整段落在檔案內，否則如實回 null。
-    private static int? RvaToFile(IReadOnlyList<PeSectionInfo> sections, uint rva, int fileLength, int needed = 1)
+    private static (int Offset, int Readable)? RvaToFile(
+        IReadOnlyList<PeSectionInfo> sections, uint rva, int fileLength, int needed = 1)
     {
+        if (needed < 1 || (ulong)rva + (uint)needed > (ulong)uint.MaxValue + 1) return null;
+        PeSectionInfo? owner = null;
         foreach (var s in sections)
         {
-            if (!s.ContainsRva(rva) || s.RawPointer == 0) continue;
-            // 全程 long 算術：PointerToRawData 近 uint.MaxValue 時 (int) 會轉負、
-            // uint 差值也可能超出 int 域——畸形 .sys 不得以負位移漏過任何下游守衛。
-            long delta = (long)rva - s.VirtualAddress;   // ContainsRva 已保證 ≥ 0
-            if (needed < 1 || delta + needed > s.RawSize) return null; // 完整讀取須由同一raw區段支撐
-            long offset = (long)s.RawPointer + delta;
-            if (offset < 0 || offset > fileLength - needed) return null;
-            return (int)offset;
+            uint size = Math.Max(s.VirtualSize, s.RawSize);
+            if (size == 0) continue;
+            ulong end = (ulong)s.VirtualAddress + size;
+            // 連 virtual-only 的重疊也屬歧義；不能依 section 表順序選一份資料。
+            if (end <= rva || s.VirtualAddress >= (ulong)rva + (uint)needed) continue;
+            if (owner is not null || !s.ContainsRva(rva)) return null;
+            owner = s;
         }
-        return null;
+        if (owner is null || owner.RawPointer == 0) return null;
+        long delta = (long)rva - owner.VirtualAddress;
+        if (delta + needed > owner.RawSize) return null;
+        long offset = (long)owner.RawPointer + delta;
+        if (offset > fileLength - needed) return null;
+        long readable = Math.Min((long)owner.RawSize - delta, fileLength - offset);
+        readable = Math.Min(readable, (long)uint.MaxValue + 1 - rva);
+        // 名稱的可讀視窗也要在下一個 RVA 重疊開始前結束，不能只驗首 byte。
+        foreach (var s in sections)
+            if (!ReferenceEquals(s, owner) && Math.Max(s.VirtualSize, s.RawSize) > 0
+                && s.VirtualAddress > rva)
+                readable = Math.Min(readable, (long)s.VirtualAddress - rva);
+        return ((int)offset, (int)readable);
     }
 
     /// <returns>區段原始範圍越出檔案（畸形 .sys）時回 null，呼叫端轉 Fail；其餘回訊號組。</returns>

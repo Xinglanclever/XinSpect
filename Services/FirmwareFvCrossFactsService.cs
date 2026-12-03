@@ -41,16 +41,25 @@ public static class FirmwareFvCrossFactsService
     public const string CrossKey = "fw.fv.cross";
 
     public static HardwareFact Collect(DateTimeOffset at, IReadOnlyList<UefiFvInfo>? fvs)
+        => Collect(at, fvs, null);
+
+    internal static HardwareFact Collect(DateTimeOffset at, IReadOnlyList<UefiFvInfo>? fvs, UefiFvScanResult? scan)
     {
         if (fvs is null)
             return Unavailable(at, FactAvailability.NotSupported,
                 "沒有 FV 走訪結果——本服務沿用 UefiFvFactsService 那次解析的輸出，**不自己讀 SPI 快閃**"
                 + "（同一份讀取只許一個答案）；連同 ufv.* 那組一起缺源");
 
-        if (fvs.Count == 0)
+        if (fvs.Count == 0 && scan?.ScanComplete == true)
             return Unavailable(at, FactAvailability.NotApplicable,
-                "**BIOS 區內沒有可辨識的 _FVH 標記**——這是解析後的答案（可能整顆壓縮或非 FV 佈局），"
+                "頂層對齊掃描範圍沒有可辨識的 _FVH 標記——這是解析後的答案（可能整顆壓縮或非 FV 佈局），"
                 + "與「沒有走訪」是不同的斷言；不猜");
+        if (fvs.Count == 0)
+        {
+            string reason = scan?.Description ?? "未提供頂層 FV 掃描覆蓋；空清單無法證明沒有 _FVH 標記";
+            return new(CrossKey, Category, "FV／FFS 分解對照", "未取得可分解的 FV。" + reason, "檔",
+                Source, FactTrustLevel.Unknown, false, at, null, FactAvailability.Unknown, reason);
+        }
 
         int totalFiles = fvs.Sum(f => f.Files.Count);
         int named = fvs.Sum(f => f.Files.Count(x => x.UiName is not null));
@@ -78,9 +87,12 @@ public static class FirmwareFvCrossFactsService
             + "（**那是本專案的界線**：解壓需要壓縮引擎、遞迴需要第二輪走訪，都不是解析失敗）；"
             + (named > 0 ? $"具 UI 名 {named} 個、僅以 GUID 呈現 {guidOnly} 個" : $"全數僅以 GUID 呈現")
             + "；" + UefiSectionCoverage.ChecksumText(fvs)
-            + (skipped > 0 ? $"；FFS 表頭／長度截斷或損壞而略過 {skipped} 個（早停位置）" : ""),
-            "檔", Source, FactTrustLevel.Measured, false, at, totalFiles,
-            FactAvailability.Present, null);
+            + (skipped > 0 ? $"；FFS 表頭／長度截斷或損壞而略過 {skipped} 個（早停位置）" : "")
+            + (scan is not null ? "；" + scan.Description : ""),
+            "檔", Source, scan?.ScanComplete == false ? FactTrustLevel.Unknown : FactTrustLevel.Measured,
+            false, at, scan?.ScanComplete == false ? null : totalFiles,
+            scan?.ScanComplete == false ? FactAvailability.Unknown : FactAvailability.Present,
+            scan?.ScanComplete == false ? scan.Description : null);
     }
 
     private static HardwareFact Unavailable(DateTimeOffset at, FactAvailability availability, string reason)

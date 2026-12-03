@@ -39,9 +39,13 @@ public class FirmwareFvCrossFactsTests
     [Fact]
     public void 沒有FVH標記是不適用不是錯誤()
     {
-        var fact = FirmwareFvCrossFactsService.Collect(At, []);
+        var facts = UefiFvFactsService.CollectFromBytes(new byte[0x1000], false, At);
+        var fact = Assert.Single(facts, f => f.Key == FirmwareFvCrossFactsService.CrossKey);
         Assert.Equal(FactAvailability.NotApplicable, fact.Availability);
         Assert.Contains("沒有可辨識的 _FVH 標記", fact.UnavailableReason);
+        var legacy = FirmwareFvCrossFactsService.Collect(At, []);
+        Assert.Equal(FactAvailability.Unknown, legacy.Availability); Assert.Null(legacy.NumericValue);
+        Assert.NotEmpty(legacy.Value); Assert.Contains("空清單無法證明", legacy.UnavailableReason);
     }
 
     [Fact]

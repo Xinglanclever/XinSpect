@@ -179,6 +179,91 @@ public sealed class PeDirectoryBoundsTruthTests
         Assert.Equal(FactAvailability.Unknown, facts.Single(f => f.Key == UefiPeModuleFactsService.CountKey).Availability);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void DLL_name_needs_its_own_NUL_inside_the_mapped_raw_window(bool wide, bool overlay)
+    {
+        var image = Image(wide); W32(image, Raw + 44, Va + 255); image[Raw + 255] = (byte)'A';
+        if (overlay) Encoding.ASCII.GetBytes(".dll\0").CopyTo(image, Raw + 256);
+        else Array.Resize(ref image, Raw + 256);
+        Rejected(image, "raw視窗內缺少NUL");
+        var driver = DriverInspectionFactsService.Collect(DateTimeOffset.UnixEpoch,
+            [new KernelModuleEntry("D:/Fixture/driver.sys", null, "fixture")], _ => image);
+        var fact = driver.Single(f => f.Key == "drvinsp.0.summary");
+        Assert.Equal(FactAvailability.ReadError, fact.Availability); Assert.Null(fact.NumericValue);
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(false, 63)]
+    [InlineData(false, 64)]
+    [InlineData(false, 65)]
+    [InlineData(false, 127)]
+    [InlineData(false, 4095)]
+    [InlineData(true, 1)]
+    [InlineData(true, 63)]
+    [InlineData(true, 64)]
+    [InlineData(true, 65)]
+    [InlineData(true, 127)]
+    [InlineData(true, 4095)]
+    public void NUL_search_and_display_caps_are_separate_and_section_names_can_use_all_eight_bytes(bool wide, int length)
+    {
+        var image = Image(wide, rawSize: length + 129);
+        Encoding.ASCII.GetBytes(new string('A', length) + '\0').CopyTo(image, Raw + 128);
+        Encoding.ASCII.GetBytes("ABCDEFGH").CopyTo(image, Opt + (wide ? 128 : 112));
+        var original = image.ToArray(); var r = PeInspect.Inspect(image);
+        Assert.True(r.Parsed, r.ParseError); Assert.Equal("ABCDEFGH", Assert.Single(r.Sections).Name);
+        Assert.Equal(new string('A', Math.Min(64, length)), Assert.Single(r.ImportedDlls));
+        Assert.Equal(length > 64 ? 1 : 0, r.TruncatedImportNames); Assert.Equal(original, image);
+        var driver = DriverInspectionFactsService.Collect(DateTimeOffset.UnixEpoch,
+            [new KernelModuleEntry("D:/Fixture/driver.sys", null, "fixture")], _ => image);
+        Assert.Equal(length > 64, driver.Single(f => f.Key == "drvinsp.0.summary").Value.Contains("僅顯示前 64 字元"));
+    }
+
+    [Fact]
+    public void Name_scan_budget_does_not_mislabel_a_long_unvisited_name_as_a_format_limit()
+    {
+        var image = Image(true, rawSize: 8192);
+        Encoding.ASCII.GetBytes(new string('A', 4096) + '\0').CopyTo(image, Raw + 128);
+        Rejected(image, "本版4096-byte預算");
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(3, false)]
+    [InlineData(4, false)]
+    [InlineData(5, false)]
+    [InlineData(6, true)]
+    [InlineData(7, true)]
+    [InlineData(8, true)]
+    public void Used_RVA_ambiguity_is_rejected_in_both_section_orders_including_virtual_only_conflicts(int shape, bool valid)
+    {
+        var image = Image(true); Array.Resize(ref image, 0x500); W16(image, Pe + 6, 2);
+        int first = Opt + 128, second = first + 40;
+        Array.Copy(image, first, image, second, 40); Array.Copy(image, Raw, image, 0x400, 256);
+        Encoding.ASCII.GetBytes("other.dll\0").CopyTo(image, 0x480); W32(image, second + 20, 0x400);
+        if (shape == 1) { W32(image, second + 16, 0); W32(image, second + 20, 0); }
+        if (shape == 2) W32(image, second + 12, Va + 40); // descriptor 的後半，不只首 byte
+        if (shape == 3) W32(image, second + 12, Va + 52); // 第二個全零 descriptor
+        if (shape == 4) W32(image, second + 12, Va + 128);
+        if (shape == 5) W32(image, second + 12, Va + 130); // 名稱中途才開始歧義
+        if (shape == 6) { W32(image, second + 12, Va + 0x1000); W32(image, second + 20, Raw); } // raw alias，RVA 唯一
+        if (shape == 7) W32(image, second + 12, Va + 192); // 未使用的重疊不影響本次讀取
+        if (shape == 8) { W32(image, second + 8, 0); W32(image, second + 16, 0); }
+        for (int order = 0; order < 2; order++)
+        {
+            var r = PeInspect.Inspect(image); Assert.Equal(valid, r.Parsed);
+            if (valid) Assert.Equal("driver.dll", Assert.Single(r.ImportedDlls));
+            else { Assert.NotEmpty(r.ParseError!); Assert.Empty(r.ImportedDlls); }
+            var header = image[first..(first + 40)]; Array.Copy(image, second, image, first, 40); header.CopyTo(image, second);
+        }
+    }
+
     private static void Rejected(byte[] image, string reason)
     {
         var r = PeInspect.Inspect(image); Assert.False(r.Parsed); Assert.Contains(reason, r.ParseError);

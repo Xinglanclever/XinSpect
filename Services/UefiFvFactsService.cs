@@ -66,10 +66,11 @@ public static class UefiFvFactsService
     /// <summary>從已讀回的 BIOS 區內容產出事實；讀取通路與解析分離，測試不必碰真驅動。</summary>
     internal static IReadOnlyList<HardwareFact> CollectFromBytes(byte[] biosBytes, bool chunked, DateTimeOffset at)
     {
-        var fvs = UefiFv.DecodeFvs(biosBytes);
+        var scan = UefiFv.DecodeFvsDetailed(biosBytes);
+        var fvs = scan.Volumes;
         var facts = new List<HardwareFact>(Math.Min(fvs.Count, MaxFacts - 1) + 1)
         {
-            CountFact(fvs, biosBytes, chunked, at),
+            CountFact(scan, biosBytes, chunked, at),
         };
         foreach (var fv in fvs.Take(MaxFacts - 1))
             facts.Add(new HardwareFact(
@@ -87,19 +88,21 @@ public static class UefiFvFactsService
         facts.AddRange(UefiSectionTreeFactsService.Collect(at, fvs));
         // U10-FW-0050（第 270 輪）：FV/FFS 分解現況對照——同一份 fvs 的第三個消費者，
         // 不重讀 SPI；「分解過」與「只列不解」的界線寫在服務裡。
-        facts.Add(FirmwareFvCrossFactsService.Collect(at, fvs));
+        facts.Add(FirmwareFvCrossFactsService.Collect(at, fvs, scan));
         return facts;
     }
 
-    private static HardwareFact CountFact(IReadOnlyList<UefiFvInfo> fvs, byte[] biosBytes, bool chunked, DateTimeOffset at)
+    private static HardwareFact CountFact(UefiFvScanResult scan, byte[] biosBytes, bool chunked, DateTimeOffset at)
     {
+        var fvs = scan.Volumes;
         var text = new StringBuilder();
         text.Append($"BIOS 區 {SizeText((ulong)biosBytes.Length)} 內辨識出 {fvs.Count} 個韌體磁碟區（FV）");
-        if (fvs.Count == 0)
+        text.Append("。" + scan.Description);
+        if (fvs.Count == 0 && scan.ScanComplete)
         {
             text.Append("。未找到可辨識的 _FVH 標記——BIOS 區可能是整顆壓縮映像或非 FV 佈局；如實回 0，不猜");
         }
-        else
+        else if (fvs.Count > 0)
         {
             text.Append("。" + UefiSectionCoverage.ChecksumText(fvs));
             text.Append("。" + UefiSectionCoverage.Read(fvs).Description);
@@ -108,7 +111,10 @@ public static class UefiFvFactsService
         text.Append("。結構存在與否不構成對韌體真偽的判決；壓縮區段只列出不解壓");
 
         return new HardwareFact(CountKey, Category, "UEFI 韌體磁碟區（FV）總數", text.ToString(), "",
-            Source, FactTrustLevel.Measured, false, at, fvs.Count);
+            Source, scan.ScanComplete ? FactTrustLevel.Measured : FactTrustLevel.Unknown, false, at,
+            scan.ScanComplete ? fvs.Count : null,
+            scan.ScanComplete ? FactAvailability.Present : FactAvailability.Unknown,
+            scan.ScanComplete ? null : scan.Description);
     }
 
     private static string SummaryText(UefiFvInfo fv)
@@ -146,14 +152,16 @@ public static class UefiFvFactsService
         var (bytes, _, _) = SpiFlashHashService.ReadRange(mmio, map.MappedBase + biosOffset, biosLength);
         if (bytes is null) return [];
 
-        var fvs = UefiFv.DecodeFvs(bytes);
+        var scan = UefiFv.DecodeFvsDetailed(bytes);
+        var fvs = scan.Volumes;
         var rows = new List<UefiFvRow>(fvs.Count);
         foreach (var fv in fvs)
         {
             string detail = $"GUID {fv.FileSystemGuid} ・ 長 {SizeText(fv.Length)} ・ 修訂 {fv.Revision} ・ 檔案 {fv.FileCount}"
                 + (fv.SkippedCount > 0 ? $" ・ 略過 {fv.SkippedCount}" : "")
                 + " ・ " + UefiSectionCoverage.ChecksumText([fv])
-                + " ・ " + UefiSectionCoverage.Read([fv]).Description;
+                + " ・ " + UefiSectionCoverage.Read([fv]).Description
+                + " ・ " + scan.Description;
             string files = fv.Files.Count == 0
                 ? "（無已生效檔案）"
                 : string.Join("、", fv.Files.Take(16).Select(FileLabel)) + (fv.Files.Count > 16 ? $" 等 {fv.Files.Count} 個" : "");

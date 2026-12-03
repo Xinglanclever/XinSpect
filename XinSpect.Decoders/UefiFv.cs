@@ -43,6 +43,17 @@ public sealed record UefiFvInfo(
     public string? FileStopReason { get; init; }
 }
 
+/// <summary>僅限輸入位元組的 8-byte 對齊頂層候選；不代表巢狀 FV 或 FFS 內容完整。</summary>
+public sealed record UefiFvScanResult(IReadOnlyList<UefiFvInfo> Volumes, bool ScanComplete,
+    int CandidatesSeen, ulong? StopOffset, string? StopReason)
+{
+    public string Description => ScanComplete
+        ? "頂層 FV 候選掃描完成（8-byte 對齊；已辨識 FV 內部不重掃）"
+        : $"頂層 FV 候選掃描早停於 0x{StopOffset:X}；已見 {CandidatesSeen} 個候選、保留 {Volumes.Count} 個 FV；"
+            + (StopReason is { Length: > 0 } reason ? reason[..Math.Min(160, reason.Length)] : "原因未知")
+            + "；後續未掃描，總數未知";
+}
+
 /// <summary>
 /// UEFI 韌體磁碟區（FV）與 FFS 檔案／區段的純解碼器：輸入一段唯讀讀回的內容（BIOS 區或使用者提供的映像），
 /// 輸出可導覽的 FV → FFS 檔案 → 區段樹（GUID、型別、位移、大小）。
@@ -140,18 +151,26 @@ public static class UefiFv
     /// </summary>
     [SpecRef("UEFI PI Specification, Vol. 3, §2.1.1 EFI_FIRMWARE_VOLUME_HEADER（ZeroVector/FileSystemGuid/FvLength/Signature/Attributes/HeaderLength/Checksum/ExtHeaderOffset/BlockMap；"
            + "Checksum 欄使標頭所有 u16 總和為 0）；§2.1.2 EFI_FIRMWARE_VOLUME_EXT_HEADER（FvName＋ExtHeaderSize，檔案從延伸標頭之後開始）")]
-    public static IReadOnlyList<UefiFvInfo> DecodeFvs(byte[] data)
+    public static IReadOnlyList<UefiFvInfo> DecodeFvs(byte[] data) => DecodeFvsDetailed(data).Volumes;
+
+    /// <summary>8-byte 對齊的頂層 FV 候選掃描；保留 prefix 與早停，不掃描已辨識 FV 內部的巢狀內容。</summary>
+    [SpecRef("UEFI PI Specification Vol.3 §2.1.1 EFI_FIRMWARE_VOLUME_HEADER：Signature @0x28、FvLength、HeaderLength；本版保守停止於無效候選，不恢復掃描")]
+    public static UefiFvScanResult DecodeFvsDetailed(byte[] data)
     {
         var result = new List<UefiFvInfo>();
         ulong pos = 0;
         int index = 0;
-        while (pos + 0x40 <= (ulong)data.Length)
+        int candidates = 0;
+        while (pos + 0x2C <= (ulong)data.Length)
         {
             if (BitConverter.ToUInt32(data, (int)pos + 0x28) != FvhSignature)
             {
                 pos += 8; // FV 以 8 位元組對齊；掃描也以 8 為步長
                 continue;
             }
+            candidates++;
+            if (pos + 0x40 > (ulong)data.Length)
+                return new(result, false, candidates, pos, "_FVH 候選的基本表頭截斷");
 
             ulong fvLen = BitConverter.ToUInt64(data, (int)pos + 0x20);
             int headerLength = BitConverter.ToUInt16(data, (int)pos + 0x30);
@@ -159,15 +178,14 @@ public static class UefiFv
             // 不滿足就是標記巧合或結構損壞，停在這裡如實收場，不繼續漫遊。
             if (headerLength < 0x40 || pos + (ulong)headerLength > (ulong)data.Length ||
                 fvLen < (ulong)headerLength || fvLen > (ulong)data.Length - pos)
-                break;
+                return new(result, false, candidates, pos, "_FVH 候選的表頭或磁碟區長度無效／超出輸入");
 
             var fvs = ParseFv(data, pos, index);
-            if (fvs is null) break;
             result.Add(fvs);
             index++;
             pos = Align8(pos + fvLen);
         }
-        return result;
+        return new(result, true, candidates, null, null);
     }
 
     private static UefiFvInfo ParseFv(byte[] data, ulong pos, int index)

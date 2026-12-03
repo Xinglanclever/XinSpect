@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using Xunit;
 
 namespace XinSpect.Tests;
@@ -161,6 +162,76 @@ public class UefiFvTests
         Assert.Equal((ulong)0, fvs[0].Offset);
         Assert.Equal(1, fvs[1].Index);
         Assert.Equal((ulong)(fvA.Length + gap), fvs[1].Offset);
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    [InlineData(2, true)]
+    [InlineData(3, false)]
+    [InlineData(3, true)]
+    [InlineData(4, false)]
+    [InlineData(4, true)]
+    public void 外層候選早停保留前段但不能發布完整總數或沒有標記(int shape, bool withPrefix)
+    {
+        var valid = BuildFv([FfsFile("9B680FCE-AD6B-4F3A-B60B-F59899003443", 7, [UiSection("Preserved")])]);
+        byte[] prefix = withPrefix ? valid : [];
+        var bad = new byte[shape == 4 ? 0x2C : 0x40];
+        BitConverter.GetBytes(UefiFv.FvhSignature).CopyTo(bad, 0x28);
+        BitConverter.GetBytes(shape == 2 ? ulong.MaxValue : shape == 1 ? 0x3Ful : 0x40ul).CopyTo(bad, 0x20);
+        if (shape != 4) BitConverter.GetBytes((ushort)(shape == 0 ? 0x20 : shape == 3 ? 0xFFFF : 0x40)).CopyTo(bad, 0x30);
+        byte[] image = shape == 4 ? [.. prefix, .. bad] : [.. prefix, .. bad, .. valid];
+        var original = image.ToArray(); var scan = UefiFv.DecodeFvsDetailed(image);
+        Assert.False(scan.ScanComplete); Assert.Equal((ulong)prefix.Length, scan.StopOffset);
+        Assert.Equal(withPrefix ? 2 : 1, scan.CandidatesSeen);
+        Assert.Equal(withPrefix ? 1 : 0, scan.Volumes.Count);
+        Assert.Equal(scan.Volumes.Count, UefiFv.DecodeFvs(image).Count); Assert.Equal(original, image);
+        if (withPrefix) Assert.Equal("Preserved", Assert.Single(Assert.Single(scan.Volumes).Files).UiName);
+        Assert.Contains("後續未掃描", scan.Description); Assert.NotEmpty(scan.StopReason!);
+        var facts = UefiFvFactsService.CollectFromBytes(image, true, At);
+        foreach (var key in new[] { UefiFvFactsService.CountKey, FirmwareFvCrossFactsService.CrossKey })
+        {
+            var fact = Assert.Single(facts, f => f.Key == key);
+            Assert.Equal(FactAvailability.Unknown, fact.Availability); Assert.Null(fact.NumericValue);
+            Assert.Equal(FactTrustLevel.Unknown, fact.Trust); Assert.NotEmpty(fact.Value);
+            Assert.InRange(fact.UnavailableReason!.Length, 1, 512);
+            Assert.DoesNotContain("未找到可辨識", fact.Value);
+        }
+        Assert.Equal(withPrefix, facts.Any(f => f.Key == "ufv.fv.0.summary" && f.Value.Contains("Preserved")));
+        using var json = JsonDocument.Parse(HardwareSnapshotService.ToJson(HardwareSnapshotService.Create("3.36", facts, false)));
+        foreach (var key in new[] { UefiFvFactsService.CountKey, FirmwareFvCrossFactsService.CrossKey })
+        {
+            var item = Assert.Single(json.RootElement.GetProperty("facts").EnumerateArray(), f => f.GetProperty("key").GetString() == key);
+            Assert.Equal("Unknown", item.GetProperty("availability").GetString());
+            Assert.Equal(JsonValueKind.Null, item.GetProperty("numericValue").ValueKind);
+            Assert.False(string.IsNullOrWhiteSpace(item.GetProperty("value").GetString()));
+        }
+    }
+
+    [Fact]
+    public void 詳細掃描區分無候選與已解析空FV並保留舊API結果()
+    {
+        foreach (int length in new[] { 0, 43, 44, 63, 64, 4096 })
+        {
+            var scan = UefiFv.DecodeFvsDetailed(new byte[length]);
+            Assert.True(scan.ScanComplete); Assert.Equal(0, scan.CandidatesSeen); Assert.Empty(scan.Volumes);
+            Assert.Null(scan.StopOffset); Assert.Null(scan.StopReason);
+            var facts = UefiFvFactsService.CollectFromBytes(new byte[length], false, At);
+            var count = Assert.Single(facts, f => f.Key == UefiFvFactsService.CountKey);
+            Assert.Equal(FactAvailability.Present, count.Availability); Assert.Equal(0, count.NumericValue);
+            Assert.Equal(FactAvailability.NotApplicable, Assert.Single(facts, f => f.Key == FirmwareFvCrossFactsService.CrossKey).Availability);
+        }
+        byte[] image = [.. BuildFv([]), .. new byte[16], .. BuildFv([])];
+        var complete = UefiFv.DecodeFvsDetailed(image);
+        Assert.True(complete.ScanComplete); Assert.Equal(2, complete.CandidatesSeen); Assert.Equal(2, complete.Volumes.Count);
+        var all = UefiFvFactsService.CollectFromBytes(image, false, At);
+        Assert.Equal(2, all.Single(f => f.Key == UefiFvFactsService.CountKey).NumericValue);
+        var cross = all.Single(f => f.Key == FirmwareFvCrossFactsService.CrossKey);
+        Assert.Equal(FactAvailability.Present, cross.Availability); Assert.Equal(0, cross.NumericValue);
+        Assert.Null(cross.UnavailableReason);
     }
     [Fact]
     public void GUID_DEFINED區段_標出引擎名與資料位移_不解壓()
