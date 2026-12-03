@@ -25,7 +25,8 @@ public partial class Oscilloscope : UserControl
     private bool _built;
     private readonly Line[] _hGrid = new Line[5];
     private readonly Line[] _vGrid = new Line[9];
-    private Polyline _trace = null!;
+    private System.Windows.Shapes.Path _trace = null!;
+    private System.Windows.Shapes.Path _isolated = null!;
     private SolidColorBrush _traceBrush = null!;
     private SolidColorBrush _gridBrush = null!;
     private SolidColorBrush _plateBrush = null!;
@@ -105,7 +106,7 @@ public partial class Oscilloscope : UserControl
         for (int i = 0; i < _vGrid.Length; i++) { _vGrid[i] = new Line { Stroke = _gridBrush, StrokeThickness = 1 }; GridLines.Children.Add(_vGrid[i]); }
 
         _traceBrush = new SolidColorBrush();
-        _trace = new Polyline
+        _trace = new System.Windows.Shapes.Path
         {
             Stroke = _traceBrush,
             StrokeThickness = 1.8,
@@ -114,6 +115,8 @@ public partial class Oscilloscope : UserControl
             Effect = new DropShadowEffect { BlurRadius = 8, ShadowDepth = 0, Opacity = 0.9 },
         };
         Plot.Children.Add(_trace);
+        _isolated = new System.Windows.Shapes.Path { Fill = _traceBrush };
+        Plot.Children.Add(_isolated);
 
         _beamBrush = new SolidColorBrush();
         _beamXf = new TranslateTransform();
@@ -158,7 +161,7 @@ public partial class Oscilloscope : UserControl
 
         double w = ActualWidth, h = ActualHeight;
         bool tooSmall = w < 8 || h < 8;
-        _trace.Visibility = _beam.Visibility = tooSmall ? Visibility.Collapsed : Visibility.Visible;
+        _trace.Visibility = _isolated.Visibility = _beam.Visibility = tooSmall ? Visibility.Collapsed : Visibility.Visible;
         if (tooSmall) return;
 
         if (w != _lastW || h != _lastH)
@@ -170,34 +173,50 @@ public partial class Oscilloscope : UserControl
 
         ValueText.Text = History?.CurrentText ?? "";
 
-        var data = History?.Snapshot();
+        var data = History?.SnapshotObservations();
         // 與 HistoryGraph 同一原則：完全沒讀到的項目不畫波形，避免 0 值直線被當成量測結果
-        if (data is null || data.Length < 2 || History?.HasData != true)
-        { _trace.Visibility = _beam.Visibility = Visibility.Collapsed; return; }
+        if (data is null || data.Length == 0 || !data.Any(v => v.HasValue))
+        {
+            _trace.Data = new PathGeometry();
+            _isolated.Data = new GeometryGroup();
+            _trace.Visibility = _isolated.Visibility = _beam.Visibility = Visibility.Collapsed;
+            return;
+        }
 
-        double max = History!.FixedMax ?? 0, min = 0;
+        double max = History!.FixedMax is double fixedMax && double.IsFinite(fixedMax) && fixedMax > 0 ? fixedMax : 0, min = 0;
         if (max <= 0)
         {
             max = double.MinValue;
-            foreach (var v in data) { if (v > max) max = v; if (v < min) min = v; }
-            if (max <= min) max = min + 1;
+            foreach (var value in data) if (value is double v) { if (v > max) max = v; if (v < min) min = v; }
+            if (max <= min) max = min < 0 ? 0 : 1;
             double span = max - min;
-            max += span * 0.12; min -= span * 0.12;          // 上下留白，波形不貼邊
+            if (double.IsFinite(span))
+            {
+                double upper = max + span * 0.12, lower = min - span * 0.12;
+                if (double.IsFinite(upper)) max = upper;
+                if (double.IsFinite(lower)) min = lower; // 上下留白，波形不貼邊
+            }
         }
-        double range = max - min; if (range <= 0) range = 1;
+        // Scale before subtracting so opposite finite extremes cannot overflow the axis range.
+        double scale = Math.Max(Math.Abs(max), Math.Abs(min));
+        double scaledMin = min / scale, range = max / scale - scaledMin;
 
         const double pad = 20;
         double plotH = Math.Max(1, h - pad - 6);
         double n = data.Length;
-        double X(int i) => w * i / (n - 1);
-        double Y(double v) => pad + plotH - Math.Clamp((v - min) / range, 0, 1) * plotH;
+        double X(int i) => n == 1 ? w : w * i / (n - 1);
+        double Y(double v) => pad + plotH - Math.Clamp((v / scale - scaledMin) / range, 0, 1) * plotH;
 
-        var pts = new PointCollection(data.Length);
-        for (int i = 0; i < data.Length; i++) pts.Add(new Point(X(i), Y(data[i])));
-        _trace.Points = pts;
-
-        var last = pts[^1];
-        _beamXf.X = last.X - 3;
-        _beamXf.Y = last.Y - 3;
+        var paths = HistoryPlotGeometry.Build(data, X, Y, h);
+        _trace.Data = paths.Trace;
+        _isolated.Data = paths.Isolated;
+        _trace.Visibility = paths.Trace.Figures.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _isolated.Visibility = paths.Isolated.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _beam.Visibility = paths.Latest.HasValue ? Visibility.Visible : Visibility.Collapsed;
+        if (paths.Latest is Point last)
+        {
+            _beamXf.X = last.X - 3;
+            _beamXf.Y = last.Y - 3;
+        }
     }
 }

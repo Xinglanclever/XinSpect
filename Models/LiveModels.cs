@@ -10,11 +10,12 @@ namespace XinSpect;
 /// 「沒讀到」與「量到 0」在此嚴格分開：<see cref="Push(double?)"/> 傳入 <c>null</c>（或 NaN／±∞）
 /// 代表本機沒有這顆感測器或本輪讀取失敗，該點<b>不計入</b>最小／平均／最大，數值文字顯示「—」。
 /// 若不這麼做，沒有溫度感測器的機器會在畫面上看到「0 °C」與一條貼底的直線——那是假數字，不是量測結果。
-/// 緩衝本身仍存 0，是為了讓走勢圖的時間軸保持等距（NaN 會讓幾何運算失效）；圖層則在
-/// <see cref="HasData"/> 為 false 時整段隱藏，不畫出那條 0 值線。
+/// 舊 <see cref="Snapshot"/> 保留 0 缺值編碼以維持相容；圖層使用
+/// <see cref="SnapshotObservations"/> 保留每一格的有效性與等距時間軸，在缺值處斷線。
 /// </remarks>
 public sealed class MetricHistory : ObservableObject
 {
+    private readonly object _sync = new();
     private readonly double[] _buf;
     private readonly bool[] _real;  // 對應 _buf 各格是否為真實讀值
     private int _count;
@@ -59,35 +60,39 @@ public sealed class MetricHistory : ObservableObject
     /// <summary>推入一筆讀值。<c>null</c>／NaN／±∞ 一律視為「沒讀到」，不計入統計。</summary>
     public void Push(double? value)
     {
-        bool real = value is double raw && !double.IsNaN(raw) && !double.IsInfinity(raw);
-        double v = real ? value!.Value : 0;
-
-        _buf[_head] = v;
-        _real[_head] = real;
-        _head = (_head + 1) % Capacity;
-        if (_count < Capacity) _count++;
-
-        Current = v;
-        _lastReal = real;
-
-        // 統計只看真實讀值：沒讀到的點既不拉低最小值，也不稀釋平均
-        double min = double.MaxValue, max = double.MinValue, sum = 0;
-        int n = 0;
-        for (int i = 0; i < _count; i++)
+        lock (_sync)
         {
-            int slot = (_head - _count + i + Capacity) % Capacity;
-            if (!_real[slot]) continue;
-            double s = _buf[slot];
-            if (s < min) min = s;
-            if (s > max) max = s;
-            sum += s;
-            n++;
-        }
-        _measured = n;
-        Min = n > 0 ? min : 0;
-        Max = n > 0 ? max : 0;
-        Avg = n > 0 ? sum / n : 0;
+            bool real = value is double raw && !double.IsNaN(raw) && !double.IsInfinity(raw);
+            double v = real ? value!.Value : 0;
 
+            _buf[_head] = v;
+            _real[_head] = real;
+            _head = (_head + 1) % Capacity;
+            if (_count < Capacity) _count++;
+
+            Current = v;
+            _lastReal = real;
+
+            // 統計只看真實讀值：沒讀到的點既不拉低最小值，也不稀釋平均
+            double min = double.MaxValue, max = double.MinValue, sum = 0;
+            int n = 0;
+            for (int i = 0; i < _count; i++)
+            {
+                int slot = (_head - _count + i + Capacity) % Capacity;
+                if (!_real[slot]) continue;
+                double s = _buf[slot];
+                if (s < min) min = s;
+                if (s > max) max = s;
+                sum += s;
+                n++;
+            }
+            _measured = n;
+            Min = n > 0 ? min : 0;
+            Max = n > 0 ? max : 0;
+            Avg = n > 0 ? sum / n : 0;
+        }
+
+        // Never invoke subscribers while holding the ring's snapshot lock.
         OnPropertyChanged(nameof(Current));
         OnPropertyChanged(nameof(CurrentText));
         OnPropertyChanged(nameof(MinText));
@@ -97,13 +102,31 @@ public sealed class MetricHistory : ObservableObject
         Updated?.Invoke();
     }
 
-    /// <summary>依時間順序（舊 → 新）複製目前樣本。</summary>
+    /// <summary>舊 → 新的相容快照，缺值仍編為0；需要有效性的消費端使用SnapshotObservations。</summary>
     public double[] Snapshot()
     {
-        var result = new double[_count];
-        for (int i = 0; i < _count; i++)
-            result[i] = _buf[(_head - _count + i + Capacity) % Capacity];
-        return result;
+        lock (_sync)
+        {
+            var result = new double[_count];
+            for (int i = 0; i < _count; i++)
+                result[i] = _buf[(_head - _count + i + Capacity) % Capacity];
+            return result;
+        }
+    }
+
+    /// <summary>一次複製同一視窗的讀值與有效性；null保留缺值的時間槽，實際0仍為0。</summary>
+    public double?[] SnapshotObservations()
+    {
+        lock (_sync)
+        {
+            var result = new double?[_count];
+            for (int i = 0; i < _count; i++)
+            {
+                int slot = (_head - _count + i + Capacity) % Capacity;
+                result[i] = _real[slot] ? _buf[slot] : null;
+            }
+            return result;
+        }
     }
 }
 

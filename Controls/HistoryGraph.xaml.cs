@@ -20,12 +20,9 @@ public partial class HistoryGraph : UserControl
     private readonly Line[] _hGrid = new Line[3];
     private readonly Line[] _vGrid = new Line[5];
     private System.Windows.Shapes.Path _area = null!; // 全名限定：新 SDK 環境下 System.IO 也會進入此檔的可視範圍，裸 Path 會歧義
-    private PathFigure _areaFig = null!;
-    private LineSegment _areaStart = null!;   // 底邊 → 首點
-    private PolyLineSegment _areaBody = null!; // 沿資料折線
-    private LineSegment _areaEnd = null!;     // 末點 → 底邊
     private LinearGradientBrush _areaFill = null!;
-    private Polyline _line = null!;
+    private System.Windows.Shapes.Path _line = null!;
+    private System.Windows.Shapes.Path _isolated = null!;
     private SolidColorBrush _lineBrush = null!;
     private Ellipse _dot = null!;
     private SolidColorBrush _dotBrush = null!;
@@ -124,23 +121,14 @@ public partial class HistoryGraph : UserControl
             GridLines.Children.Add(_vGrid[i]);
         }
 
-        _areaStart = new LineSegment { IsStroked = false };
-        _areaBody = new PolyLineSegment { IsStroked = false };
-        _areaEnd = new LineSegment { IsStroked = false };
-        _areaFig = new PathFigure { IsClosed = true };
-        _areaFig.Segments.Add(_areaStart);
-        _areaFig.Segments.Add(_areaBody);
-        _areaFig.Segments.Add(_areaEnd);
-        var areaGeom = new PathGeometry();
-        areaGeom.Figures.Add(_areaFig);
         _areaFill = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
         _areaFill.GradientStops.Add(new GradientStop(Colors.Transparent, 0));
         _areaFill.GradientStops.Add(new GradientStop(Colors.Transparent, 1));
-        _area = new System.Windows.Shapes.Path { Data = areaGeom, Fill = _areaFill };
+        _area = new System.Windows.Shapes.Path { Data = new PathGeometry(), Fill = _areaFill };
         Plot.Children.Add(_area);
 
         _lineBrush = new SolidColorBrush();
-        _line = new Polyline
+        _line = new System.Windows.Shapes.Path
         {
             Stroke = _lineBrush,
             StrokeThickness = 2,
@@ -148,6 +136,8 @@ public partial class HistoryGraph : UserControl
             StrokeEndLineCap = PenLineCap.Round,
         };
         Plot.Children.Add(_line);
+        _isolated = new System.Windows.Shapes.Path { Fill = _lineBrush };
+        Plot.Children.Add(_isolated);
 
         _dotBrush = new SolidColorBrush();
         _dotXf = new TranslateTransform();
@@ -167,7 +157,7 @@ public partial class HistoryGraph : UserControl
         double w = ActualWidth, h = ActualHeight;
         bool tooSmall = w < 8 || h < 8;
         // 太小或未顯示：把資料層藏起來（避免殘影），但保留物件
-        _area.Visibility = _line.Visibility = _dot.Visibility =
+        _area.Visibility = _line.Visibility = _isolated.Visibility = _dot.Visibility =
             tooSmall ? Visibility.Collapsed : Visibility.Visible;
         if (tooSmall) return;
 
@@ -200,19 +190,22 @@ public partial class HistoryGraph : UserControl
 
         ValueText.Text = ShowValue ? (History?.CurrentText ?? "") : "";
 
-        var data = History?.Snapshot();
+        var data = History?.SnapshotObservations();
         // 沒有任何真實讀值時（本機沒有這顆感測器）不畫線：否則會出現一條貼底的 0 值曲線，看起來像量測結果
-        if (data is null || data.Length < 2 || History?.HasData != true)
+        if (data is null || data.Length == 0 || !data.Any(v => v.HasValue))
         {
-            _area.Visibility = _line.Visibility = _dot.Visibility = Visibility.Collapsed;
+            _area.Data = new PathGeometry();
+            _line.Data = new PathGeometry();
+            _isolated.Data = new GeometryGroup();
+            _area.Visibility = _line.Visibility = _isolated.Visibility = _dot.Visibility = Visibility.Collapsed;
             return;
         }
 
-        double max = History!.FixedMax ?? 0;
+        double max = History!.FixedMax is double fixedMax && double.IsFinite(fixedMax) && fixedMax > 0 ? fixedMax : 0;
         if (max <= 0)
         {
-            foreach (var v in data) if (v > max) max = v;
-            max *= 1.18;
+            foreach (var value in data) if (value is double v && v > max) max = v;
+            if (max <= double.MaxValue / 1.18) max *= 1.18;
         }
         if (max <= 0) max = 1;
 
@@ -220,22 +213,60 @@ public partial class HistoryGraph : UserControl
         double plotH = Math.Max(1, h - padTop - padBottom);
         double n = data.Length;
 
-        double X(int i) => w * i / (n - 1);
+        double X(int i) => n == 1 ? w : w * i / (n - 1);
         double Y(double v) => padTop + plotH - Math.Clamp(v / max, 0, 1) * plotH;
 
-        var pts = new PointCollection(data.Length);
-        for (int i = 0; i < data.Length; i++) pts.Add(new Point(X(i), Y(data[i])));
+        var paths = HistoryPlotGeometry.Build(data, X, Y, h);
+        _line.Data = paths.Trace;
+        _area.Data = paths.Area;
+        _isolated.Data = paths.Isolated;
+        _line.Visibility = paths.Trace.Figures.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _area.Visibility = paths.Area.Figures.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _isolated.Visibility = paths.Isolated.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _dot.Visibility = paths.Latest.HasValue ? Visibility.Visible : Visibility.Collapsed;
+        if (paths.Latest is Point lastPt)
+        {
+            _dotXf.X = lastPt.X - 3;
+            _dotXf.Y = lastPt.Y - 3;
+        }
+    }
+}
 
-        _line.Points = pts;
-
-        // 面積：底邊(首) → 首點 → 折線 → 末點 → 底邊(末)，閉合回起點
-        _areaFig.StartPoint = new Point(X(0), h);
-        _areaStart.Point = pts[0];
-        _areaBody.Points = pts;
-        _areaEnd.Point = new Point(X(data.Length - 1), h);
-
-        var lastPt = pts[^1];
-        _dotXf.X = lastPt.X - 3;
-        _dotXf.Y = lastPt.Y - 3;
+/// <summary>Build bounded, separate figures for contiguous observations without interpolating missing slots.</summary>
+internal static class HistoryPlotGeometry
+{
+    internal static (PathGeometry Trace, PathGeometry Area, GeometryGroup Isolated, Point? Latest) Build(
+        IReadOnlyList<double?> data, Func<int, double> x, Func<double, double> y, double baseline)
+    {
+        var trace = new PathGeometry();
+        var area = new PathGeometry();
+        var isolated = new GeometryGroup();
+        var run = new List<Point>();
+        Point? latest = null;
+        void FinishRun()
+        {
+            if (run.Count == 1) isolated.Children.Add(new EllipseGeometry(run[0], 1.5, 1.5));
+            else if (run.Count > 1)
+            {
+                var line = new PathFigure { StartPoint = run[0], IsClosed = false, IsFilled = false };
+                line.Segments.Add(new PolyLineSegment(run.Skip(1), true));
+                trace.Figures.Add(line);
+                var fill = new PathFigure { StartPoint = new Point(run[0].X, baseline), IsClosed = true };
+                fill.Segments.Add(new PolyLineSegment(run, false));
+                fill.Segments.Add(new LineSegment(new Point(run[^1].X, baseline), false));
+                area.Figures.Add(fill);
+            }
+            run.Clear();
+        }
+        for (int i = 0; i < data.Count; i++)
+        {
+            if (data[i] is not double value || !double.IsFinite(value)) { FinishRun(); continue; }
+            var point = new Point(x(i), y(value));
+            if (!double.IsFinite(point.X) || !double.IsFinite(point.Y)) { FinishRun(); continue; }
+            run.Add(point);
+            if (i == data.Count - 1) latest = point;
+        }
+        FinishRun();
+        return (trace, area, isolated, latest);
     }
 }

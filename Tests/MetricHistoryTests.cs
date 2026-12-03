@@ -1,4 +1,10 @@
 using XinSpect;
+using System.Runtime.ExceptionServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using System.Windows.Threading;
 using Xunit;
 
 namespace XinSpect.Tests;
@@ -22,6 +28,7 @@ public class MetricHistoryTests
         Assert.Equal("—", h.MinText);
         Assert.Equal("—", h.AvgText);
         Assert.Equal("—", h.MaxText);
+        Assert.All(h.SnapshotObservations(), Assert.Null);
     }
 
     [Fact]
@@ -44,6 +51,7 @@ public class MetricHistoryTests
         h.Push(bad);
         Assert.False(h.HasData);
         Assert.Equal("—", h.CurrentText);
+        Assert.Null(Assert.Single(h.SnapshotObservations()));
     }
 
     // ── 量到 0 ──────────────────────────────────────────────────────────────
@@ -56,6 +64,7 @@ public class MetricHistoryTests
         Assert.True(h.HasData);
         Assert.Equal("0 °C", h.CurrentText);
         Assert.Equal(0, h.Max);
+        Assert.Equal(0, Assert.Single(h.SnapshotObservations()));
     }
 
     // ── 統計只算真實讀值 ────────────────────────────────────────────────────
@@ -119,6 +128,7 @@ public class MetricHistoryTests
         Assert.Equal(3, s.Length);
         // 沒讀到的格子存 0（走勢圖的時間軸須等距，NaN 會讓幾何運算失效）
         Assert.Equal(new double[] { 1, 0, 3 }, s);
+        Assert.Equal(new double?[] { 1, null, 3 }, h.SnapshotObservations());
         Assert.All(s, v => Assert.True(double.IsFinite(v)));
     }
 
@@ -131,5 +141,209 @@ public class MetricHistoryTests
         h.Push(1);
         h.Push(null);
         Assert.Equal(2, n);
+    }
+
+    [Fact]
+    public void ObservationSnapshotKeepsWrappedValidityAndDoesNotExposeTheRing()
+    {
+        var h = New(4);
+        Assert.Empty(h.SnapshotObservations());
+        h.Push(1); h.Push(null); h.Push(3); h.Push(0); h.Push(5);
+        var snapshot = h.SnapshotObservations();
+        Assert.Equal(new double?[] { null, 3, 0, 5 }, snapshot);
+        snapshot[0] = 100; snapshot[1] = null;
+        Assert.Equal(new double?[] { null, 3, 0, 5 }, h.SnapshotObservations());
+        h.Push(null);
+        Assert.Equal(new double?[] { 3, 0, 5, null }, h.SnapshotObservations());
+        Assert.Equal(new double[] { 3, 0, 5, 0 }, h.Snapshot());
+    }
+
+    [Fact]
+    public void UpdatedSubscribersCanReadTheCompletedObservationWindow()
+    {
+        var h = New(2);
+        var seen = new List<double?[]>();
+        h.Updated += () => seen.Add(h.SnapshotObservations());
+        h.Push(0); h.Push(null); h.Push(12);
+        Assert.Equal(new double?[] { 0 }, seen[0]);
+        Assert.Equal(new double?[] { 0, null }, seen[1]);
+        Assert.Equal(new double?[] { null, 12 }, seen[2]);
+        Assert.Equal(12, h.Avg); Assert.Equal("12 °C", h.CurrentText);
+    }
+}
+
+/// <summary>Geometry/state checks on real graph controls, without pixels or a presentation desktop.</summary>
+[Collection(WpfCollection.Name)]
+public sealed class HistoryObservationUiTests
+{
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MissingSlotsSplitLinesAndAreasWithoutMovingKnownSamples(bool scope) => OnSta(() =>
+    {
+        var graph = Create(scope, History(10, 20, null, 0, null, 60, 70, null));
+        var parts = Parts(graph);
+        var trace = Assert.IsType<PathGeometry>(parts.Trace.Data);
+        Assert.Equal(2, trace.Figures.Count);
+        double step = graph.ActualWidth / 7;
+        for (int run = 0; run < 2; run++)
+        {
+            var figure = trace.Figures[run];
+            Assert.False(figure.IsClosed); Assert.False(figure.IsFilled);
+            Assert.Equal((run == 0 ? 0 : 5) * step, figure.StartPoint.X, 8);
+            var end = Assert.Single(Assert.IsType<PolyLineSegment>(Assert.Single(figure.Segments)).Points);
+            Assert.Equal((run == 0 ? 1 : 6) * step, end.X, 8);
+        }
+        var point = Assert.IsType<EllipseGeometry>(Assert.Single(Assert.IsType<GeometryGroup>(parts.Isolated.Data).Children));
+        Assert.Equal(3 * step, point.Center.X, 8); // an isolated, real zero retains its own time slot
+        Assert.Equal(Visibility.Visible, parts.Isolated.Visibility);
+        Assert.Equal(Visibility.Collapsed, parts.Marker.Visibility); // latest slot is missing
+        Assert.Equal("—", ((TextBlock)graph.FindName("ValueText")).Text);
+        if (parts.Area is not null)
+        {
+            var area = Assert.IsType<PathGeometry>(parts.Area.Data);
+            Assert.Equal(2, area.Figures.Count);
+            for (int run = 0; run < 2; run++)
+            {
+                var figure = area.Figures[run]; Assert.True(figure.IsClosed);
+                Assert.Equal((run == 0 ? 0 : 5) * step, figure.StartPoint.X, 8);
+                Assert.Equal((run == 0 ? 1 : 6) * step, Assert.IsType<LineSegment>(figure.Segments[^1]).Point.X, 8);
+            }
+        }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GraphsRetainVisualObjectsWhileZeroMissingAndFirstObservationsChange(bool scope) => OnSta(() =>
+    {
+        var graph = Create(scope, History(0));
+        var canvas = (Canvas)graph.FindName("Plot");
+        var retained = canvas.Children.Cast<UIElement>().ToArray();
+        void Check(double?[] values, string text, int points, bool latest)
+        {
+            SetHistory(graph, History(values));
+            var parts = Parts(graph);
+            Assert.Empty(Assert.IsType<PathGeometry>(parts.Trace.Data).Figures);
+            Assert.Equal(points, Assert.IsType<GeometryGroup>(parts.Isolated.Data).Children.Count);
+            Assert.Equal(latest ? Visibility.Visible : Visibility.Collapsed, parts.Marker.Visibility);
+            Assert.Equal(text, ((TextBlock)graph.FindName("ValueText")).Text);
+            Assert.Equal(retained, canvas.Children.Cast<UIElement>().ToArray());
+            if (parts.Area is not null) Assert.Empty(Assert.IsType<PathGeometry>(parts.Area.Data).Figures);
+        }
+        Check([0], "0 %", 1, true);
+        Check([null, null], "—", 0, false);
+        Check([], "—", 0, false);
+        Check([null, 70], "70 %", 1, true);
+        var marker = Parts(graph).Marker;
+        Assert.Equal(graph.ActualWidth - 3, Assert.IsType<TranslateTransform>(marker.RenderTransform).X, 8);
+        SetHistory(graph, null);
+        Assert.Equal(Visibility.Collapsed, Parts(graph).Marker.Visibility);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WrappedRingKeepsMissingSlotsAndEarlierZeroPointsDistinct(bool scope) => OnSta(() =>
+    {
+        var history = new MetricHistory(4);
+        foreach (double? value in new double?[] { 1, 2, 3, 4, null, 0, null }) history.Push(value);
+        var graph = Create(scope, history); var parts = Parts(graph);
+        Assert.Equal(new double?[] { 4, null, 0, null }, history.SnapshotObservations());
+        Assert.Empty(Assert.IsType<PathGeometry>(parts.Trace.Data).Figures);
+        var points = Assert.IsType<GeometryGroup>(parts.Isolated.Data).Children.Cast<EllipseGeometry>().ToArray();
+        Assert.Equal(2, points.Length);
+        Assert.Equal(0, points[0].Center.X);
+        Assert.Equal(graph.ActualWidth * 2 / 3, points[1].Center.X, 8);
+        Assert.Equal(Visibility.Collapsed, parts.Marker.Visibility);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NonFiniteSamplesRemainGapsInActualGraphGeometry(bool scope) => OnSta(() =>
+    {
+        var graph = Create(scope, History(25, double.NaN, 50, double.PositiveInfinity, 0, double.NegativeInfinity));
+        var parts = Parts(graph);
+        Assert.Empty(Assert.IsType<PathGeometry>(parts.Trace.Data).Figures);
+        var points = Assert.IsType<GeometryGroup>(parts.Isolated.Data).Children.Cast<EllipseGeometry>().ToArray();
+        Assert.Equal(3, points.Length);
+        Assert.Equal(new double[] { 0, graph.ActualWidth * 2 / 5, graph.ActualWidth * 4 / 5 }, points.Select(p => p.Center.X));
+        Assert.All(points, p => Assert.True(double.IsFinite(p.Center.Y)));
+        Assert.Equal(Visibility.Collapsed, parts.Marker.Visibility);
+    });
+
+    [Theory]
+    [InlineData(false, double.NaN)]
+    [InlineData(false, double.PositiveInfinity)]
+    [InlineData(false, double.NegativeInfinity)]
+    [InlineData(false, 0)]
+    [InlineData(true, double.NaN)]
+    [InlineData(true, double.PositiveInfinity)]
+    [InlineData(true, double.NegativeInfinity)]
+    [InlineData(true, 0)]
+    public void AutoScalingKeepsFiniteGeometryAtExtremeFiniteValues(bool scope, double fixedMax) => OnSta(() =>
+    {
+        var history = new MetricHistory(4, "%", fixedMax);
+        foreach (double? value in new double?[] { -double.MaxValue, null, double.MaxValue, 0 }) history.Push(value);
+        var graph = Create(scope, history); var parts = Parts(graph);
+        var trace = Assert.IsType<PathGeometry>(parts.Trace.Data);
+        var figure = Assert.Single(trace.Figures);
+        var points = Assert.IsType<PolyLineSegment>(Assert.Single(figure.Segments)).Points.Prepend(figure.StartPoint);
+        Assert.All(points, p => Assert.True(double.IsFinite(p.X) && double.IsFinite(p.Y)));
+        Assert.Single(Assert.IsType<GeometryGroup>(parts.Isolated.Data).Children);
+        Assert.Equal(Visibility.Visible, parts.Marker.Visibility);
+    });
+
+    private static MetricHistory History(params double?[] samples)
+    {
+        var history = new MetricHistory(Math.Max(2, samples.Length));
+        foreach (var sample in samples) history.Push(sample);
+        return history;
+    }
+
+    private static UserControl Create(bool scope, MetricHistory history)
+    {
+        UserControl graph = scope ? new Oscilloscope { History = history } : new HistoryGraph { History = history };
+        graph.Measure(new Size(300, 120)); graph.Arrange(new Rect(0, 0, 300, 120)); graph.UpdateLayout();
+        Pump();
+        return graph;
+    }
+
+    private static void SetHistory(UserControl graph, MetricHistory? history)
+    {
+        if (graph is HistoryGraph plot) plot.History = history;
+        else ((Oscilloscope)graph).History = history;
+        Pump();
+    }
+
+    private static (System.Windows.Shapes.Path Trace, System.Windows.Shapes.Path? Area, System.Windows.Shapes.Path Isolated, Ellipse Marker)
+        Parts(UserControl graph)
+    {
+        var canvas = (Canvas)graph.FindName("Plot");
+        var paths = canvas.Children.OfType<System.Windows.Shapes.Path>().ToArray();
+        return (Assert.Single(paths, p => p.Stroke is not null),
+            paths.SingleOrDefault(p => p.Fill is LinearGradientBrush),
+            Assert.Single(paths, p => p.Data is GeometryGroup), Assert.Single(canvas.Children.OfType<Ellipse>()));
+    }
+
+    private static void Pump()
+    {
+        var frame = new DispatcherFrame();
+        Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => frame.Continue = false));
+        Dispatcher.PushFrame(frame);
+    }
+
+    private static void OnSta(Action test)
+    {
+        Exception? error = null;
+        var thread = new Thread(() =>
+        {
+            try { WpfEnv.Ensure(); test(); }
+            catch (Exception ex) { error = ex; }
+        }) { IsBackground = true };
+        thread.SetApartmentState(ApartmentState.STA); thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(20)), "History geometry test exceeded 20 seconds.");
+        if (error is not null) ExceptionDispatchInfo.Capture(error).Throw();
     }
 }
