@@ -76,6 +76,9 @@ public sealed class HealthReport : ObservableObject
         var gpu = live?.CaptureGpuDiagnosticSnapshot(frame);
         var memory = live?.CaptureMemorySnapshot(frame);
         var auxiliary = live?.CaptureAuxiliaryTemperatureSnapshot(frame);
+        var storageLife = live?.CaptureStorageLifeSnapshot(frame);
+        // SMART inventory has its own unknown source-update time; it is not this sensor poll.
+        var cachedDiskHealth = live?.Drives.Select(d => (d.HealthSeverity, d.Name, d.HealthDetail)).ToArray() ?? [];
         string gpuName = live?.PrimaryGpu?.Name ?? "";
         bool gpuEnumerated = live?.HasGpu == true;
         int penalty = 0;
@@ -132,27 +135,33 @@ public sealed class HealthReport : ObservableObject
             Set(_diskS, "—", Severity.Neutral);
 
         // 磁碟壽命／健康：SSD/NVMe 取最低剩餘壽命；HDD 取 S.M.A.R.T. 磁區健康；兩者取較嚴重者
-        double? minLife = null; string lifeDisk = "";
+        double? minLife = storageLife?.RemainingPercent;
+        string lifeDisk = storageLife?.DriveName ?? "";
         Severity diskSev = Severity.Neutral; string sevDisk = ""; string sevDetail = "";
-        if (live is not null)
-            foreach (var d in live.Drives)
-            {
-                if (d.RemainingLife is double rl && (minLife is null || rl < minLife)) { minLife = rl; lifeDisk = d.Name; }
-                if ((int)d.HealthSeverity > (int)diskSev) { diskSev = d.HealthSeverity; sevDisk = d.Name; sevDetail = d.HealthDetail; }
-            }
+        foreach (var d in cachedDiskHealth)
+        {
+            if ((int)d.HealthSeverity > (int)diskSev) { diskSev = d.HealthSeverity; sevDisk = d.Name; sevDetail = d.HealthDetail; }
+        }
         Severity lifeSev = LifeSeverity(minLife);
         Severity combined = (Severity)Math.Max((int)lifeSev, (int)diskSev);
         string diskVal = minLife is double ml ? $"{ml:0} %"
-                       : diskSev == Severity.Neutral ? "無 S.M.A.R.T. 資料"
-                       : "S.M.A.R.T. 異常";
+                       : diskSev switch
+                       {
+                           Severity.Neutral => "—",
+                           Severity.Good => "既有 S.M.A.R.T. 未見警示",
+                           _ => "既有 S.M.A.R.T. 警示",
+                       };
 
         // 明細<b>兩件都寫、而且各自帶自己的磁碟名</b>。從前這裡只挑「比較嚴重」的那一顆寫，
         // 於是「67% 剩餘壽命」（180 GB 的 SATA SSD）配上「ST1000LM024：待對映磁區 1」——
         // 百分比和磁碟名來自不同的兩顆，讀者只能靠猜。
         var parts = new List<string>();
-        if (minLife is double life) parts.Add($"剩餘壽命 {life:0}%：{lifeDisk}");
+        if (minLife is double life) parts.Add($"可用上報樣本最低剩餘壽命 {life:0}%：{lifeDisk}；非完整裝置覆蓋，非剩餘時間保證。");
+        else parts.Add("本拍未取得有效的剩餘壽命；尚未確認，不以缺值推定健康。");
         if (diskSev != Severity.Neutral)
-            parts.Add(sevDetail.Length > 0 ? $"{sevDisk}：{sevDetail}" : $"{sevDisk}：S.M.A.R.T. 異常");
+            parts.Add("既有 S.M.A.R.T. 盤點（來源更新時間未知）："
+                + (sevDetail.Length > 0 ? $"{sevDisk}：{sevDetail}"
+                    : $"{sevDisk}：{(diskSev >= Severity.Warning ? "S.M.A.R.T. 警示" : "S.M.A.R.T. 未見警示")}"));
         Set(_diskLife, diskVal, combined, string.Join(" ・ ", parts));
 
         // 綜合分數與評語

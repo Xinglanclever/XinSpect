@@ -50,15 +50,7 @@ internal static class BottleneckFactsCollector
         CollectLiveCores(live, f, frame);
         CollectLiveGpu(live, f, frame);
         CollectLiveStorageTemperature(live, f, frame);
-        if (live is not null)
-        {
-            var drives = live.Drives;
-            if (drives.Count > 0)
-            {
-                var lives = drives.Where(d => d.RemainingLife.HasValue).Select(d => d.RemainingLife!.Value).ToList();
-                if (lives.Count > 0) f.WorstDiskLifePercent = lives.Min();
-            }
-        }
+        CollectLiveStorageLife(live, f, frame);
 
         // 系統碟剩餘空間：讀不到 C: 或容量為 0 時留 null（不當成「滿了」）
         var c = vm.Volumes.Volumes.FirstOrDefault(v => v.Name.StartsWith('C'));
@@ -67,6 +59,9 @@ internal static class BottleneckFactsCollector
 
     internal static void CollectLiveStorageTemperature(SensorService? live, BottleneckFacts facts, SensorFrame? frame = null)
         => facts.MaxDiskTempC = live?.CaptureAuxiliaryTemperatureSnapshot(frame).DriveC;
+
+    internal static void CollectLiveStorageLife(SensorService? live, BottleneckFacts facts, SensorFrame? frame = null)
+        => facts.WorstDiskLifePercent = live?.CaptureStorageLifeSnapshot(frame).RemainingPercent;
 
     internal static void CollectLiveGpu(SensorService? live, BottleneckFacts facts, SensorFrame? frame = null)
     {

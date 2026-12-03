@@ -144,6 +144,27 @@ public sealed partial class SensorService
         return (vrm, hottest, driveName);
     }
 
+    internal (double? RemainingPercent, string DriveName) CaptureStorageLifeSnapshot(SensorFrame? snapshot = null)
+    {
+        var frame = snapshot ?? CurrentSensorFrame;
+        if (_disposed || !frame.IsFresh(_timestamp(), TimeSpan.FromSeconds(30))) return (null, "");
+        double? lowest = null;
+        string driveName = "";
+        foreach (var disk in _diskBinds)
+        {
+            var level = PublishedDiagnosticReading(frame, disk.Life, "%")?.Value;
+            if (level is not (>= 0 and <= 100)) continue;
+            double remaining = disk.LifeConsumed ? 100 - level.Value : level.Value;
+            if (lowest is null || remaining < lowest)
+            {
+                lowest = remaining;
+                driveName = disk.Row.Name;
+            }
+        }
+        // Reported wear estimate among available samples, not a remaining lifetime guarantee.
+        return (lowest, driveName);
+    }
+
     private double? PublishedCpuTemperature(SensorFrame frame)
         => _cpuDeviceCount == 1 ? PublishedTemperature(frame, _cpuPkgTemp)
             ?? _cores.Select(c => c.Temp).Concat(_coreTempFallback).Select(s => PublishedTemperature(frame, s))

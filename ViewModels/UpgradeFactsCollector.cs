@@ -99,15 +99,7 @@ internal static class UpgradeFactsCollector
 
         f.SystemFreePercent = c is { TotalBytes: > 0 } ? 100.0 * c.FreeBytes / c.TotalBytes : -1;
 
-        var drives = vm.Live?.Drives;
-        if (drives is not null && drives.Count > 0)
-        {
-            var lives = drives.Where(d => d.RemainingLife.HasValue).Select(d => d.RemainingLife!.Value).ToList();
-            if (lives.Count > 0) f.WorstDiskLife = lives.Min();
-
-            var temps = drives.Where(d => d.TempC.HasValue).Select(d => d.TempC!.Value).ToList();
-            if (temps.Count > 0) f.MaxDiskTempC = temps.Max();
-        }
+        CollectLiveStorage(vm.Live, f);
 
         var bad = disks.FirstOrDefault(d => d.HealthSeverity >= Severity.Warning);
         if (bad is not null)
@@ -116,6 +108,13 @@ internal static class UpgradeFactsCollector
             f.DiskHealthDetail = Clean(bad.HealthDetail).Length > 0
                 ? $"{bad.Model}：{bad.HealthDetail}" : bad.Model;
         }
+    }
+
+    internal static void CollectLiveStorage(SensorService? live, UpgradeFacts facts, SensorFrame? frame = null)
+    {
+        frame ??= live?.CurrentSensorFrame;
+        facts.WorstDiskLife = live?.CaptureStorageLifeSnapshot(frame).RemainingPercent;
+        facts.MaxDiskTempC = live?.CaptureAuxiliaryTemperatureSnapshot(frame).DriveC;
     }
 
     private static string KindZh(DiskKind kind) => kind switch

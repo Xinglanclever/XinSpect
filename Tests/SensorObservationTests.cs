@@ -2252,6 +2252,214 @@ public sealed class SensorObservationTests
         Assert.Equal(reads, provider.ValueReads);
     }
 
+    [Theory]
+    [InlineData(false, 0f, 0.0)]
+    [InlineData(false, 100f, 100.0)]
+    [InlineData(false, 25f, 25.0)]
+    [InlineData(true, 0f, 100.0)]
+    [InlineData(true, 100f, 0.0)]
+    [InlineData(true, 25f, 75.0)]
+    public void StorageLifeSnapshotKeepsReportedDirectionAndTrueZero(bool consumed, float raw, double expected)
+    {
+        using var provider = new StorageLifeProvider(consumed ? "first-consumed" : "");
+        provider.FirstLife = raw; provider.SecondLife = null; provider.Live.Refresh(); int reads = provider.ValueReads;
+        var value = provider.Live.CaptureStorageLifeSnapshot(); var facts = new BottleneckFacts();
+        BottleneckFactsCollector.CollectLiveStorageLife(provider.Live, facts); var upgrade = new UpgradeFacts();
+        UpgradeFactsCollector.CollectLiveStorage(provider.Live, upgrade);
+        var report = new HealthReport(); report.Update(provider.Live, Array.Empty<VolumeInfo>());
+        Assert.Equal(expected, value.RemainingPercent); Assert.Equal("SSD A", value.DriveName);
+        Assert.Equal(expected, facts.WorstDiskLifePercent); Assert.Equal(expected, upgrade.WorstDiskLife);
+        var item = Assert.Single(report.Items, x => x.Label == "磁碟壽命／健康");
+        Assert.Equal($"{expected:0} %", item.ValueText); Assert.Contains("SSD A", item.Detail);
+        Assert.Contains("非完整裝置覆蓋", item.Detail); Assert.Contains("非剩餘時間保證", item.Detail);
+        Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(-1f)]
+    [InlineData(101f)]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    [InlineData(float.NegativeInfinity)]
+    public void StorageLifeConsumersRejectInvalidLevelsUnderTheExistingPercentageContract(float? raw)
+    {
+        using var provider = new StorageLifeProvider(); provider.FirstLife = raw; provider.SecondLife = null; provider.Live.Refresh();
+        int reads = provider.ValueReads; var facts = new BottleneckFacts { WorstDiskLifePercent = 1 };
+        BottleneckFactsCollector.CollectLiveStorageLife(provider.Live, facts); var upgrade = new UpgradeFacts { WorstDiskLife = 1 };
+        UpgradeFactsCollector.CollectLiveStorage(provider.Live, upgrade); var report = new HealthReport();
+        report.Update(provider.Live, Array.Empty<VolumeInfo>()); var item = Assert.Single(report.Items, x => x.Label == "磁碟壽命／健康");
+        Assert.Null(facts.WorstDiskLifePercent); Assert.Null(upgrade.WorstDiskLife);
+        Assert.Null(provider.Live.CaptureStorageLifeSnapshot().RemainingPercent); Assert.Equal(55, upgrade.MaxDiskTempC);
+        Assert.Equal("—", item.ValueText); Assert.Equal(Severity.Neutral, item.Severity);
+        Assert.Contains("尚未確認", item.Detail); Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData("failed")]
+    [InlineData("stale")]
+    [InlineData("future")]
+    [InlineData("disposed")]
+    [InlineData("missing-id")]
+    [InlineData("duplicate-id")]
+    [InlineData("ambiguous-role")]
+    [InlineData("no-devices")]
+    public void StorageLifeConsumersRejectUnavailableEvidenceInsteadOfReusingRows(string state)
+    {
+        using var provider = new StorageLifeProvider(state);
+        if (state == "failed")
+        {
+            provider.Fail = true; Assert.Throws<InvalidOperationException>(provider.Live.Poll); provider.Live.PublishSensorObservations();
+        }
+        if (state == "stale") provider.Now = provider.Live.CurrentSensorFrame.CapturedTimestamp + Stopwatch.Frequency * 31;
+        if (state == "future") provider.Now = provider.Live.CurrentSensorFrame.CapturedTimestamp - 1;
+        if (state == "disposed") provider.Live.Dispose();
+        foreach (var row in provider.Live.Drives) { row.RemainingLife = 100; row.TempC = 30; }
+        int reads = provider.ValueReads; var value = provider.Live.CaptureStorageLifeSnapshot();
+        var facts = new BottleneckFacts { WorstDiskLifePercent = 1 }; BottleneckFactsCollector.CollectLiveStorageLife(provider.Live, facts);
+        var upgrade = new UpgradeFacts { WorstDiskLife = 1, MaxDiskTempC = 90 }; UpgradeFactsCollector.CollectLiveStorage(provider.Live, upgrade);
+        var report = new HealthReport(); report.Update(provider.Live, Array.Empty<VolumeInfo>());
+        Assert.Null(value.RemainingPercent); Assert.Equal("", value.DriveName); Assert.Null(facts.WorstDiskLifePercent);
+        Assert.Null(upgrade.WorstDiskLife); Assert.Null(upgrade.MaxDiskTempC);
+        var item = Assert.Single(report.Items, x => x.Label == "磁碟壽命／健康");
+        Assert.Equal("—", item.ValueText); Assert.Equal(Severity.Neutral, item.Severity); Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData(50f, 20f, 50.0, "SSD A")]
+    [InlineData(null, 20f, 80.0, "SSD B")]
+    [InlineData(50f, null, 50.0, "SSD A")]
+    [InlineData(null, null, null, "")]
+    [InlineData(90f, 25f, 75.0, "SSD B")]
+    public void StorageLifeMinimumKeepsTheNameOfTheLowestAvailableReportedSample(float? first, float? second, double? expected, string name)
+    {
+        using var provider = new StorageLifeProvider(); provider.FirstLife = first; provider.SecondLife = second; provider.Live.Refresh();
+        var value = provider.Live.CaptureStorageLifeSnapshot(); var facts = new BottleneckFacts();
+        BottleneckFactsCollector.CollectLiveStorageLife(provider.Live, facts); var upgrade = new UpgradeFacts();
+        UpgradeFactsCollector.CollectLiveStorage(provider.Live, upgrade);
+        Assert.Equal(expected, value.RemainingPercent); Assert.Equal(name, value.DriveName);
+        Assert.Equal(expected, facts.WorstDiskLifePercent); Assert.Equal(expected, upgrade.WorstDiskLife);
+    }
+
+    [Theory]
+    [InlineData(30, 0, true)]
+    [InlineData(30, 1, false)]
+    [InlineData(0, -1, false)]
+    public void StorageLifeSnapshotUsesTheExistingExactFreshnessBoundary(int seconds, int extraTicks, bool usable)
+    {
+        using var provider = new StorageLifeProvider();
+        provider.Now = provider.Live.CurrentSensorFrame.CapturedTimestamp + seconds * Stopwatch.Frequency + extraTicks;
+        var value = provider.Live.CaptureStorageLifeSnapshot();
+        Assert.Equal(usable ? (double?)60 : null, value.RemainingPercent); Assert.Equal(usable ? "SSD A" : "", value.DriveName);
+    }
+
+    [Fact]
+    public void StorageLifeConsumersIgnoreMutableRowsAndPendingProviderValues()
+    {
+        using var provider = new StorageLifeProvider(); provider.FirstLife = 2; provider.SecondLife = 99;
+        provider.FirstTemperature = 90; provider.SecondTemperature = 100; provider.Live.Poll();
+        foreach (var row in provider.Live.Drives) { row.RemainingLife = 100; row.TempC = 20; }
+        int reads = provider.ValueReads; var facts = new BottleneckFacts(); BottleneckFactsCollector.CollectLiveStorageLife(provider.Live, facts);
+        var upgrade = new UpgradeFacts(); UpgradeFactsCollector.CollectLiveStorage(provider.Live, upgrade);
+        var report = new HealthReport(); report.Update(provider.Live, Array.Empty<VolumeInfo>());
+        Assert.Equal(60, facts.WorstDiskLifePercent); Assert.Equal(60, upgrade.WorstDiskLife); Assert.Equal(55, upgrade.MaxDiskTempC);
+        Assert.Equal("60 %", Assert.Single(report.Items, x => x.Label == "磁碟壽命／健康").ValueText);
+        provider.Live.PublishSensorObservations(); UpgradeFactsCollector.CollectLiveStorage(provider.Live, upgrade);
+        Assert.Equal(1, upgrade.WorstDiskLife); Assert.Equal(100, upgrade.MaxDiskTempC); Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Fact]
+    public void StorageConsumersHonorCallerFramesAndClearFactsWhenTheServiceIsAbsent()
+    {
+        using var provider = new StorageLifeProvider(); var frame = provider.Live.CurrentSensorFrame;
+        provider.FirstLife = 2; provider.SecondLife = 99; provider.FirstTemperature = 90; provider.SecondTemperature = 100;
+        provider.Live.Refresh(); int reads = provider.ValueReads; var facts = new BottleneckFacts();
+        BottleneckFactsCollector.CollectLiveStorageLife(provider.Live, facts, frame); var upgrade = new UpgradeFacts();
+        UpgradeFactsCollector.CollectLiveStorage(provider.Live, upgrade, frame);
+        Assert.Equal(60, facts.WorstDiskLifePercent); Assert.Equal(60, upgrade.WorstDiskLife); Assert.Equal(55, upgrade.MaxDiskTempC);
+        BottleneckFactsCollector.CollectLiveStorageLife(null, facts); UpgradeFactsCollector.CollectLiveStorage(null, upgrade);
+        Assert.Null(facts.WorstDiskLifePercent); Assert.Null(upgrade.WorstDiskLife); Assert.Null(upgrade.MaxDiskTempC);
+        Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Fact]
+    public void HealthCapturesLifeAndSeparateSmartInventoryBeforeEarlierItemCallbacks()
+    {
+        using var provider = new StorageLifeProvider(); provider.Live.Drives[1].HealthSeverity = Severity.Good;
+        provider.Live.Drives[1].HealthDetail = "old inventory"; var report = new HealthReport(); bool reentered = false;
+        Assert.Single(report.Items, x => x.Label == "CPU 溫度").PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(HealthItem.Detail) || reentered) return;
+            reentered = true; provider.FirstLife = 2; provider.SecondLife = null; provider.Live.Refresh();
+            provider.Live.Drives[1].HealthSeverity = Severity.Critical; provider.Live.Drives[1].HealthDetail = "new inventory";
+        };
+        report.Update(provider.Live, Array.Empty<VolumeInfo>()); Assert.True(reentered);
+        var item = Assert.Single(report.Items, x => x.Label == "磁碟壽命／健康");
+        Assert.Equal("60 %", item.ValueText); Assert.Equal(Severity.Good, item.Severity);
+        Assert.Contains("old inventory", item.Detail); Assert.DoesNotContain("new inventory", item.Detail);
+        Assert.Contains("來源更新時間未知", item.Detail); report.Update(provider.Live, Array.Empty<VolumeInfo>());
+        Assert.Equal("2 %", item.ValueText); Assert.Equal(Severity.Critical, item.Severity); Assert.Contains("new inventory", item.Detail);
+    }
+
+    [Theory]
+    [InlineData(Severity.Neutral, "—")]
+    [InlineData(Severity.Good, "既有 S.M.A.R.T. 未見警示")]
+    [InlineData(Severity.Warning, "既有 S.M.A.R.T. 警示")]
+    public void HealthDoesNotLabelGoodCachedSmartAsAbnormalWhenLifeIsMissing(Severity severity, string expected)
+    {
+        using var provider = new StorageLifeProvider(); provider.FirstLife = provider.SecondLife = null; provider.Live.Refresh();
+        provider.Live.Drives[0].HealthSeverity = severity; var report = new HealthReport();
+        report.Update(provider.Live, Array.Empty<VolumeInfo>()); var item = Assert.Single(report.Items, x => x.Label == "磁碟壽命／健康");
+        Assert.Equal(expected, item.ValueText); Assert.Equal(severity, item.Severity); Assert.Contains("尚未確認", item.Detail);
+        if (severity == Severity.Good) { Assert.DoesNotContain("異常", item.ValueText); Assert.DoesNotContain("異常", item.Detail); }
+        if (severity != Severity.Neutral) Assert.Contains("來源更新時間未知", item.Detail);
+    }
+
+    [Fact]
+    public void FailedLifeSampleDoesNotEraseASeparatelyReportedCachedSmartWarning()
+    {
+        using var provider = new StorageLifeProvider(); provider.Live.Drives[1].HealthSeverity = Severity.Serious;
+        provider.Live.Drives[1].HealthDetail = "cached sector warning"; provider.Fail = true;
+        Assert.Throws<InvalidOperationException>(provider.Live.Poll); provider.Live.PublishSensorObservations();
+        var report = new HealthReport(); report.Update(provider.Live, Array.Empty<VolumeInfo>());
+        var item = Assert.Single(report.Items, x => x.Label == "磁碟壽命／健康");
+        Assert.Equal("既有 S.M.A.R.T. 警示", item.ValueText); Assert.Equal(Severity.Serious, item.Severity);
+        Assert.Contains("cached sector warning", item.Detail); Assert.Contains("尚未確認", item.Detail);
+        Assert.Contains("來源更新時間未知", item.Detail);
+    }
+
+    private sealed class StorageLifeProvider : IDisposable
+    {
+        public float? FirstLife = 60, SecondLife = 20, FirstTemperature = 40, SecondTemperature = 55;
+        public long Now = Stopwatch.Frequency * 10;
+        public bool Fail;
+        public int ValueReads;
+        public SensorService Live { get; }
+        public StorageLifeProvider(string variant = "")
+        {
+            ISensor Sensor(int device, SensorType type, int index, string name, Func<float?> get)
+                => TestSensor(name, type, variant == "missing-id" ? null
+                    : new Identifier("storage", device.ToString(), type.ToString(), index.ToString()),
+                    () => { ValueReads++; return get(); });
+            ISensor[] Sensors(int device, string name, Func<float?> life, Func<float?> temperature)
+            {
+                var level = Sensor(device, SensorType.Level, 0, name, life);
+                var temp = Sensor(device, SensorType.Temperature, 0, "Temperature", temperature);
+                return variant == "duplicate-id" ? [level, level, temp, temp]
+                    : variant == "ambiguous-role" ? [level, temp, Sensor(device, SensorType.Level, 1, name, life),
+                        Sensor(device, SensorType.Temperature, 1, "Temperature", temperature)] : [level, temp];
+            }
+            void Update() { if (Fail) throw new InvalidOperationException("Injected storage life poll failure"); }
+            IHardware[] devices = variant == "no-devices" ? [] :
+                [TestHardware(new Identifier("storage", "0"), "SSD A", Sensors(0, variant == "first-consumed"
+                    ? "Percentage Used" : "Remaining Life", () => FirstLife, () => FirstTemperature), Update, HardwareType.Storage),
+                 TestHardware(new Identifier("storage", "1"), "SSD B", Sensors(1, "Percentage Used",
+                     () => SecondLife, () => SecondTemperature), Update, HardwareType.Storage)];
+            Live = new SensorService(TestComputer(devices), () => { }, () => { }, () => Now);
+        }
+        public void Dispose() => Live.Dispose();
+    }
+
     private sealed class CoreLoadProvider : IDisposable
     {
         public float?[] Loads = [10, 10, 10, 99];
