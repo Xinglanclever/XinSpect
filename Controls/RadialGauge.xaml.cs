@@ -34,6 +34,11 @@ public partial class RadialGauge : UserControl
         nameof(Value), typeof(double), typeof(RadialGauge),
         new PropertyMetadata(0.0, OnValueChanged));
 
+    // Existing callers remain available by default. Missing observations explicitly clear the dial.
+    public static readonly DependencyProperty IsValueAvailableProperty = DependencyProperty.Register(
+        nameof(IsValueAvailable), typeof(bool), typeof(RadialGauge),
+        new PropertyMetadata(true, (d, _) => ((RadialGauge)d).UpdateValue(animate: false)));
+
     public static readonly DependencyProperty MaxProperty = DependencyProperty.Register(
         nameof(Max), typeof(double), typeof(RadialGauge),
         new PropertyMetadata(100.0, (d, _) => ((RadialGauge)d).Redraw()));
@@ -50,6 +55,7 @@ public partial class RadialGauge : UserControl
         new PropertyMetadata(MakeAccent(), (d, _) => ((RadialGauge)d).ApplyGlow()));
 
     public double Value { get => (double)GetValue(ValueProperty); set => SetValue(ValueProperty, value); }
+    public bool IsValueAvailable { get => (bool)GetValue(IsValueAvailableProperty); set => SetValue(IsValueAvailableProperty, value); }
     public double Max { get => (double)GetValue(MaxProperty); set => SetValue(MaxProperty, value); }
     public string Unit { get => (string)GetValue(UnitProperty); set => SetValue(UnitProperty, value); }
     public string Caption { get => (string)GetValue(CaptionProperty); set => SetValue(CaptionProperty, value); }
@@ -64,18 +70,34 @@ public partial class RadialGauge : UserControl
     private double AnimatedValue { get => (double)GetValue(AnimatedValueProperty); set => SetValue(AnimatedValueProperty, value); }
 
     private static void OnValueChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        => ((RadialGauge)d).UpdateValue(animate: double.IsFinite((double)e.OldValue));
+
+    private void UpdateValue(bool animate)
     {
-        var g = (RadialGauge)d;
-        double from = g.AnimatedValue;
-        double to = (double)e.NewValue;
-        if (double.IsNaN(to) || double.IsInfinity(to)) to = 0;
+        if (!IsValueAvailable || !double.IsFinite(Value))
+        {
+            BeginAnimation(AnimatedValueProperty, null);
+            AnimatedValue = 0;
+            Redraw();
+            return;
+        }
+
+        double to = Value;
+        // A newly available observation has no numeric predecessor to interpolate from.
+        if (!animate)
+        {
+            BeginAnimation(AnimatedValueProperty, null);
+            AnimatedValue = to;
+            Redraw();
+            return;
+        }
 
         // 平滑掃掠到新值（每次更新以目前動畫值為起點，銜接自然）
-        var anim = new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(620))
+        var anim = new DoubleAnimation(AnimatedValue, to, TimeSpan.FromMilliseconds(620))
         {
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
         };
-        g.BeginAnimation(AnimatedValueProperty, anim, HandoffBehavior.SnapshotAndReplace);
+        BeginAnimation(AnimatedValueProperty, anim, HandoffBehavior.SnapshotAndReplace);
     }
 
     // 預設弧色＝主題強調色的「同一顆」筆刷，換強調色時所有未指定 ArcBrush 的儀表一起變
@@ -92,10 +114,18 @@ public partial class RadialGauge : UserControl
     {
         if (NumberText is null) return;
 
+        if (!IsValueAvailable || !double.IsFinite(Value))
+        {
+            NumberText.Text = "—";
+            UnitText.Visibility = Visibility.Hidden;
+            ValueArc.Data = null;
+            return;
+        }
+        UnitText.Visibility = Visibility.Visible;
         double v = AnimatedValue;
         NumberText.Text = ((int)Math.Round(v)).ToString();
 
-        double max = Max <= 0 ? 100 : Max;
+        double max = double.IsFinite(Max) && Max > 0 ? Max : 100;
         double frac = Math.Clamp(v / max, 0, 1);
         double sweep = frac * 360.0;
         if (sweep <= 0.01) { ValueArc.Data = null; return; }

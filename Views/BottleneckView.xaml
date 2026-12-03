@@ -72,7 +72,7 @@
                         </StackPanel>
                         <StackPanel>
                             <local:OutlineDigits DigitHeight="42" HorizontalAlignment="Left"
-                                                 Text="{Binding Live.MemLoad, StringFormat={}{0:0}, FallbackValue=--, TargetNullValue=--}"/>
+                                                 Text="{Binding Live.MemLoadValue, StringFormat={}{0:0}, FallbackValue=--, TargetNullValue=--}"/>
                             <TextBlock Style="{StaticResource FieldLabel}" Text="記憶體使用率 %" Margin="0,4,0,0"/>
                         </StackPanel>
                     </UniformGrid>

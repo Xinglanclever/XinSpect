@@ -97,11 +97,21 @@
                 <Border Grid.Column="1" Style="{StaticResource Card}" Margin="7,0,0,0">
                     <StackPanel>
                         <local:SectionHead Text="即時使用量" HelpKey="memory/即時使用量"/>
-                        <local:FieldRow Label="總容量" Value="{Binding Live.MemTotalGB, StringFormat={}{0:0.0} GB}"/>
-                        <local:FieldRow Label="已使用" Value="{Binding Live.MemUsedGB, StringFormat={}{0:0.0} GB}"/>
-                        <local:FieldRow Label="可用" Value="{Binding Live.MemAvailGB, StringFormat={}{0:0.0} GB}"/>
+                        <local:FieldRow Label="總容量" Value="{Binding Live.MemTotalGBValue, StringFormat={}{0:0.0} GB, FallbackValue=—, TargetNullValue=—}"/>
+                        <local:FieldRow Label="已使用" Value="{Binding Live.MemUsedGBValue, StringFormat={}{0:0.0} GB, FallbackValue=—, TargetNullValue=—}"/>
+                        <local:FieldRow Label="可用" Value="{Binding Live.MemAvailGBValue, StringFormat={}{0:0.0} GB, FallbackValue=—, TargetNullValue=—}"/>
                         <local:FieldRow Label="使用率" Value="{Binding Live.MemLoadText}"/>
-                        <ProgressBar Style="{StaticResource LoadBar}" Value="{Binding Live.MemLoad, Mode=OneWay}" Margin="0,10,0,0"/>
+                        <ProgressBar Value="{Binding Live.MemLoad, Mode=OneWay}" Margin="0,10,0,0">
+                            <ProgressBar.Style>
+                                <Style TargetType="ProgressBar" BasedOn="{StaticResource LoadBar}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Live.HasMemLoad, FallbackValue=False, TargetNullValue=False}" Value="False">
+                                            <Setter Property="Visibility" Value="Hidden"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ProgressBar.Style>
+                        </ProgressBar>
                         <local:HistoryGraph Height="108" Margin="0,12,0,0" Caption="使用率走勢 (%)"
                                             History="{Binding MemHist}" Stroke="{DynamicResource GoodBrush}"/>
                     </StackPanel>

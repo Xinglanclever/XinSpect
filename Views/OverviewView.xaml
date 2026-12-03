@@ -18,6 +18,7 @@
                                        Value="{Binding Live.CpuTemp, FallbackValue=0, TargetNullValue=0}"
                                        ArcBrush="{Binding Live.CpuTempSeverity, Converter={StaticResource SeverityToBrush}}"/>
                     <local:RadialGauge Caption="記憶體使用率" Unit="%"
+                                       IsValueAvailable="{Binding Live.HasMemLoad, FallbackValue=False, TargetNullValue=False}"
                                        Value="{Binding Live.MemLoad, FallbackValue=0, TargetNullValue=0}"
                                        ArcBrush="{Binding Live.MemLoadSeverity, Converter={StaticResource SeverityToBrush}}"/>
                     <local:RadialGauge Caption="GPU 使用率" Unit="%"
@@ -50,7 +51,7 @@
                         </StackPanel>
                         <StackPanel>
                             <local:OutlineDigits DigitHeight="48" HorizontalAlignment="Left"
-                                                 Text="{Binding Live.MemLoad, StringFormat={}{0:0}, FallbackValue=--, TargetNullValue=--}"/>
+                                                 Text="{Binding Live.MemLoadValue, StringFormat={}{0:0}, FallbackValue=--, TargetNullValue=--}"/>
                             <TextBlock Style="{StaticResource FieldLabel}" Text="記憶體使用率 %" Margin="0,5,0,0"/>
                         </StackPanel>
                     </UniformGrid>
@@ -344,7 +345,7 @@
                                     <StackPanel Grid.Row="1" VerticalAlignment="Center" Margin="0,4">
                                         <TextBlock FontFamily="Consolas" FontSize="34" FontWeight="Bold"
                                                    Foreground="{DynamicResource PrimaryInkBrush}"
-                                                   Text="{Binding Live.MemLoad, StringFormat={}{0:0}%}"/>
+                                                   Text="{Binding Live.MemLoadText, FallbackValue=—, TargetNullValue=—}"/>
                                         <TextBlock FontFamily="Consolas" FontSize="10.5" Margin="0,2,0,0"
                                                    Foreground="{DynamicResource MutedInkBrush}"
                                                    Text="{Binding Live.MemUsageText, TargetNullValue=ALLOCATED: 等待讀值,
@@ -352,6 +353,15 @@
                                     </StackPanel>
                                     <Border Grid.Row="2" Height="6" Background="{DynamicResource Surface2Brush}"
                                             BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="1">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Live.HasMemLoad, FallbackValue=False, TargetNullValue=False}" Value="False">
+                                                        <Setter Property="Visibility" Value="Hidden"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
                                         <Border Width="{Binding Live.MemLoad, Converter={StaticResource PctToWidth}}"
                                                 HorizontalAlignment="Left" Background="{DynamicResource PrimaryInkBrush}"/>
                                     </Border>

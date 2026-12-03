@@ -174,11 +174,16 @@ public sealed partial class SensorService
         // The failed-poll path publishes observations without the broader Publish().
         // Notify even for the same sequence: elapsed monotonic time can invalidate its values.
         OnPropertyChanged(nameof(MemLoad));
+        OnPropertyChanged(nameof(MemLoadValue));
+        OnPropertyChanged(nameof(HasMemLoad));
         OnPropertyChanged(nameof(MemLoadText));
         OnPropertyChanged(nameof(MemLoadSeverity));
         OnPropertyChanged(nameof(MemUsedGB));
+        OnPropertyChanged(nameof(MemUsedGBValue));
         OnPropertyChanged(nameof(MemAvailGB));
+        OnPropertyChanged(nameof(MemAvailGBValue));
         OnPropertyChanged(nameof(MemTotalGB));
+        OnPropertyChanged(nameof(MemTotalGBValue));
         OnPropertyChanged(nameof(MemUsageText));
     }
 

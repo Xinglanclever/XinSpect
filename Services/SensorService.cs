@@ -526,12 +526,17 @@ public sealed partial class SensorService : ObservableObject, IDisposable
     public double? VrmTempC => Val(_vrmTemp);
 
     // Numeric legacy APIs retain 0 for absence; presentation and decisions use nullable observations.
-    public double MemLoad => CaptureMemorySnapshot().LoadPercent ?? 0;
-    public string MemLoadText => CaptureMemorySnapshot().LoadPercent is double p ? $"{p:0} %" : "—";
-    public Severity MemLoadSeverity => CaptureMemorySnapshot().LoadPercent is double p ? Health.Load(p) : Severity.Neutral;
-    public double MemUsedGB => CaptureMemorySnapshot().UsedGb ?? 0;
-    public double MemAvailGB => CaptureMemorySnapshot().AvailableGb ?? 0;
-    public double MemTotalGB => CaptureMemorySnapshot().TotalGb ?? 0;
+    public double? MemLoadValue => CaptureMemorySnapshot().LoadPercent;
+    public bool HasMemLoad => MemLoadValue.HasValue;
+    public double? MemUsedGBValue => CaptureMemorySnapshot().UsedGb;
+    public double? MemAvailGBValue => CaptureMemorySnapshot().AvailableGb;
+    public double? MemTotalGBValue => CaptureMemorySnapshot().TotalGb;
+    public double MemLoad => MemLoadValue ?? 0;
+    public string MemLoadText => MemLoadValue is double p ? $"{p:0} %" : "—";
+    public Severity MemLoadSeverity => MemLoadValue is double p ? Health.Load(p) : Severity.Neutral;
+    public double MemUsedGB => MemUsedGBValue ?? 0;
+    public double MemAvailGB => MemAvailGBValue ?? 0;
+    public double MemTotalGB => MemTotalGBValue ?? 0;
     public string MemUsageText
     {
         get

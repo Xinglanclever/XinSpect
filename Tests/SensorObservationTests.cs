@@ -1,6 +1,14 @@
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Data;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Threading;
 using LibreHardwareMonitor.Hardware;
 using Xunit;
 
@@ -588,8 +596,11 @@ public sealed class SensorObservationTests
         {
             int reads = provider.ValueReads;
             Assert.Equal(load, provider.Live.MemLoad);
+            Assert.Equal(load, provider.Live.MemLoadValue); Assert.True(provider.Live.HasMemLoad);
             Assert.Equal(used, provider.Live.MemUsedGB); Assert.Equal(available, provider.Live.MemAvailGB);
+            Assert.Equal(used, provider.Live.MemUsedGBValue); Assert.Equal(available, provider.Live.MemAvailGBValue);
             Assert.Equal(total, provider.Live.MemTotalGB);
+            Assert.Equal(total, provider.Live.MemTotalGBValue);
             Assert.Equal($"{load:0} %", provider.Live.MemLoadText);
             Assert.Equal($"{used:0.0} / {total:0.0} GB", provider.Live.MemUsageText);
             Assert.Equal(Health.Load(load), provider.Live.MemLoadSeverity);
@@ -612,6 +623,9 @@ public sealed class SensorObservationTests
         int reads = provider.ValueReads;
         bool hasLoad = missing != "load", hasTotal = missing == "load";
         Assert.Equal(hasLoad ? "25 %" : "—", provider.Live.MemLoadText);
+        Assert.Equal(hasLoad ? (double?)25 : null, provider.Live.MemLoadValue);
+        Assert.Equal(hasLoad, provider.Live.HasMemLoad);
+        Assert.Equal(hasTotal ? (double?)32 : null, provider.Live.MemTotalGBValue);
         Assert.Equal(hasLoad ? Severity.Good : Severity.Neutral, provider.Live.MemLoadSeverity);
         Assert.Equal(hasTotal ? 32 : 0, provider.Live.MemTotalGB);
         Assert.Equal(hasTotal ? "8.0 / 32.0 GB" : "—", provider.Live.MemUsageText);
@@ -639,6 +653,7 @@ public sealed class SensorObservationTests
         provider.Load = load; provider.Live.Refresh();
         int reads = provider.ValueReads;
         Assert.Equal(0, provider.Live.MemLoad); // numeric compatibility API is not an availability flag
+        Assert.Null(provider.Live.MemLoadValue); Assert.False(provider.Live.HasMemLoad);
         Assert.Equal("—", provider.Live.MemLoadText); Assert.Equal(Severity.Neutral, provider.Live.MemLoadSeverity);
         Assert.Equal("8.0 / 32.0 GB", provider.Live.MemUsageText);
         var report = new HealthReport(); report.Update(provider.Live, Array.Empty<VolumeInfo>());
@@ -666,6 +681,9 @@ public sealed class SensorObservationTests
         Assert.Equal("—", provider.Live.MemLoadText); Assert.Equal("—", provider.Live.MemUsageText);
         Assert.Equal(0, provider.Live.MemUsedGB); Assert.Equal(0, provider.Live.MemAvailGB);
         Assert.Equal(0, provider.Live.MemTotalGB); Assert.Equal(Severity.Neutral, provider.Live.MemLoadSeverity);
+        Assert.False(provider.Live.HasMemLoad); Assert.Null(provider.Live.MemLoadValue);
+        Assert.Null(provider.Live.MemUsedGBValue); Assert.Null(provider.Live.MemAvailGBValue);
+        Assert.Null(provider.Live.MemTotalGBValue);
         var report = new HealthReport(); report.Update(provider.Live, Array.Empty<VolumeInfo>());
         var memory = Assert.Single(report.Items, i => i.Label == "記憶體負載");
         Assert.Equal("—", memory.ValueText); Assert.Equal(Severity.Neutral, memory.Severity);
@@ -684,13 +702,18 @@ public sealed class SensorObservationTests
         provider.Live.PublishSensorObservations();
         foreach (string name in new[] { nameof(SensorService.MemLoad), nameof(SensorService.MemLoadText),
             nameof(SensorService.MemLoadSeverity), nameof(SensorService.MemUsedGB), nameof(SensorService.MemAvailGB),
-            nameof(SensorService.MemTotalGB), nameof(SensorService.MemUsageText) })
+            nameof(SensorService.MemTotalGB), nameof(SensorService.MemUsageText), nameof(SensorService.MemLoadValue),
+            nameof(SensorService.HasMemLoad), nameof(SensorService.MemUsedGBValue),
+            nameof(SensorService.MemAvailGBValue), nameof(SensorService.MemTotalGBValue) })
             Assert.Equal(1, names.Count(n => n == name));
         Assert.Equal("—", provider.Live.MemLoadText); Assert.Equal(reads, provider.ValueReads);
         provider.Fail = false; provider.Live.Refresh(); names.Clear();
         provider.Now += Stopwatch.Frequency * 31;
         provider.Live.PublishSensorObservations();
         Assert.Contains(nameof(SensorService.MemLoadText), names);
+        Assert.Contains(nameof(SensorService.HasMemLoad), names);
+        Assert.Contains(nameof(SensorService.MemLoadValue), names);
+        Assert.Contains(nameof(SensorService.MemTotalGBValue), names);
         Assert.Equal("—", provider.Live.MemLoadText);
     }
 
@@ -759,7 +782,7 @@ public sealed class SensorObservationTests
         Assert.Equal("0 %", provider.Live.MemLoadText); Assert.Equal(Severity.Good, provider.Live.MemLoadSeverity);
     }
 
-    private sealed class DiagnosticMemoryProvider : IDisposable
+    internal sealed class DiagnosticMemoryProvider : IDisposable
     {
         public float? Load = 0, Used = 8, Available = 24;
         public long Now = Stopwatch.Frequency * 10;
@@ -838,5 +861,195 @@ public sealed class SensorObservationTests
     {
         public Func<MethodInfo, object?[]?, object?> Handler = null!;
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => Handler(targetMethod!, args);
+    }
+}
+
+/// <summary>Actual page/template bindings with an injected provider; no MainViewModel, hardware or pixels.</summary>
+[Collection(WpfCollection.Name)]
+public sealed class MemoryObservationUiTests
+{
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("failed")]
+    [InlineData("stale")]
+    [InlineData("identity")]
+    [InlineData("duplicate")]
+    [InlineData("devices")]
+    public void PageMemoryBindingsKeepUnavailableStateUntilConfirmedRecovery(string state) => OnSta(() =>
+    {
+        using var provider = new SensorObservationTests.DiagnosticMemoryProvider(
+            unknownLoadIdentity: state == "identity", duplicateLoad: state == "duplicate" ? false : null,
+            secondDevice: state == "devices");
+        provider.Load = 86; provider.Live.Refresh();
+        var surface = CreateSurface(provider.Live);
+        if (state == "missing") { provider.Load = null; provider.Live.Refresh(); }
+        else if (state == "failed")
+        {
+            provider.Fail = true;
+            Assert.Throws<InvalidOperationException>(provider.Live.Poll);
+            provider.Live.PublishSensorObservations();
+        }
+        else if (state == "stale")
+        {
+            provider.Now += Stopwatch.Frequency * 31;
+            provider.Live.PublishSensorObservations();
+        }
+        else provider.Live.PublishSensorObservations();
+        Arrange(surface);
+        AssertLoad(surface, null);
+
+        // Replacing an ambiguous/disconnected source must also restore actual zero, without a rebuild.
+        using var recovered = new SensorObservationTests.DiagnosticMemoryProvider();
+        SetContext(surface, recovered.Live); Arrange(surface);
+        AssertLoad(surface, 0);
+        recovered.Load = null; recovered.Live.Refresh(); Arrange(surface);
+        AssertLoad(surface, null);
+        recovered.Load = 75; recovered.Live.Refresh(); Arrange(surface);
+        AssertLoad(surface, 75);
+    });
+
+    [Theory]
+    [InlineData("used")]
+    [InlineData("available")]
+    [InlineData("zero-used")]
+    [InlineData("zero-available")]
+    [InlineData("zero-both")]
+    public void MemoryCapacityBindingsPreserveKnownPartsWithoutInventingATotal(string state) => OnSta(() =>
+    {
+        using var provider = new SensorObservationTests.DiagnosticMemoryProvider(
+            omit: state is "used" or "available" ? state : null);
+        if (state is "zero-used" or "zero-both") provider.Used = 0;
+        if (state is "zero-available" or "zero-both") provider.Available = 0;
+        provider.Live.Refresh();
+        var page = new MemoryView { Language = XmlLanguage.GetLanguage("en-US"),
+            DataContext = new MemoryContext(provider.Live) };
+        Arrange([page]);
+        string used = state == "used" ? "—" : state is "zero-used" or "zero-both" ? "0.0 GB" : "8.0 GB";
+        string available = state == "available" ? "—" : state is "zero-available" or "zero-both" ? "0.0 GB" : "24.0 GB";
+        string total = state is "used" or "available" or "zero-both" ? "—"
+            : state == "zero-used" ? "24.0 GB" : "8.0 GB";
+        Assert.Equal(used, Bound<FieldRow>(page, FieldRow.ValueProperty, "Live.MemUsedGBValue").Value);
+        Assert.Equal(available, Bound<FieldRow>(page, FieldRow.ValueProperty, "Live.MemAvailGBValue").Value);
+        Assert.Equal(total, Bound<FieldRow>(page, FieldRow.ValueProperty, "Live.MemTotalGBValue").Value);
+    });
+
+    [Fact]
+    public void GaugeAvailabilityStopsPendingAnimationAndRestoresKnownValues() => OnSta(() =>
+    {
+        var gauge = new RadialGauge { Unit = "%", Value = 87 };
+        Assert.True(gauge.IsValueAvailable); // older callers retain their default availability
+        Assert.True(gauge.HasAnimatedProperties);
+        gauge.IsValueAvailable = false;
+        AssertGauge(gauge, null); Assert.False(gauge.HasAnimatedProperties);
+        gauge.Value = 64;
+        AssertGauge(gauge, null); Assert.False(gauge.HasAnimatedProperties);
+        gauge.IsValueAvailable = true;
+        AssertGauge(gauge, 64); Assert.False(gauge.HasAnimatedProperties);
+        gauge.Value = 0; gauge.IsValueAvailable = false; gauge.IsValueAvailable = true;
+        AssertGauge(gauge, 0);
+    });
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void GaugeRejectsNonFiniteInputWithoutDrawingANormalZero(double value) => OnSta(() =>
+    {
+        var gauge = new RadialGauge { Unit = "%", Value = 25 };
+        gauge.Value = value;
+        AssertGauge(gauge, null); Assert.False(gauge.HasAnimatedProperties);
+        gauge.Value = 42;
+        AssertGauge(gauge, 42); Assert.False(gauge.HasAnimatedProperties);
+        gauge.Max = double.NaN;
+        Assert.False(((System.Windows.Shapes.Path)gauge.FindName("ValueArc")).Data.Bounds.IsEmpty);
+    });
+
+    private static FrameworkElement[] CreateSurface(SensorService live)
+    {
+        var overview = new OverviewView();
+        Grid Tile(string key)
+        {
+            var host = new Grid();
+            host.Children.Add((FrameworkElement)((DataTemplate)overview.Resources[key]).LoadContent());
+            return host;
+        }
+        FrameworkElement[] surface = [Tile("Tile.gauges"), Tile("Tile.digits"), Tile("Tile.kpihero"),
+            new BottleneckView(), new MemoryView()];
+        SetContext(surface, live); Arrange(surface);
+        return surface;
+    }
+
+    private static void SetContext(IEnumerable<FrameworkElement> surface, SensorService live)
+    {
+        var context = new MemoryContext(live);
+        foreach (var root in surface)
+        {
+            root.Language = XmlLanguage.GetLanguage("en-US");
+            root.DataContext = context;
+        }
+    }
+
+    private static void AssertLoad(FrameworkElement[] surface, double? expected)
+    {
+        AssertGauge(Bound<RadialGauge>(surface[0], RadialGauge.ValueProperty, "Live.MemLoad"), expected);
+        string digits = expected is double p ? p.ToString("0") : "--";
+        foreach (int i in new[] { 1, 3 })
+            Assert.Equal(digits, Bound<OutlineDigits>(surface[i], OutlineDigits.TextProperty, "Live.MemLoadValue").Text);
+        Assert.Equal(expected is double value ? $"{value:0} %" : "—",
+            Bound<TextBlock>(surface[2], TextBlock.TextProperty, "Live.MemLoadText").Text);
+        var bar = Bound<Border>(surface[2], FrameworkElement.WidthProperty, "Live.MemLoad");
+        Assert.Equal(expected.HasValue ? Visibility.Visible : Visibility.Hidden, ((Border)bar.Parent).Visibility);
+        Assert.Equal(expected.HasValue ? Visibility.Visible : Visibility.Hidden,
+            Bound<ProgressBar>(surface[4], RangeBase.ValueProperty, "Live.MemLoad").Visibility);
+    }
+
+    private static void AssertGauge(RadialGauge gauge, double? expected)
+    {
+        Assert.Equal(expected is double value ? value.ToString("0") : "—", ((TextBlock)gauge.FindName("NumberText")).Text);
+        Assert.Equal(expected.HasValue ? Visibility.Visible : Visibility.Hidden, ((TextBlock)gauge.FindName("UnitText")).Visibility);
+        var arc = ((System.Windows.Shapes.Path)gauge.FindName("ValueArc")).Data;
+        if (expected is > 0) Assert.NotNull(arc); else Assert.Null(arc);
+    }
+
+    private static T Bound<T>(DependencyObject root, DependencyProperty property, string path) where T : DependencyObject
+        => Assert.Single(Descendants(root).OfType<T>(), element => BindingOperations.GetBinding(element, property)?.Path?.Path == path);
+
+    private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
+    {
+        yield return root;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+            foreach (var child in Descendants(VisualTreeHelper.GetChild(root, i))) yield return child;
+    }
+
+    private static void Arrange(IEnumerable<FrameworkElement> surface)
+    {
+        foreach (var root in surface)
+        {
+            root.Measure(new Size(1600, 12000));
+            root.Arrange(new Rect(0, 0, 1600, 12000));
+            root.UpdateLayout();
+        }
+        var frame = new DispatcherFrame();
+        Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => frame.Continue = false));
+        Dispatcher.PushFrame(frame);
+    }
+
+    private static void OnSta(Action test)
+    {
+        Exception? error = null;
+        var thread = new Thread(() =>
+        {
+            try { WpfEnv.Ensure(); test(); }
+            catch (Exception ex) { error = ex; }
+        }) { IsBackground = true };
+        thread.SetApartmentState(ApartmentState.STA); thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(30)), "Injected memory binding test exceeded 30 seconds.");
+        if (error is not null) ExceptionDispatchInfo.Capture(error).Throw();
+    }
+
+    public sealed class MemoryContext(SensorService live)
+    {
+        public SensorService Live { get; } = live;
+        public MemoryContext Vm => this;
     }
 }
