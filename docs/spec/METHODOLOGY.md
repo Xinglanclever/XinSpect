@@ -529,3 +529,9 @@ FFS校驗先驗完整基本24-byte header、非負offset與可容納的length；
 共通延伸區段的ExtendedSize依UINT32讀取，一般／延伸共通表頭分別4／8 bytes。GUID_DEFINED與COMPRESSION各自子表頭須完整位於本區段內，不能借用後續區段；GUID的DataOffset須在完整子表頭之後且不超過size，等於size的零payload有效。DataOffset回報整份映像的真正資料位移；未知引擎／壓縮type保留原碼，只列出不解壓。
 
 UefiFvSection.CommonHeaderSize為附加metadata，舊constructor預設4；HEADER2解析設8。PE32以該表頭扣除長度，先在ulong域驗證剩餘映像視窗，再安全轉為int及複製，不以固定4 bytes多取後續內容，也不先轉long做可能回繞的加減。合成映像與注入入口只證成各自格式／消費斷言，不是原生SPI或完整韌體驗證。
+
+## PE宣告目錄與驅動解析錯誤（R682–692）
+
+PE32／PE32+固定optional header分別96／112 bytes，目錄probe同時受SizeOfOptionalHeader與NumberOfRvaAndSizes限制；未宣告index不從後續bytes猜import。匯入descriptor的20 bytes同時在宣告directory與同一raw section／file內；全零五DWORD才是終止項，RVA步進與範圍比較避免uint回繞，走訪預算按descriptor計。
+
+解析失敗不是成功取得靜態驅動結構，DriverInspection.Summary須明確ReadError／Unknown trust／nullnumeric及原因；有效PE保留原語意。64 imports與64字元名字仍是既有顯示上限，不是完整依賴清單或PE／驅動安全認證。本批未補header RVA映射、重疊section仲裁或名稱coverage。

@@ -98,7 +98,8 @@ public static class DriverInspectionFactsService
             return new HardwareFact(
                 $"drvinsp.{index}.summary", Category, $"驅動靜態檢視 #{index}（{name}）",
                 $"PE 解析失敗：{insp.ParseError}——如實回報，不猜其餘結構", "",
-                Source, FactTrustLevel.Unknown, false, at);
+                Source, FactTrustLevel.Unknown, false, at, null,
+                FactAvailability.ReadError, insp.ParseError ?? "PE結構解析失敗");
 
         var text = new StringBuilder();
         text.Append($"{insp.MachineText}、{insp.SubsystemText}、{insp.Sections.Count} 個區段");

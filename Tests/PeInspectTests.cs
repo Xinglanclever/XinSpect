@@ -49,6 +49,7 @@ public class PeInspectTests
         int opt = dosSize + peSize;
         BitConverter.GetBytes((ushort)0x20B).CopyTo(pe, opt);       // PE32+ 魔術
         BitConverter.GetBytes((ushort)subsystem).CopyTo(pe, opt + 68);
+        BitConverter.GetBytes(16u).CopyTo(pe, opt + 108); // NumberOfRvaAndSizes：0xF0表頭包含16項
         // 資料目錄（PE32+ 於 opt+112）：index 1 = 匯入表
         uint importRva = (uint)descOff; // RVA=檔案位移（區段 VirtualAddress＝檔案位移的簡化佈局）
         BitConverter.GetBytes(importRva).CopyTo(pe, opt + 112 + 8);

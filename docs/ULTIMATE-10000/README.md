@@ -1,5 +1,7 @@
 # ULTIMATE-10000 候選能力目錄
 
+R682–692 的11處PE宣告目錄／RVA視窗與驅動錯誤狀態修正已完成集中驗證：測試／CLI建置exit0（80／6警告、0錯誤），target01實跑385/385、0失敗／略過；新fixture51/51、既有UefiFv15/15及PE32消費端12/12通過。14個所列輸入前後hash零漂移；scanner／ledger119精確身份一致、零新增／移除、ledger未寫。來源AST739服務／1,909 C#／866測試檔／9,333方法；完整全綠基線仍R432–441實跑12,094，非本批full。使用者禁止啟動Agent，Root單獨覆核及實作，未作獨立審查。來源3.36，不發版／tag；R364 blocked、DWPD暫緩。詳見 ROUND-682-692-PE-DIRECTORY-BOUNDS-BATCH-2026-12-03.md。
+
 R672–681 的10處UEFI一般／延伸區段子表頭與PE32內容範圍修正已完成集中驗證：測試／CLI建置exit0（80／6警告、0錯誤），target01實跑339/339、0失敗／略過；新fixture78/78、既有UefiFv15/15及PE32消費端12/12通過。13個所列輸入前後hash零漂移；scanner／ledger119精確身份一致、零新增／移除、ledger未寫。來源AST739服務／1,908 C#／865測試檔／9,316方法；完整全綠基線仍R432–441實跑12,094，非本批full。使用者禁止啟動Agent，Root單獨覆核及實作，未作獨立審查。來源3.36，不發版／tag；R364 blocked、DWPD暫緩。詳見 ROUND-672-681-UEFI-SECTION-SHAPE-BATCH-2026-12-03.md。
 
 R660–671 的12處公開PCI decoder偏移／UEFI長度範圍修正已完成集中驗證：測試／CLI建置exit0（80／6警告、0錯誤），target01實跑1,037/1,037、0失敗／略過；新fixture37/37、既有UefiFvTests15/15通過。13個所列輸入前後hash零漂移；scanner／ledger119精確身份一致、零新增／移除、ledger未寫。來源AST739服務／1,907 C#／864測試檔／9,304方法；完整全綠基線仍R432–441實跑12,094，非本批full。使用者禁止啟動Agent，Root單獨覆核及實作，未作獨立審查。來源3.36，不發版／tag；R364 blocked、DWPD暫緩。詳見 ROUND-660-671-DECODER-OFFSET-BATCH-2026-12-03.md。

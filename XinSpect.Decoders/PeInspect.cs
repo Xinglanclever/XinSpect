@@ -10,7 +10,7 @@ public sealed record PeSectionInfo(
 {
     /// <summary>RVA 是否落在本區段的檔案映像內（VirtualSize 與 RawSize 取大者為界）。</summary>
     public bool ContainsRva(uint rva) =>
-        rva >= VirtualAddress && rva < VirtualAddress + Math.Max(VirtualSize, RawSize);
+        rva >= VirtualAddress && (ulong)rva - VirtualAddress < Math.Max(VirtualSize, RawSize);
 }
 
 /// <summary>一段符合 CTL_CODE 形狀的 4 位元組值。<b>這是候選不是確認</b>——靜態掃描無法證明它真的是 IOCTL 碼。</summary>
@@ -119,7 +119,8 @@ public static class PeInspect
     /// 解析失敗如實回原因（ParseError），其餘欄位為空。
     /// </summary>
     [SpecRef("Microsoft PE Format Specification：§2.2 DOS header（e_lfanew @0x3C 指向 'PE\\0\\0'）；§2.4.1 選擇性標頭魔術值與資料目錄（匯入表＝index 1）；"
-           + "§2.4.3 區段表（VirtualAddress／PointerToRawData 組成 RVA→檔案位移對映）")]
+           + "§2.4.3 區段表（VirtualAddress／PointerToRawData 組成 RVA→檔案位移對映）；Optional Header按SizeOfOptionalHeader與NumberOfRvaAndSizes限制目錄probe；"
+           + "Import Directory Table為20-byte五DWORD及全零終止；Microsoft Learn頁面revision55e845e9f3a6a3261f59a2f460f61edc25ffcdd5")]
     public static PeInspectResult Inspect(byte[] data)
     {
         if (data.Length < 0x40 || data[0] != (byte)'M' || data[1] != (byte)'Z')
@@ -139,21 +140,29 @@ public static class PeInspect
         uint timeStamp = BitConverter.ToUInt32(data, peOffset + 8);
         int optSize = BitConverter.ToUInt16(data, peOffset + 20);
         int optOffset = peOffset + 24;
-        if (optSize < 0x70 || optOffset + optSize > data.Length)
+        if (optSize < 2 || optSize > data.Length - optOffset)
             return Fail("選擇性標頭過短或越界");
         ushort magic = BitConverter.ToUInt16(data, optOffset);
         if (magic != OptMagic32 && magic != OptMagic64)
             return Fail($"選擇性標頭魔術值未收錄 (0x{magic:X4})");
 
+        // 固定欄位（含NumberOfRvaAndSizes）為PE32的96／PE32+的112 bytes；資料目錄可以為零項。
+        int fixedSize = magic == OptMagic64 ? 112 : 96;
+        if (optSize < fixedSize) return Fail("選擇性標頭固定欄位過短");
+
         ushort subsystem = BitConverter.ToUInt16(data, optOffset + 68);
-        int dataDirOffset = optOffset + (magic == OptMagic64 ? 112 : 96);
-        if (dataDirOffset + 16 > data.Length)
-            return Fail("資料目錄越界");
-        uint importRva = BitConverter.ToUInt32(data, dataDirOffset + 8);  // 資料目錄 index 1＝匯入表
-        uint importSize = BitConverter.ToUInt32(data, dataDirOffset + 12);
+        uint directoryCount = BitConverter.ToUInt32(data, optOffset + fixedSize - 4);
+        uint importRva = 0, importSize = 0;
+        if (directoryCount > 1)
+        {
+            if (optSize - fixedSize < 16) return Fail("匯入資料目錄超出選擇性標頭宣告範圍");
+            int dataDirOffset = optOffset + fixedSize;
+            importRva = BitConverter.ToUInt32(data, dataDirOffset + 8);  // index 1＝匯入表
+            importSize = BitConverter.ToUInt32(data, dataDirOffset + 12);
+        }
 
         int sectOffset = optOffset + optSize;
-        if (numSections is < 0 or > 96 || sectOffset + 40 * numSections > data.Length)
+        if (numSections > 96 || numSections > (data.Length - sectOffset) / 40)
             return Fail("區段表數量異常或越界");
         var sections = new List<PeSectionInfo>(numSections);
         for (int i = 0; i < numSections; i++)
@@ -168,18 +177,28 @@ public static class PeInspect
         }
 
         var imports = new List<string>();
-        if (importRva != 0 && importSize != 0)
+        if (importRva != 0 || importSize != 0)
         {
-            // IMAGE_IMPORT_DESCRIPTOR 陣列，全零項終止；名稱是 RVA 指向的 ASCII-Z
-            int descOff = RvaToFile(sections, importRva, data.Length) ?? -1;
-            for (int n = 0; descOff >= 0 && descOff + 20 <= data.Length && imports.Count < MaxImports; n++)
+            if (importRva == 0 || importSize < 20) return Fail("匯入表位址或宣告長度不完整");
+            // 每個20-byte描述符須在宣告目錄及同一raw區段內；預算計走訪項，不只計成功名稱。
+            for (int n = 0; n < MaxImports; n++)
             {
+                ulong delta = 20ul * (uint)n;
+                if (delta + 20 > importSize) return Fail("匯入表宣告範圍內缺少完整終止項");
+                ulong descriptorRva = (ulong)importRva + delta;
+                if (descriptorRva > uint.MaxValue) return Fail("匯入描述符RVA越界");
+                int descOff = RvaToFile(sections, (uint)descriptorRva, data.Length, 20) ?? -1;
+                if (descOff < 0) return Fail("匯入描述符未完整位於檔案區段內");
+                uint lookupRva = BitConverter.ToUInt32(data, descOff);
+                uint stamp = BitConverter.ToUInt32(data, descOff + 4);
+                uint forwarder = BitConverter.ToUInt32(data, descOff + 8);
                 uint nameRva = BitConverter.ToUInt32(data, descOff + 12);
                 uint firstThunk = BitConverter.ToUInt32(data, descOff + 16);
-                if (nameRva == 0 && firstThunk == 0) break; // 全零終止項
+                if ((lookupRva | stamp | forwarder | nameRva | firstThunk) == 0) break;
+                if (nameRva == 0) return Fail("非空匯入描述符缺少DLL名稱RVA");
                 int nameOff = RvaToFile(sections, nameRva, data.Length) ?? -1;
-                if (nameOff >= 0) imports.Add(ReadAsciiZ(data, nameOff, 64));
-                descOff = RvaToFile(sections, importRva + 20u * ((uint)n + 1), data.Length) ?? -1;
+                if (nameOff < 0) return Fail("匯入DLL名稱RVA未對映到檔案");
+                imports.Add(ReadAsciiZ(data, nameOff, 64));
             }
         }
 
@@ -196,7 +215,7 @@ public static class PeInspect
         new(false, reason, "", "", 0, [], [], [], []);
 
     // fileLength 由呼叫端傳入（data.Length）：換算結果必須整段落在檔案內，否則如實回 null。
-    private static int? RvaToFile(IReadOnlyList<PeSectionInfo> sections, uint rva, int fileLength)
+    private static int? RvaToFile(IReadOnlyList<PeSectionInfo> sections, uint rva, int fileLength, int needed = 1)
     {
         foreach (var s in sections)
         {
@@ -204,9 +223,9 @@ public static class PeInspect
             // 全程 long 算術：PointerToRawData 近 uint.MaxValue 時 (int) 會轉負、
             // uint 差值也可能超出 int 域——畸形 .sys 不得以負位移漏過任何下游守衛。
             long delta = (long)rva - s.VirtualAddress;   // ContainsRva 已保證 ≥ 0
-            if (delta >= s.RawSize) return null;         // 落在虛擬空間多出的部分（如 .bss）——檔案裡沒有
+            if (needed < 1 || delta + needed > s.RawSize) return null; // 完整讀取須由同一raw區段支撐
             long offset = (long)s.RawPointer + delta;
-            if (offset < 0 || offset >= fileLength) return null;
+            if (offset < 0 || offset > fileLength - needed) return null;
             return (int)offset;
         }
         return null;
