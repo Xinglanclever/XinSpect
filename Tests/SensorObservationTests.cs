@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO;
 using System.Reflection;
 using LibreHardwareMonitor.Hardware;
 using Xunit;
@@ -406,6 +407,177 @@ public sealed class SensorObservationTests
         provider.Live.PublishSensorObservations();
         Assert.Equal(90, provider.Collect().MemLoad); Assert.Equal(64, provider.Collect().MemTotalGb);
         Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Fact]
+    public void MemoryHistoriesUsePublishedFrameWithoutReadingMutableOrPendingProviderCache()
+    {
+        using var provider = new DiagnosticMemoryProvider();
+        var history = new MetricHistory(5);
+        var values = new float[HistoryMetrics.Count];
+        void Check(float load, float used)
+        {
+            int reads = provider.ValueReads;
+            HistoryMetrics.Read(provider.Live, values);
+            MetricsPump.PushMemoryHistory(provider.Live, history);
+            Assert.Equal(load, values[HistoryMetrics.MemLoad]);
+            Assert.Equal(used, values[HistoryMetrics.MemUsedGB]);
+            Assert.True(history.HasData); Assert.Equal(load, history.Current);
+            Assert.Equal(reads, provider.ValueReads);
+        }
+        provider.Load = 90; provider.Used = 16; provider.Available = 48;
+        Check(0, 8);
+        provider.Live.Poll();
+        Check(0, 8);
+        provider.Live.PublishSensorObservations();
+        Check(90, 16);
+        Assert.Equal(new double[] { 0, 0, 90 }, history.Snapshot());
+    }
+
+    [Theory]
+    [InlineData("load", 0f, 8f, false)]
+    [InlineData("used", 25f, 0f, true)]
+    [InlineData("available", 25f, 8f, true)]
+    public void MemoryHistoriesKeepValidPartsWhenAnotherPhysicalMemorySensorIsMissing(
+        string missing, float expectedLoad, float expectedUsed, bool hasLoad)
+    {
+        using var provider = new DiagnosticMemoryProvider(omit: missing);
+        provider.Load = 25; provider.Live.Refresh();
+        int reads = provider.ValueReads;
+        var values = new float[HistoryMetrics.Count]; var history = new MetricHistory(5);
+        HistoryMetrics.Read(provider.Live, values);
+        MetricsPump.PushMemoryHistory(provider.Live, history);
+        var memory = provider.Live.CaptureMemorySnapshot();
+        Assert.Equal(expectedLoad, values[HistoryMetrics.MemLoad]);
+        Assert.Equal(expectedUsed, values[HistoryMetrics.MemUsedGB]);
+        Assert.Equal(hasLoad, history.HasData);
+        Assert.Equal(missing == "used" ? null : (double?)8, memory.UsedGb);
+        Assert.Equal(missing == "available" ? null : (double?)24, memory.AvailableGb);
+        Assert.Equal(missing == "load" ? (double?)32 : null, memory.TotalGb);
+        Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData(null, 8f, 24f, 0f, 8f, false)]
+    [InlineData(float.NaN, 8f, 24f, 0f, 8f, false)]
+    [InlineData(101f, 8f, 24f, 0f, 8f, false)]
+    [InlineData(25f, null, 24f, 25f, 0f, true)]
+    [InlineData(25f, -1f, 24f, 25f, 0f, true)]
+    [InlineData(25f, float.PositiveInfinity, 24f, 25f, 0f, true)]
+    [InlineData(25f, 8f, null, 25f, 8f, true)]
+    [InlineData(25f, 8f, -1f, 25f, 8f, true)]
+    [InlineData(0f, 0f, 32f, 0f, 0f, true)]
+    public void MemoryHistoriesApplyObservationValidityAndPreserveActualZero(
+        float? load, float? used, float? available, float expectedLoad, float expectedUsed, bool hasLoad)
+    {
+        using var provider = new DiagnosticMemoryProvider();
+        provider.Load = load; provider.Used = used; provider.Available = available; provider.Live.Refresh();
+        int reads = provider.ValueReads;
+        var values = new float[HistoryMetrics.Count]; var history = new MetricHistory(5);
+        HistoryMetrics.Read(provider.Live, values);
+        MetricsPump.PushMemoryHistory(provider.Live, history);
+        Assert.Equal(expectedLoad, values[HistoryMetrics.MemLoad]);
+        Assert.Equal(expectedUsed, values[HistoryMetrics.MemUsedGB]);
+        Assert.Equal(hasLoad, history.HasData);
+        Assert.Equal(hasLoad ? $"{expectedLoad:0} %" : "—", history.CurrentText);
+        Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData("stale")]
+    [InlineData("future")]
+    [InlineData("disposed")]
+    public void MemoryHistoriesRejectUnusableFrameEvenWhenScalarCacheRetainsHighValues(string state)
+    {
+        using var provider = new DiagnosticMemoryProvider();
+        provider.Load = 90; provider.Used = 16; provider.Live.Refresh();
+        long captured = provider.Live.CurrentSensorFrame.CapturedTimestamp;
+        if (state == "stale") provider.Now = captured + Stopwatch.Frequency * 31;
+        else if (state == "future") provider.Now = captured - 1;
+        else provider.Live.Dispose();
+        int reads = provider.ValueReads;
+        var values = new float[HistoryMetrics.Count]; var history = new MetricHistory(5);
+        HistoryMetrics.Read(provider.Live, values);
+        MetricsPump.PushMemoryHistory(provider.Live, history);
+        Assert.Equal(0, values[HistoryMetrics.MemLoad]); Assert.Equal(0, values[HistoryMetrics.MemUsedGB]);
+        Assert.False(history.HasData); Assert.Equal("—", history.CurrentText);
+        var memory = provider.Live.CaptureMemorySnapshot();
+        Assert.Null(memory.UsedGb); Assert.Null(memory.AvailableGb);
+        Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Fact]
+    public void FailedPollPublicationAdvancesMissingMemorySlotWithoutDilutingStatistics()
+    {
+        using var provider = new DiagnosticMemoryProvider();
+        provider.Load = 90; provider.Live.Refresh();
+        var history = new MetricHistory(5);
+        MetricsPump.PushMemoryHistory(provider.Live, history);
+        provider.Load = 0; provider.Used = 0; provider.Available = 32; provider.Fail = true;
+        Assert.Throws<InvalidOperationException>(provider.Live.Poll);
+        int reads = provider.ValueReads;
+        MetricsPump.PublishFailedMemoryHistory(provider.Live, history);
+        Assert.Equal(reads, provider.ValueReads);
+        Assert.Equal(new double[] { 90, 0 }, history.Snapshot());
+        Assert.Equal("—", history.CurrentText);
+        Assert.Equal(90, history.Min); Assert.Equal(90, history.Avg); Assert.Equal(90, history.Max);
+        var values = new float[HistoryMetrics.Count];
+        HistoryMetrics.Read(provider.Live, values);
+        Assert.Equal(0, values[HistoryMetrics.MemLoad]); Assert.Equal(0, values[HistoryMetrics.MemUsedGB]);
+        provider.Fail = false; provider.Live.Refresh();
+        MetricsPump.PushMemoryHistory(provider.Live, history);
+        Assert.Equal("0 %", history.CurrentText); Assert.Equal(45, history.Avg); Assert.Equal(0, history.Min);
+    }
+
+    [Theory]
+    [InlineData("missing-id", 8f)]
+    [InlineData("duplicate-id", 8f)]
+    [InlineData("ambiguous-role", 8f)]
+    [InlineData("multiple-devices", 0f)]
+    [InlineData("virtual-only", 0f)]
+    public void MemoryHistoriesRejectUnidentifiedOrAmbiguousPhysicalSource(string kind, float expectedUsed)
+    {
+        using var provider = new DiagnosticMemoryProvider(
+            duplicateLoad: kind == "duplicate-id" ? true : kind == "ambiguous-role" ? false : null,
+            unknownLoadIdentity: kind == "missing-id", secondDevice: kind == "multiple-devices",
+            virtualOnly: kind == "virtual-only");
+        provider.Load = 90; provider.Live.Refresh();
+        int reads = provider.ValueReads;
+        var values = new float[HistoryMetrics.Count]; var history = new MetricHistory(5);
+        HistoryMetrics.Read(provider.Live, values);
+        MetricsPump.PushMemoryHistory(provider.Live, history);
+        Assert.Equal(0, values[HistoryMetrics.MemLoad]);
+        Assert.Equal(expectedUsed, values[HistoryMetrics.MemUsedGB]);
+        Assert.False(history.HasData); Assert.Equal("—", history.CurrentText);
+        Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Fact]
+    public void MemoryHistoryStoreSamplesPublishedValuesAndRetainsV2DiskLayout()
+    {
+        using var provider = new DiagnosticMemoryProvider();
+        provider.Load = 75; provider.Used = 12; provider.Live.Refresh();
+        string directory = Path.Combine(Path.GetTempPath(), "XinSpect-memory-history-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using (var store = new HistoryStore(directory))
+            {
+                provider.Load = 99; provider.Used = 16; // no published poll, not a new observation
+                int reads = provider.ValueReads;
+                store.Sample(provider.Live);
+                Assert.Equal(reads, provider.ValueReads);
+            }
+            using var loaded = new HistoryStore(directory);
+            Assert.Equal(1, loaded.MinuteCount);
+            var series = loaded.Query(DateTime.UtcNow.AddMinutes(-2), DateTime.UtcNow.AddMinutes(1));
+            Assert.Single(series.Times);
+            Assert.Equal(75, series.A(0, HistoryMetrics.MemLoad));
+            Assert.Equal(12, series.A(0, HistoryMetrics.MemUsedGB));
+            var bytes = File.ReadAllBytes(loaded.FilePath);
+            Assert.Equal(2, BitConverter.ToInt32(bytes, 4));
+            Assert.Equal(16 + 8 + 13 * 12, bytes.Length);
+        }
+        finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
     }
 
     private sealed class DiagnosticMemoryProvider : IDisposable

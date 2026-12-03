@@ -19,20 +19,23 @@ public sealed partial class SensorService
 
     // Numeric consumers use one published poll, never the mutable provider cache. Use the same
     // 30-second freshness window as sensor statistics; provider update time remains unknown.
-    internal (double? LoadPercent, double? TotalGb) CaptureMemorySnapshot(SensorFrame? snapshot = null)
+    internal (double? LoadPercent, double? TotalGb, double? UsedGb, double? AvailableGb)
+        CaptureMemorySnapshot(SensorFrame? snapshot = null)
     {
         var frame = snapshot ?? CurrentSensorFrame;
         if (_disposed || _memoryDeviceCount != 1
-            || !frame.IsFresh(_timestamp(), TimeSpan.FromSeconds(30))) return (null, null);
+            || !frame.IsFresh(_timestamp(), TimeSpan.FromSeconds(30))) return (null, null, null, null);
 
         var load = MemoryDiagnosticReading(frame, _memLoad, "%");
         var used = MemoryDiagnosticReading(frame, _memUsed, "GB");
         var available = MemoryDiagnosticReading(frame, _memAvail, "GB");
         double? percent = load?.Value is double p && p >= 0 && p <= 100 ? p : null;
-        double? total = used?.Value is double u && available?.Value is double a
-            && used.DeviceId == available.DeviceId && u >= 0 && a >= 0
+        double? usedGb = used?.Value is double usedValue && usedValue >= 0 ? usedValue : null;
+        double? availableGb = available?.Value is double availableValue && availableValue >= 0 ? availableValue : null;
+        double? total = usedGb is double u && availableGb is double a
+            && used!.DeviceId == available!.DeviceId
             && double.IsFinite(u + a) && u + a > 0 ? u + a : null;
-        return (percent, total);
+        return (percent, total, usedGb, availableGb);
     }
 
     private SensorReading? MemoryDiagnosticReading(SensorFrame frame, ISensor? sensor, string unit)

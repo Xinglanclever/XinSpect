@@ -72,7 +72,7 @@ internal sealed class MetricsPump
                 catch
                 {
                     // Publish failed evidence for consumers; do not push cached numbers into histories.
-                    live.PublishSensorObservations();
+                    PublishFailedMemoryHistory(live, _vm.MemHist);
                     try { _vm.SensorLog.Sample(live, _vm.Settings); }
                     catch (Exception ex) { Diag.Swallow("失敗拍感測記錄", ex, "本拍未寫入 CSV"); }
                     try { _vm.Alerts.CheckFailedFrame(live.CurrentSensorFrame, _vm.Settings.AlertsEnabled); }
@@ -139,10 +139,20 @@ internal sealed class MetricsPump
         var g = live.PrimaryGpu;
         _vm.CpuLoadHist.Push(live.CpuLoad);
         _vm.CpuTempHist.Push(live.CpuTemp);
-        _vm.MemHist.Push(live.MemLoad);
+        PushMemoryHistory(live, _vm.MemHist);
         _vm.GpuHist.Push(g?.LoadPercent);
         _vm.GpuTempHist.Push(g?.TempC);
         _vm.GpuVramHist.Push(g?.VramUsedMB);
         _vm.CpuClockHist.Push(live.CpuClock);
+    }
+
+    internal static void PushMemoryHistory(SensorService live, MetricHistory history)
+        => history.Push(live.CaptureMemorySnapshot().LoadPercent);
+
+    internal static void PublishFailedMemoryHistory(SensorService live, MetricHistory history)
+    {
+        live.PublishSensorObservations();
+        // Advance the time slot without counting a failed provider cache as a measurement.
+        PushMemoryHistory(live, history);
     }
 }
