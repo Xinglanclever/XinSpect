@@ -203,6 +203,21 @@ public sealed class DriverReadyService : ObservableObject
         }
     }
 
+    // Separate from the MSR probe so observation evaluation itself never opens a driver.
+    internal void UpdateLhmReadiness(SensorService? live)
+    {
+        var snapshot = live?.CaptureReadinessSnapshot() ?? (UsableCount: 0, ObservedCount: 0, IsFresh: false);
+        bool hasObservation = snapshot.UsableCount > 0;
+        LhmSeverity = hasObservation ? Severity.Good : Severity.Warning;
+        LhmStatus = hasObservation ? "已取得有效觀測" : "未取得有效觀測";
+        LhmDetail = $"同一拍已發布觀測中有 {snapshot.UsableCount} / {snapshot.ObservedCount} 個目前可用。"
+            + (live is null ? "感測器服務尚未建立。"
+                : !snapshot.IsFresh ? "沒有時間有效的觀測：服務已關閉、尚未發布、計時無效或距本程式開始取得觀測已超過 30 秒。"
+                : "有效的 0 讀值也會計入；缺值、失敗、識別不明或不可信的觀測不計入。")
+            + "這只表示本程式取得來源上報的有效觀測；來源內部更新時間未知，不代表全部硬體、驅動或感測器已就緒。";
+        OnPropertyChanged(nameof(HasLhmDetail));
+    }
+
     /// <summary>透過共用路由試讀 MSR；宿主持有會話至行程結束或模式切換。</summary>
     public async Task ProbeAsync(MainViewModel vm)
     {
@@ -211,14 +226,7 @@ public sealed class DriverReadyService : ObservableObject
         Summary = "檢測中…";
         try
         {
-            // LHM 感測引擎：看主感測服務現在拿不拿得到真實讀值
-            var live = vm.Live;
-            bool lhmOk = live is { } lv && (lv.CpuLoad > 0 || lv.CpuTemp is > -273 || lv.MemLoad > 0);
-            LhmSeverity = lhmOk ? Severity.Good : Severity.Warning;
-            LhmStatus = lhmOk ? "已就緒" : "未取得讀值";
-            LhmDetail = lhmOk
-                ? "感測器引擎已回報即時讀值（溫度／負載）。"
-                : "感測器引擎尚未回報任何讀值。可能剛啟動還在初始化、或此環境（虛擬機／遠端桌面）讀不到硬體感測器；若總覽頁也全是「—」，請重啟程式或以系統管理員執行再試。";
+            UpdateLhmReadiness(vm.Live);
 
             // WinRing0／後端鏈：改走 KernelBackendHost——模式（Auto／SandboxOnly／UniversalAllowed）
             // 先裁決信任層級，再決定要不要載驅動。Route 觸發宿主懶初始化；Snapshot 把「為什麼不在鏈上」
@@ -293,7 +301,9 @@ public sealed class DriverReadyService : ObservableObject
                 WinRing0Detail = result.Error + " 可查閱 Windows 安全性及 Code Integrity 事件，確認驅動是否遭系統封鎖。";
             }
 
-            bool allGood = probe.ProbeRead is not null && lhmOk;
+            // The awaited driver probe may outlive the original observation window.
+            UpdateLhmReadiness(vm.Live);
+            bool allGood = probe.ProbeRead is not null && LhmSeverity == Severity.Good;
             // P0-14：Summary 帶上核心防護列現況（Bs* 若尚未查過，如實說「未查」）
             string bsText = _bsStatus == "尚未檢測"
                 ? "核心防護：尚未查詢（守護進程未連線或尚未回報）"

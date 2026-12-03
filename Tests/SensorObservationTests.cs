@@ -823,6 +823,182 @@ public sealed class SensorObservationTests
         public void Dispose() => Live.Dispose();
     }
 
+    [Theory]
+    [InlineData(HardwareType.Cpu, SensorType.Load, "CPU Total")]
+    [InlineData(HardwareType.Memory, SensorType.Load, "Memory")]
+    [InlineData(HardwareType.GpuNvidia, SensorType.Fan, "GPU Fan")]
+    public void EngineReadinessAcceptsPublishedRealZeroWithoutReadingProviderAgain(
+        HardwareType deviceType, SensorType sensorType, string name)
+    {
+        int reads = 0;
+        var sensor = TestSensor(name, sensorType, new Identifier("device", "0", "sensor", "0"), () => { reads++; return 0; });
+        var hardware = TestHardware(new Identifier("device", "0"), "Injected", [sensor], () => { }, deviceType);
+        using var live = new SensorService(TestComputer(hardware), () => { }, () => { });
+        var ready = new DriverReadyService();
+        int before = reads;
+        ready.UpdateLhmReadiness(live);
+        Assert.Equal((1, 1, true), live.CaptureReadinessSnapshot());
+        Assert.Equal(Severity.Good, ready.LhmSeverity);
+        Assert.Equal(LanguageService.T("已取得有效觀測"), ready.LhmStatus);
+        Assert.Contains("1 / 1", ready.LhmDetail);
+        Assert.Equal(before, reads);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    [InlineData(float.NegativeInfinity)]
+    [InlineData(-1f)]
+    [InlineData(101f)]
+    public void EngineReadinessRejectsMissingOrInvalidPublishedValues(float? value)
+    {
+        var hardware = TestHardware(new Identifier("intelcpu", "0"), "CPU",
+            [TestSensor("CPU Total", SensorType.Load, new Identifier("cpu", "load", "0"), () => value)],
+            () => { }, HardwareType.Cpu);
+        using var live = new SensorService(TestComputer(hardware), () => { }, () => { });
+        var ready = new DriverReadyService();
+        ready.UpdateLhmReadiness(live);
+        Assert.Equal(Severity.Warning, ready.LhmSeverity);
+        Assert.Equal(LanguageService.T("未取得有效觀測"), ready.LhmStatus);
+        Assert.Equal((0, 1, true), live.CaptureReadinessSnapshot());
+    }
+
+    [Theory]
+    [InlineData(0, 0, true)]
+    [InlineData(30, 0, true)]
+    [InlineData(30, 1, false)]
+    [InlineData(31, 0, false)]
+    [InlineData(0, -1, false)]
+    public void EngineReadinessUsesMonotonicFreshnessIncludingTheExactBoundary(int seconds, int extraTicks, bool fresh)
+    {
+        long now = Stopwatch.GetTimestamp();
+        var hardware = TestHardware(new Identifier("device", "0"), "GPU",
+            [TestSensor("GPU Core", SensorType.Load, new Identifier("device", "load", "0"), () => 0)], () => { });
+        using var live = new SensorService(TestComputer(hardware), () => { }, () => { }, () => now);
+        now = live.CurrentSensorFrame.CapturedTimestamp + seconds * Stopwatch.Frequency + extraTicks;
+        var ready = new DriverReadyService();
+        ready.UpdateLhmReadiness(live);
+        Assert.Equal((fresh ? 1 : 0, 1, fresh), live.CaptureReadinessSnapshot());
+        Assert.Equal(fresh ? Severity.Good : Severity.Warning, ready.LhmSeverity);
+        if (!fresh) Assert.Contains(LanguageService.T("沒有時間有效的觀測"), ready.LhmDetail);
+    }
+
+    [Fact]
+    public void EngineReadinessHandlesAnAbsentServiceWithoutProbingDrivers()
+    {
+        var ready = new DriverReadyService();
+        ready.UpdateLhmReadiness(null);
+        Assert.Equal(Severity.Warning, ready.LhmSeverity);
+        Assert.Contains("0 / 0", ready.LhmDetail);
+        Assert.Contains(LanguageService.T("感測器服務尚未建立"), ready.LhmDetail);
+    }
+
+    [Fact]
+    public void EngineReadinessDoesNotClaimCoverageForAnEmptyPublishedPoll()
+    {
+        using var live = new SensorService(TestComputer(), () => { }, () => { });
+        var ready = new DriverReadyService();
+        ready.UpdateLhmReadiness(live);
+        Assert.Equal((0, 0, true), live.CaptureReadinessSnapshot());
+        Assert.Equal(Severity.Warning, ready.LhmSeverity);
+    }
+
+    [Fact]
+    public void EngineReadinessWaitsForPublicationAndNeverUsesTheLiveScalarCache()
+    {
+        float? value = null; int reads = 0;
+        var hardware = TestHardware(new Identifier("intelcpu", "0"), "CPU",
+            [TestSensor("CPU Total", SensorType.Load, new Identifier("cpu", "load", "0"),
+                () => { reads++; return value; })], () => { }, HardwareType.Cpu);
+        using var live = new SensorService(TestComputer(hardware), () => { }, () => { });
+        var ready = new DriverReadyService();
+        ready.UpdateLhmReadiness(live); Assert.Equal(Severity.Warning, ready.LhmSeverity);
+        var published = live.CurrentSensorFrame;
+        value = 40; live.Poll();
+        Assert.Equal(40, live.CpuLoad); // the old readiness path sees an unpublished provider value
+        int before = reads; ready.UpdateLhmReadiness(live);
+        Assert.Same(published, live.CurrentSensorFrame);
+        Assert.Equal(Severity.Warning, ready.LhmSeverity); Assert.Equal(before, reads);
+        live.PublishSensorObservations(); ready.UpdateLhmReadiness(live);
+        Assert.Equal(Severity.Good, ready.LhmSeverity);
+        value = null; live.Poll(); before = reads;
+        ready.UpdateLhmReadiness(live); Assert.Equal(Severity.Good, ready.LhmSeverity); Assert.Equal(before, reads);
+        live.PublishSensorObservations(); ready.UpdateLhmReadiness(live);
+        Assert.Equal(Severity.Warning, ready.LhmSeverity);
+    }
+
+    [Fact]
+    public void EngineReadinessRejectsFailureWithCachedPositiveCpuValuesAndRecoversAtZero()
+    {
+        bool fail = false; float value = 40; int reads = 0;
+        var hardware = TestHardware(new Identifier("intelcpu", "0"), "CPU",
+            [TestSensor("CPU Total", SensorType.Load, new Identifier("cpu", "load", "0"), () => { reads++; return value; })],
+            () => { if (fail) throw new InvalidOperationException("Injected poll failure"); }, HardwareType.Cpu);
+        using var live = new SensorService(TestComputer(hardware), () => { }, () => { });
+        var ready = new DriverReadyService(); ready.UpdateLhmReadiness(live);
+        Assert.Equal(Severity.Good, ready.LhmSeverity);
+        fail = true; Assert.Throws<InvalidOperationException>(live.Poll); live.PublishSensorObservations();
+        Assert.Equal(40, live.CpuLoad);
+        int before = reads; ready.UpdateLhmReadiness(live);
+        Assert.Equal(Severity.Warning, ready.LhmSeverity); Assert.Equal(before, reads);
+        Assert.Equal((0, 1, true), live.CaptureReadinessSnapshot());
+        fail = false; value = 0; live.Refresh(); ready.UpdateLhmReadiness(live);
+        Assert.Equal(Severity.Good, ready.LhmSeverity);
+    }
+
+    [Theory]
+    [InlineData("missing-id")]
+    [InlineData("duplicate-id")]
+    [InlineData("cpu-power")]
+    [InlineData("cached-memory-clock")]
+    public void EngineReadinessRejectsAmbiguousOrUnconfirmedObservations(string state)
+    {
+        SensorType type = state == "cpu-power" ? SensorType.Power
+            : state == "cached-memory-clock" ? SensorType.Clock : SensorType.Load;
+        string name = state == "cached-memory-clock" ? "Memory" : "CPU Total";
+        var sensor = TestSensor(name, type, state == "missing-id" ? null : new Identifier("device", "sensor", "0"), () => 50);
+        var hardware = TestHardware(new Identifier("amdcpu", "0"), "CPU",
+            state == "duplicate-id" ? [sensor, sensor] : [sensor], () => { }, HardwareType.Cpu);
+        using var live = new SensorService(TestComputer(hardware), () => { }, () => { });
+        var ready = new DriverReadyService(); ready.UpdateLhmReadiness(live);
+        Assert.All(live.CurrentSensorFrame.Readings, r => Assert.Equal(FactAvailability.Unknown, r.Availability));
+        Assert.Equal(Severity.Warning, ready.LhmSeverity);
+        Assert.Equal(0, live.CaptureReadinessSnapshot().UsableCount);
+    }
+
+    [Fact]
+    public void EngineReadinessReportsPartialCoverageAndNotifiesTheActualStatusProperties()
+    {
+        var hardware = TestHardware(new Identifier("device", "0"), "GPU",
+            [TestSensor("GPU Core", SensorType.Load, new Identifier("device", "load", "0"), () => 0),
+             TestSensor("GPU Temperature", SensorType.Temperature, new Identifier("device", "temperature", "0"), () => null)], () => { });
+        using var live = new SensorService(TestComputer(hardware), () => { }, () => { });
+        var ready = new DriverReadyService(); var properties = new List<string?>();
+        ready.PropertyChanged += (_, e) => properties.Add(e.PropertyName);
+        ready.UpdateLhmReadiness(live);
+        Assert.Equal(Severity.Good, ready.LhmSeverity);
+        Assert.True(ready.HasLhmDetail); Assert.Contains("1 / 2", ready.LhmDetail);
+        Assert.Contains(LanguageService.T("來源內部更新時間未知"), ready.LhmDetail);
+        Assert.Contains(LanguageService.T("不代表全部硬體、驅動或感測器已就緒"), ready.LhmDetail);
+        foreach (string property in new[] { "LhmSeverity", "LhmStatus", "LhmDetail", "HasLhmDetail" })
+            Assert.Contains(property, properties);
+    }
+
+    [Fact]
+    public void EngineReadinessCannotKeepAClosedServiceGreen()
+    {
+        int reads = 0;
+        var hardware = TestHardware(new Identifier("device", "0"), "GPU",
+            [TestSensor("GPU Core", SensorType.Load, new Identifier("device", "load", "0"), () => { reads++; return 0; })], () => { });
+        using var live = new SensorService(TestComputer(hardware), () => { }, () => { });
+        var ready = new DriverReadyService(); ready.UpdateLhmReadiness(live);
+        Assert.Equal(Severity.Good, ready.LhmSeverity);
+        live.Dispose(); int before = reads; ready.UpdateLhmReadiness(live);
+        Assert.Equal(Severity.Warning, ready.LhmSeverity); Assert.False(live.CaptureReadinessSnapshot().IsFresh);
+        Assert.Equal(before, reads);
+    }
+
     private static ISensor TestSensor(string name, SensorType type, Identifier? id, Func<float?> value)
         => Fake<ISensor>((method, _) => method.Name switch
         {

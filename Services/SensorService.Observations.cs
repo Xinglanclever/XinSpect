@@ -17,6 +17,15 @@ public sealed partial class SensorService
 
     public SensorFrame CurrentSensorFrame => Volatile.Read(ref _currentSensorFrame);
 
+    // Engine readiness is evidence of some usable observations, not coverage of all hardware.
+    // Count one immutable published poll; never re-read mutable provider/scalar caches.
+    internal (int UsableCount, int ObservedCount, bool IsFresh) CaptureReadinessSnapshot()
+    {
+        var frame = CurrentSensorFrame;
+        bool fresh = !_disposed && frame.IsFresh(_timestamp(), TimeSpan.FromSeconds(30));
+        return (fresh ? frame.Readings.Count(r => r.IsUsable) : 0, frame.Readings.Count, fresh);
+    }
+
     // Numeric consumers use one published poll, never the mutable provider cache. Use the same
     // 30-second freshness window as sensor statistics; provider update time remains unknown.
     internal (double? LoadPercent, double? TotalGb, double? UsedGb, double? AvailableGb)
