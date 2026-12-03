@@ -72,7 +72,8 @@ internal sealed class MetricsPump
                 catch
                 {
                     // Publish failed evidence for consumers; do not push cached numbers into histories.
-                    PublishFailedMemoryHistory(live, _vm.MemHist);
+                    PublishFailedHistories(live, _vm.CpuLoadHist, _vm.CpuTempHist, _vm.CpuClockHist,
+                        _vm.MemHist, _vm.GpuHist, _vm.GpuTempHist, _vm.GpuVramHist);
                     try { _vm.Health.Update(live, _vm.Volumes); }
                     catch (Exception ex) { Diag.Swallow("失敗拍健康摘要", ex, "本拍未更新健康摘要"); }
                     try { _vm.SensorLog.Sample(live, _vm.Settings); }
@@ -139,22 +140,37 @@ internal sealed class MetricsPump
     private void PushHistories(SensorService live)
     {
         var g = live.PrimaryGpu;
-        _vm.CpuLoadHist.Push(live.CpuLoad);
-        _vm.CpuTempHist.Push(live.CpuTemp);
-        PushMemoryHistory(live, _vm.MemHist);
+        PushPublishedHistories(live, _vm.CpuLoadHist, _vm.CpuTempHist, _vm.CpuClockHist, _vm.MemHist, _vm.GpuTempHist);
         _vm.GpuHist.Push(g?.LoadPercent);
-        _vm.GpuTempHist.Push(g?.TempC);
         _vm.GpuVramHist.Push(g?.VramUsedMB);
-        _vm.CpuClockHist.Push(live.CpuClock);
+    }
+
+    // Capture all five values before Push invokes observers that may publish another poll.
+    internal static void PushPublishedHistories(SensorService live, MetricHistory cpuLoad,
+        MetricHistory cpuTemperature, MetricHistory cpuClock, MetricHistory memory, MetricHistory gpuTemperature)
+    {
+        var frame = live.CurrentSensorFrame;
+        var cpu = live.CaptureCpuDiagnosticSnapshot(frame);
+        var mem = live.CaptureMemorySnapshot(frame);
+        var temperatures = live.CaptureTemperatureSnapshot(frame);
+        cpuLoad.Push(cpu.LoadPercent);
+        cpuTemperature.Push(cpu.TemperatureC);
+        cpuClock.Push(cpu.ClockMhz);
+        memory.Push(mem.LoadPercent);
+        gpuTemperature.Push(temperatures.GpuC);
     }
 
     internal static void PushMemoryHistory(SensorService live, MetricHistory history)
         => history.Push(live.CaptureMemorySnapshot().LoadPercent);
 
     internal static void PublishFailedMemoryHistory(SensorService live, MetricHistory history)
+        => PublishFailedHistories(live, history);
+
+    internal static void PublishFailedHistories(SensorService live, params MetricHistory[] histories)
     {
         live.PublishSensorObservations();
         // Advance the time slot without counting a failed provider cache as a measurement.
-        history.Push(null);
+        // A publication callback may already have recovered; this slot still represents failure.
+        foreach (var history in histories) history.Push(null);
     }
 }

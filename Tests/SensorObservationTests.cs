@@ -1174,6 +1174,197 @@ public sealed class SensorObservationTests
         public void Dispose() => Live.Dispose();
     }
 
+    [Fact]
+    public void PublishedCpuHistoriesPreserveZeroLoadAndDoNotDiluteStatisticsWithMissingSlots()
+    {
+        using var provider = new DiagnosticCpuProvider();
+        MetricHistory[] h = Enumerable.Range(0, 5).Select(_ => new MetricHistory(5)).ToArray();
+        int reads = provider.ValueReads;
+        MetricsPump.PushPublishedHistories(provider.Live, h[0], h[1], h[2], h[3], h[4]);
+        Assert.Equal(reads, provider.ValueReads);
+        Assert.Equal(new double?[] { 0 }, h[0].SnapshotObservations()); Assert.True(h[0].HasData);
+        Assert.Equal(new double?[] { 40 }, h[1].SnapshotObservations());
+        Assert.Equal(new double?[] { 3000 }, h[2].SnapshotObservations());
+        Assert.False(h[3].HasData); Assert.False(h[4].HasData);
+        provider.Load = null; provider.Temperature = null; provider.Clock = null; provider.Live.Refresh();
+        MetricsPump.PushPublishedHistories(provider.Live, h[0], h[1], h[2], h[3], h[4]);
+        Assert.Equal(new double?[] { 0, null }, h[0].SnapshotObservations());
+        Assert.Equal(0, h[0].Avg); Assert.Equal(40, h[1].Avg); Assert.Equal(3000, h[2].Avg);
+        Assert.Equal("—", h[0].CurrentText); Assert.Equal("—", h[1].CurrentText); Assert.Equal("—", h[2].CurrentText);
+    }
+
+    [Theory]
+    [InlineData("failed")]
+    [InlineData("stale")]
+    [InlineData("future")]
+    [InlineData("disposed")]
+    [InlineData("multiple-devices")]
+    [InlineData("missing-id")]
+    [InlineData("duplicate-id")]
+    [InlineData("ambiguous-role")]
+    public void CpuHistoriesRejectUnavailableEvidenceBeforeRealtimeOrV2Encoding(string state)
+    {
+        using var provider = new DiagnosticCpuProvider(state);
+        if (state == "failed")
+        {
+            provider.Fail = true; Assert.Throws<InvalidOperationException>(provider.Live.Poll); provider.Live.PublishSensorObservations();
+        }
+        if (state == "stale") provider.Now = provider.Live.CurrentSensorFrame.CapturedTimestamp + Stopwatch.Frequency * 31;
+        if (state == "future") provider.Now = provider.Live.CurrentSensorFrame.CapturedTimestamp - 1;
+        if (state == "disposed") provider.Live.Dispose();
+        MetricHistory[] h = Enumerable.Range(0, 5).Select(_ => new MetricHistory(5)).ToArray();
+        var values = new float[HistoryMetrics.Count]; int reads = provider.ValueReads;
+        MetricsPump.PushPublishedHistories(provider.Live, h[0], h[1], h[2], h[3], h[4]);
+        HistoryMetrics.Read(provider.Live, values);
+        for (int i = 0; i < 3; i++)
+        {
+            Assert.Equal(new double?[] { null }, h[i].SnapshotObservations()); Assert.False(h[i].HasData);
+            Assert.Equal(0, values[i]); // v2 remains unable to distinguish zero and missing
+        }
+        Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Fact]
+    public void CpuHistoriesNeverReadMutableOrUnpublishedCpuValues()
+    {
+        using var provider = new DiagnosticCpuProvider();
+        MetricHistory[] h = Enumerable.Range(0, 5).Select(_ => new MetricHistory(5)).ToArray();
+        provider.Load = 99; provider.Temperature = 90; provider.Clock = 5000; provider.Live.Poll();
+        int reads = provider.ValueReads; var values = new float[HistoryMetrics.Count];
+        MetricsPump.PushPublishedHistories(provider.Live, h[0], h[1], h[2], h[3], h[4]); HistoryMetrics.Read(provider.Live, values);
+        Assert.Equal(0, h[0].Current); Assert.Equal(40, h[1].Current); Assert.Equal(3000, h[2].Current);
+        Assert.Equal(0, values[HistoryMetrics.CpuLoad]); Assert.Equal(40, values[HistoryMetrics.CpuTemp]);
+        Assert.Equal(3000, values[HistoryMetrics.CpuClock]); Assert.Equal(reads, provider.ValueReads);
+        provider.Live.PublishSensorObservations();
+        MetricsPump.PushPublishedHistories(provider.Live, h[0], h[1], h[2], h[3], h[4]);
+        Assert.Equal(99, h[0].Current); Assert.Equal(90, h[1].Current); Assert.Equal(5000, h[2].Current);
+    }
+
+    [Theory]
+    [InlineData("load")]
+    [InlineData("temperature")]
+    [InlineData("clock")]
+    public void CpuHistoriesKeepMissingFieldsIndependent(string missing)
+    {
+        using var provider = new DiagnosticCpuProvider();
+        if (missing == "load") provider.Load = null;
+        if (missing == "temperature") provider.Temperature = null;
+        if (missing == "clock") provider.Clock = null;
+        provider.Live.Refresh();
+        MetricHistory[] h = Enumerable.Range(0, 5).Select(_ => new MetricHistory(5)).ToArray();
+        MetricsPump.PushPublishedHistories(provider.Live, h[0], h[1], h[2], h[3], h[4]);
+        Assert.Equal(missing == "load" ? new double?[] { null } : [0], h[0].SnapshotObservations());
+        Assert.Equal(missing == "temperature" ? new double?[] { null } : [40], h[1].SnapshotObservations());
+        Assert.Equal(missing == "clock" ? new double?[] { null } : [3000], h[2].SnapshotObservations());
+    }
+
+    [Fact]
+    public void FailedPollAdvancesAllSevenLiveHistoriesWithoutReusingCachedNumbers()
+    {
+        using var provider = new DiagnosticCpuProvider();
+        MetricHistory[] h = Enumerable.Range(0, 7).Select(_ => new MetricHistory(5)).ToArray();
+        foreach (var history in h) history.Push(50);
+        provider.Fail = true; Assert.Throws<InvalidOperationException>(provider.Live.Poll);
+        int reads = provider.ValueReads; MetricsPump.PublishFailedHistories(provider.Live, h);
+        foreach (var history in h)
+        {
+            Assert.Equal(new double?[] { 50, null }, history.SnapshotObservations());
+            Assert.Equal(50, history.Avg); Assert.Equal("—", history.CurrentText);
+        }
+        Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Fact]
+    public void FailedHistorySlotsStayMissingWhenPublicationCallbacksAlreadyRecoverTheProvider()
+    {
+        using var provider = new DiagnosticCpuProvider();
+        MetricHistory[] h = Enumerable.Range(0, 7).Select(_ => new MetricHistory(5)).ToArray();
+        bool reentered = false;
+        provider.Live.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(SensorService.CurrentSensorFrame) || reentered) return;
+            reentered = true; provider.Fail = false; provider.Load = 99; provider.Live.Refresh();
+        };
+        provider.Fail = true; Assert.Throws<InvalidOperationException>(provider.Live.Poll);
+        MetricsPump.PublishFailedHistories(provider.Live, h);
+        Assert.True(reentered); Assert.Equal(99, provider.Collect().CpuLoad);
+        foreach (var history in h) Assert.Equal(new double?[] { null }, history.SnapshotObservations());
+        MetricsPump.PushPublishedHistories(provider.Live, h[0], h[1], h[2], h[3], h[4]);
+        Assert.Equal(new double?[] { null, 99 }, h[0].SnapshotObservations());
+    }
+
+    [Fact]
+    public void HistoryObserversCannotMoveLaterCpuSeriesIntoANewerPublishedFrame()
+    {
+        using var provider = new DiagnosticCpuProvider();
+        MetricHistory[] h = Enumerable.Range(0, 5).Select(_ => new MetricHistory(5)).ToArray();
+        h[0].Updated += () =>
+        {
+            provider.Load = 99; provider.Temperature = 90; provider.Clock = 5000; provider.Live.Refresh();
+        };
+        MetricsPump.PushPublishedHistories(provider.Live, h[0], h[1], h[2], h[3], h[4]);
+        Assert.Equal(99, provider.Collect().CpuLoad);
+        Assert.Equal(0, h[0].Current); Assert.Equal(40, h[1].Current); Assert.Equal(3000, h[2].Current);
+    }
+
+    [Theory]
+    [InlineData("normal", 40.0)]
+    [InlineData("missing", null)]
+    [InlineData("zero", null)]
+    [InlineData("failed", null)]
+    [InlineData("stale", null)]
+    [InlineData("future", null)]
+    [InlineData("mutable-row", 40.0)]
+    public void PrimaryGpuTemperatureHistoriesUseThePublishedNullableTemperature(string state, double? expected)
+    {
+        long now = Stopwatch.Frequency * 10; bool fail = false;
+        var hardware = TestHardware(new Identifier("gpu", "0"), "GPU",
+            [TestSensor("GPU Core", SensorType.Temperature, new Identifier("gpu", "0", "temp", "0"),
+                () => state == "missing" ? null : state == "zero" ? 0 : 40)],
+            () => { if (fail) throw new InvalidOperationException("Injected GPU failure"); });
+        using var live = new SensorService(TestComputer(hardware), () => { }, () => { }, () => now);
+        if (state == "failed") { fail = true; Assert.Throws<InvalidOperationException>(live.Poll); live.PublishSensorObservations(); }
+        if (state == "stale") now += Stopwatch.Frequency * 31;
+        if (state == "future") now--;
+        live.PrimaryGpu!.TempC = 99;
+        MetricHistory[] h = Enumerable.Range(0, 5).Select(_ => new MetricHistory(5)).ToArray();
+        MetricsPump.PushPublishedHistories(live, h[0], h[1], h[2], h[3], h[4]);
+        Assert.Equal(new double?[] { expected }, h[4].SnapshotObservations());
+        var values = new float[HistoryMetrics.Count]; HistoryMetrics.Read(live, values);
+        Assert.Equal(expected ?? 0, values[HistoryMetrics.GpuTemp]);
+    }
+
+    [Fact]
+    public void CpuHistoryStoreRoundTripsPublishedSamplesWithTheExistingV2Layout()
+    {
+        using var provider = new DiagnosticCpuProvider();
+        provider.Load = 99; provider.Temperature = 90; provider.Clock = 5000;
+        string directory = Path.Combine(Path.GetTempPath(), "XinSpect-cpu-history-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using (var store = new HistoryStore(directory)) store.Sample(provider.Live);
+            using var loaded = new HistoryStore(directory);
+            var series = loaded.Query(DateTime.UtcNow.AddMinutes(-2), DateTime.UtcNow.AddMinutes(1));
+            Assert.Equal(1, series.Count); Assert.Equal(0, series.A(0, HistoryMetrics.CpuLoad));
+            Assert.Equal(40, series.A(0, HistoryMetrics.CpuTemp)); Assert.Equal(3000, series.A(0, HistoryMetrics.CpuClock));
+            Assert.Equal(13, HistoryMetrics.Count);
+        }
+        finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+    }
+
+    [Theory]
+    [InlineData(30, 0, true)]
+    [InlineData(30, 1, false)]
+    [InlineData(0, -1, false)]
+    public void CpuHistoryFreshnessRetainsTheExactThirtySecondBoundary(int seconds, int extraTicks, bool usable)
+    {
+        using var provider = new DiagnosticCpuProvider();
+        provider.Now = provider.Live.CurrentSensorFrame.CapturedTimestamp + seconds * Stopwatch.Frequency + extraTicks;
+        MetricHistory[] h = Enumerable.Range(0, 5).Select(_ => new MetricHistory(5)).ToArray();
+        MetricsPump.PushPublishedHistories(provider.Live, h[0], h[1], h[2], h[3], h[4]);
+        for (int i = 0; i < 3; i++) Assert.Equal(usable, h[i].HasData);
+    }
+
     private static ISensor TestSensor(string name, SensorType type, Identifier? id, Func<float?> value)
         => Fake<ISensor>((method, _) => method.Name switch
         {
