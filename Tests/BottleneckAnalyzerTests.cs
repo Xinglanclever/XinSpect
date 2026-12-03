@@ -198,6 +198,167 @@ public class BottleneckAnalyzerTests
     [InlineData(150, "2 小時 30 分鐘")]
     public void 時間長度講人話(int minutes, string text)
         => Assert.Equal(text, BottleneckAnalyzer.Span(minutes));
+
+    [Fact]
+    public void MemoryLoadEqualityIsReachedAndDoesNotAssertPagingOrCausation()
+    {
+        var result = BottleneckAnalyzer.Analyze(new BottleneckFacts { MemLoad = 90, MemLoadThreshold = 90 });
+        var finding = Assert.Single(result.Findings);
+        Assert.Contains("已達到", finding.Title);
+        Assert.Contains("90", finding.Evidence);
+        Assert.Contains("單次讀值不能證明", finding.Advice);
+        Assert.Contains("分頁 I/O", finding.Advice);
+        Assert.DoesNotContain("磁碟速度", finding.Advice);
+    }
+
+    [Fact]
+    public void CommitAbovePhysicalIsAnAccountObservationWithBoundedAdvice()
+    {
+        var result = BottleneckAnalyzer.Analyze(new BottleneckFacts
+            { CommitGb = 40, PhysicalGb = 32, CommitLimitGb = 64, CommitPeakGb = 48 });
+        var finding = Assert.Single(result.Findings);
+        Assert.Equal(Severity.Warning, finding.Severity);
+        Assert.Contains("認可總量", finding.Title);
+        Assert.Contains("40.0", finding.Evidence);
+        Assert.Contains("未必全部駐留或已被存取", finding.Advice);
+        Assert.Contains("同時段", finding.Advice);
+        Assert.DoesNotContain("磁碟等級", finding.Advice);
+        Assert.DoesNotContain("含分頁檔", finding.Evidence);
+    }
+
+    [Fact]
+    public void MissingCommitLimitDoesNotEraseValidComparisonOrInventItsValue()
+    {
+        var result = BottleneckAnalyzer.Analyze(new BottleneckFacts { CommitGb = 40, PhysicalGb = 32 });
+        var finding = Assert.Single(result.Findings);
+        Assert.DoesNotContain("上限", finding.Evidence);
+        Assert.Contains(result.Unknowns, x => x.Contains("未讀到目前認可上限"));
+        Assert.Contains(result.Unknowns, x => x.Contains("缺少開機至今認可尖峰"));
+    }
+
+    [Fact]
+    public void HighP95IsADistributionAndDoesNotMeanAlwaysFullOrGuaranteedUpgrade()
+    {
+        var result = BottleneckAnalyzer.Analyze(new BottleneckFacts
+            { HistoryMinutes = 60, MemLoadP95 = 95, MemLoadThreshold = 92 });
+        var finding = Assert.Single(result.Findings);
+        Assert.Contains("高分位", finding.Title);
+        Assert.Contains("95 百分位", finding.Evidence);
+        Assert.Contains("不能證明一直滿載", finding.Advice);
+        Assert.Contains("增加容量一定改善", finding.Advice);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(-1.0)]
+    [InlineData(101.0)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void InvalidCurrentMemoryLoadIsUnknownAndCannotCountAsLive(double? load)
+    {
+        var result = BottleneckAnalyzer.Analyze(new BottleneckFacts { MemLoad = load, MemLoadThreshold = 0 });
+        Assert.DoesNotContain(result.Findings, x => x.Kind == BottleneckKind.Memory);
+        Assert.Contains(result.Unknowns, x => x.Contains("缺少有效的記憶體使用率"));
+        Assert.Contains("用了 0 類", result.Confidence);
+    }
+
+    [Theory]
+    [InlineData(-1.0)]
+    [InlineData(101.0)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void InvalidMemoryThresholdCannotProduceCurrentOrHistoricalWarnings(double threshold)
+    {
+        var result = BottleneckAnalyzer.Analyze(new BottleneckFacts
+            { MemLoad = 99, HistoryMinutes = 60, MemLoadP95 = 99, MemLoadThreshold = threshold });
+        Assert.DoesNotContain(result.Findings, x => x.Kind == BottleneckKind.Memory);
+        Assert.Contains(result.Unknowns, x => x.Contains("門檻無效"));
+    }
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    [InlineData(-1.0)]
+    [InlineData(101.0)]
+    public void InvalidMemoryP95IsReportedMissingEvenWithOtherLongHistory(double p95)
+    {
+        var result = BottleneckAnalyzer.Analyze(new BottleneckFacts { HistoryMinutes = 60, MemLoadP95 = p95 });
+        Assert.DoesNotContain(result.Findings, x => x.Kind == BottleneckKind.Memory);
+        Assert.Contains(result.Unknowns, x => x.Contains("高分位缺失或無效"));
+    }
+
+    [Theory]
+    [InlineData(double.PositiveInfinity, 32.0, 64.0, 48.0)]
+    [InlineData(double.NaN, 32.0, 64.0, 48.0)]
+    [InlineData(-1.0, 32.0, 64.0, 48.0)]
+    [InlineData(40.0, 0.0, 64.0, 48.0)]
+    [InlineData(40.0, double.NaN, 64.0, 48.0)]
+    [InlineData(40.0, double.PositiveInfinity, 64.0, 48.0)]
+    [InlineData(40.0, 32.0, 0.0, 48.0)]
+    [InlineData(40.0, 32.0, double.NaN, 48.0)]
+    [InlineData(40.0, 32.0, 39.0, 48.0)]
+    [InlineData(40.0, 32.0, 64.0, 39.0)]
+    [InlineData(40.0, 32.0, 64.0, double.NaN)]
+    public void InvalidOrContradictoryAccountsCannotProduceMemoryFindingsOrDeepConfidence(
+        double commit, double physical, double limit, double peak)
+    {
+        var result = BottleneckAnalyzer.Analyze(new BottleneckFacts
+            { CommitGb = commit, PhysicalGb = physical, CommitLimitGb = limit, CommitPeakGb = peak });
+        Assert.DoesNotContain(result.Findings, x => x.Kind == BottleneckKind.Memory);
+        Assert.Contains(result.Unknowns, x => x.Contains("無效數值或互相矛盾"));
+        Assert.Contains("沒有任何深入量測", result.Confidence);
+    }
+
+    [Fact]
+    public void HistoricalPeakMayExceedTodaysLimitAndMissingCurrentIsStillExplicit()
+    {
+        var result = BottleneckAnalyzer.Analyze(new BottleneckFacts
+            { CommitGb = null, CommitPeakGb = 80, CommitLimitGb = 64, PhysicalGb = 32 });
+        var finding = Assert.Single(result.Findings);
+        Assert.Contains("尖峰", finding.Title);
+        Assert.Contains("當時實體配置未知", finding.Advice);
+        Assert.Contains(result.Unknowns, x => x.Contains("缺少有效的目前認可量"));
+        Assert.Contains("已有深入資料進帳", result.Confidence);
+    }
+
+    [Fact]
+    public void TrueZeroAndEqualityRemainValidRatherThanMissing()
+    {
+        var zero = BottleneckAnalyzer.Analyze(new BottleneckFacts
+            { MemLoad = 0, CommitGb = 0, CommitPeakGb = 0, CommitLimitGb = 64, PhysicalGb = 32 });
+        Assert.DoesNotContain(zero.Findings, x => x.Kind == BottleneckKind.Memory);
+        Assert.DoesNotContain(zero.Unknowns, x => x.Contains("缺少有效的記憶體使用率") || x.Contains("認可"));
+        Assert.Contains("用了 1 類", zero.Confidence);
+        var equal = BottleneckAnalyzer.Analyze(new BottleneckFacts
+            { CommitGb = 32, CommitPeakGb = 32, CommitLimitGb = 32, PhysicalGb = 32 });
+        Assert.DoesNotContain(equal.Findings, x => x.Kind == BottleneckKind.Memory);
+    }
+
+    [Fact]
+    public void MissingPhysicalPreventsComparisonButNotOtherValidMemoryEvidence()
+    {
+        var result = BottleneckAnalyzer.Analyze(new BottleneckFacts
+            { CommitGb = 40, CommitPeakGb = 48, MemLoad = 95, MemLoadThreshold = 92, MemTotalGb = double.NaN });
+        var finding = Assert.Single(result.Findings);
+        Assert.Contains("使用率", finding.Title);
+        Assert.DoesNotContain("NaN", finding.Evidence);
+        Assert.Contains(result.Unknowns, x => x.Contains("缺少目前實體容量"));
+        Assert.Contains(result.Unknowns, x => x.Contains("即時記憶體總量無效"));
+    }
+
+    [Fact]
+    public void PriorityOrderingDoesNotEstablishCausalityBetweenConcurrentFindings()
+    {
+        var result = BottleneckAnalyzer.Analyze(new BottleneckFacts
+            { MemLoad = 99, CpuLoad = 100, CoreCount = 8, MaxCoreLoad = 100, MedianCoreLoad = 100 });
+        Assert.True(result.Findings.Count >= 2);
+        Assert.Contains("檢視優先度", result.Detail);
+        Assert.Contains("不能", result.Detail);
+        Assert.DoesNotContain("是因、", result.Detail);
+    }
 }
 
 /// <summary>七段數字的段落遮罩：字形對不對，用「幾段亮著」與「彼此不重複」驗。</summary>

@@ -218,7 +218,7 @@ public static class BottleneckAnalyzer
                 : ranked.Count == 1
                     ? "只找到這一條。下面的證據就是判斷依據，數字都是本機讀到的。"
                     : $"另外還有 {ranked.Count - 1} 條跡象列在下面，依該先看的順序排。"
-                      + "同時出現多條時，通常上面那條是因、下面那些是果。",
+                      + "排序表示本引擎的檢視優先度，不能由多條跡象同時出現判定彼此的因果關係。",
         };
     }
 
@@ -359,41 +359,59 @@ public static class BottleneckAnalyzer
 
     private static void Memory(BottleneckFacts f, List<BottleneckFinding> to)
     {
-        if (f.MemLoad is double load)
+        if (MemoryPercent(f.MemLoad) && MemoryPercent(f.MemLoadThreshold) && f.MemLoad is double load)
         {
             double thr = f.MemLoadThreshold;
             if (load >= thr)
-                Add(to, BottleneckKind.Memory, "記憶體使用率已超過你設的門檻", Severity.Serious, 84,
+                Add(to, BottleneckKind.Memory, "記憶體使用率已達到你設的門檻", Severity.Serious, 84,
                     $"當下 {load:0} %"
-                    + (f.MemTotalGb is double tot ? $"（共 {tot:0.0} GB）" : "")
+                    + (MemorySize(f.MemTotalGb, false) && f.MemTotalGb is double tot ? $"（共 {tot:0.0} GB）" : "")
                     + $"，你設的門檻是 {thr:0} %。",
-                    "接近滿的時候系統會開始把東西挪到分頁檔，那一挪就是磁碟速度而不是記憶體速度。"
-                    + "先看是哪個程式在吃；真的不夠就是加容量，調時序救不了容量。",
+                    "這是使用率門檻警示，單次讀值不能證明已寫入分頁檔或卡頓的原因。"
+                    + "先比對同時段可用記憶體、程式工作集與分頁 I/O，再決定是否需要增加容量。",
                     "記憶體");
             else if (load >= thr - 10)
                 Add(to, BottleneckKind.Memory, "記憶體使用率接近門檻", Severity.Warning, 50,
                     $"當下 {load:0} %，你設的門檻是 {thr:0} %。", "還有餘裕，但不多。", "記憶體");
         }
 
-        if (f.CommitGb is double commit && f.PhysicalGb is double phys && phys > 0 && commit > phys)
-            Add(to, BottleneckKind.Memory, "此刻的認可量已超過實體記憶體", Severity.Serious, 82,
+        bool accountsOk = MemoryAccountsUsable(f);
+        if (accountsOk && f.CommitGb is double commit && f.PhysicalGb is double phys && commit > phys)
+            Add(to, BottleneckKind.Memory, "目前認可總量大於實體容量", Severity.Warning, 65,
                 $"認可 {commit:0.0} GB > 實體 {phys:0.0} GB"
-                + (f.CommitLimitGb is double lim ? $"（認可上限 {lim:0.0} GB，含分頁檔）" : "") + "。",
-                "超出的那部分只能靠分頁檔撐著。這是認可帳面、不代表當下真的在寫磁碟，"
-                + "但一旦真的要用到那些頁面，速度會掉到磁碟等級。",
+                + (f.CommitLimitGb is double lim ? $"（目前認可上限 {lim:0.0} GB）" : "") + "。",
+                "認可量是系統已承諾的虛擬記憶體帳面，未必全部駐留或已被存取。"
+                + "是否真的分頁到磁碟與是否拖慢，須對照同時段分頁 I/O 及程式工作集。",
                 "記憶體 → 真實面貌");
-        else if (f.CommitPeakGb is double peak && f.PhysicalGb is double p2 && p2 > 0 && peak > p2)
-            Add(to, BottleneckKind.Memory, "開機至今認可尖峰超過實體記憶體", Severity.Warning, 60,
-                $"認可尖峰 {peak:0.0} GB > 實體 {p2:0.0} GB。",
-                "曾經有一段時間記憶體是不夠的（尖峰是開機至今的累積最大值，不是現在的狀態）。"
-                + "如果那段時間你有感覺到卡，答案就在這裡。",
+        else if (accountsOk && f.CommitPeakGb is double peak && f.PhysicalGb is double p2 && peak > p2)
+            Add(to, BottleneckKind.Memory, "開機至今認可尖峰超過目前實體記憶體", Severity.Warning, 60,
+                $"認可尖峰 {peak:0.0} GB > 目前實體 {p2:0.0} GB。",
+                "尖峰是開機至今的最大認可量；當時實體配置未知，這只與目前容量比較。"
+                + "不能由此認定當時記憶體不足、曾寫盤或卡頓的原因。",
                 "記憶體 → 真實面貌");
 
-        if (f.HasLongTerm && f.MemLoadP95 is double mp95 && mp95 >= f.MemLoadThreshold - 5)
-            Add(to, BottleneckKind.Memory, "長期而言記憶體一直很滿", Severity.Warning, 55,
+        if (f.HasLongTerm && MemoryPercent(f.MemLoadP95) && MemoryPercent(f.MemLoadThreshold)
+            && f.MemLoadP95 is double mp95 && mp95 >= f.MemLoadThreshold - 5)
+            Add(to, BottleneckKind.Memory, "歷史記憶體使用率高分位接近門檻", Severity.Warning, 55,
                 $"過去 {Span(f.HistoryMinutes)} 的記憶體使用率 95 百分位為 {mp95:0} %。",
-                "常態性接近滿載，加容量會是最直接的改善。", "歷史回放");
+                "95 百分位只描述樣本分布，不能證明一直滿載或增加容量一定改善。"
+                + "請對照卡頓時段的可用量與分頁 I/O。", "歷史回放");
     }
+
+    private static bool MemoryPercent(double? value)
+        => value is double v && double.IsFinite(v) && v >= 0 && v <= 100;
+
+    private static bool MemorySize(double? value, bool allowZero = true)
+        => value is double v && double.IsFinite(v) && (allowZero ? v >= 0 : v > 0);
+
+    private static bool MemoryAccountsUsable(BottleneckFacts f)
+        => (f.CommitGb is null || MemorySize(f.CommitGb))
+        && (f.CommitPeakGb is null || MemorySize(f.CommitPeakGb))
+        && (f.CommitLimitGb is null || MemorySize(f.CommitLimitGb, false))
+        && (f.PhysicalGb is null || MemorySize(f.PhysicalGb, false))
+        && (f.CommitGb is not double current
+            || ((f.CommitLimitGb is not double limit || current <= limit)
+                && (f.CommitPeakGb is not double peak || current <= peak)));
 
     // ── 儲存 ────────────────────────────────────────────────────────────────
 
@@ -534,8 +552,27 @@ public static class BottleneckAnalyzer
         if (f.McaUncorrected is null)
             u.Add("還沒讀 MCA 銀行，因此不知道有沒有硬體層級的機器檢查事件（健康 → 機器檢查架構）。");
 
-        if (f.CommitGb is null)
-            u.Add("還沒讀記憶體真實面貌，因此只看得到使用率、看不到認可量與認可尖峰（記憶體 → 真實面貌）。");
+        if (!MemoryPercent(f.MemLoad))
+            u.Add("缺少有效的記憶體使用率，本次未用它判斷目前壓力（記憶體）。");
+        if (!MemoryPercent(f.MemLoadThreshold))
+            u.Add("記憶體使用率門檻無效，已略過使用率與歷史高分位警示；請設定 0–100 % 的有限數值。");
+        if (f.MemTotalGb is not null && !MemorySize(f.MemTotalGb, false))
+            u.Add("即時記憶體總量無效，未在使用率證據中列作容量。");
+        if (!MemoryAccountsUsable(f))
+            u.Add("認可帳面含無效數值或互相矛盾的當前計數，本次未採用認可量／尖峰與實體比較（記憶體 → 真實面貌）。");
+        else
+        {
+            if (f.CommitGb is null)
+                u.Add("缺少有效的目前認可量，無法比較目前認可與實體容量（記憶體 → 真實面貌）。");
+            if (f.PhysicalGb is null && (f.CommitGb is not null || f.CommitPeakGb is not null))
+                u.Add("缺少目前實體容量，無法進行認可量／尖峰與目前容量的比較（記憶體 → 真實面貌）。");
+            if (f.CommitPeakGb is null)
+                u.Add("缺少開機至今認可尖峰，本次未判斷歷史帳面最高量（記憶體 → 真實面貌）。");
+            if (f.CommitLimitGb is null)
+                u.Add("未讀到目前認可上限，本次不判斷帳面剩餘額度（記憶體 → 真實面貌）。");
+        }
+        if (f.HasLongTerm && !MemoryPercent(f.MemLoadP95))
+            u.Add("歷史記憶體使用率高分位缺失或無效，本次未納入記憶體長期判斷（歷史回放）。");
 
         if (f.GpuLoad is null)
             u.Add("讀不到顯示卡負載——無法判斷是不是卡在畫面端（顯示卡）。");
@@ -555,13 +592,14 @@ public static class BottleneckAnalyzer
         if (f.CpuLoad is not null) live++;
         if (f.CpuTempC is not null) live++;
         if (f.CpuPowerW is not null) live++;
-        if (f.MemLoad is not null) live++;
+        if (MemoryPercent(f.MemLoad)) live++;
         if (f.GpuLoad is not null) live++;
         if (f.MaxDiskTempC is not null || f.WorstDiskLifePercent is not null) live++;
 
         string deep = f.StickyUsable || f.MaxDpcPercent is not null || f.TdBackend is not null
-                      || f.CeilingHasVerdict || f.McaUncorrected is not null || f.CommitGb is not null
-            ? "已有深入量測進帳"
+                      || f.CeilingHasVerdict || f.McaUncorrected is not null
+                      || ((f.CommitGb is not null || f.CommitPeakGb is not null) && MemoryAccountsUsable(f))
+            ? "已有深入資料進帳"
             : "只有即時讀值，沒有任何深入量測";
 
         return $"本次用了 {live} 類即時讀值、"
