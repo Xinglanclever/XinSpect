@@ -287,21 +287,6 @@ try {
     if (-not (Test-Path "$P\XinSpect-Encyclopedia.html")) { Fail 'standalone encyclopedia asset missing after generation' }
     if (git status --porcelain -- '百科.html' '手冊.html') { $changed += @('百科.html', '手冊.html') }
 
-    if ($changed.Count -gt 0) {
-        git add -- @($changed) | Out-Null
-        git commit -m "docs：README 主程式位元組數（含全部資產）改為 v$Version 發佈實測值" | Out-Null
-        git -c http.version=HTTP/1.1 push origin HEAD:main | Out-Null
-        if ($LASTEXITCODE -ne 0) { Fail 'push docs commit failed' }
-        Ok 'docs byte-count commit pushed'
-    } else {
-        Write-Host 'byte counts already current - no docs commit needed'
-    }
-
-    # ---------- release + assets ----------
-    Write-Host '==> create/update Release and upload thirteen assets + SHA256SUMS.txt'
-    $bridge = "$P-bridge\BlueSquadronBridge.exe"
-    if (-not (Test-Path $bridge)) { Fail "bridge asset source missing: $bridge" }
-
     # SHA256SUMS.txt：逐資產雜湊，讓不用 GitHub API 的使用者也能比對下載完整性。
     # 界線（寫進檔頭註解）：它防傳輸損毀，防不了能替換整個 Release 的攻擊者——
     # 同一通道可同時換掉 SUMS；真正的不可否認要簽名（minisign/sigstore，排期）。
@@ -310,11 +295,30 @@ try {
     $sumLines = @("# XinSpect v$Version SHA-256",
                   "# 防下載損毀與傳輸錯誤；不可否認性需簽名驗證（尚未提供）。比對：certutil -hashfile <檔> SHA256")
     foreach ($a in $assets) {
-        $h = (Get-FileHash -Algorithm SHA256 -Path $a[1]).Hash.ToLowerInvariant()
+        $h = (Get-FileHash -Algorithm SHA256 -LiteralPath $a[1]).Hash.ToLowerInvariant()
         $sumLines += "$h  $($a[0])"
     }
     [IO.File]::WriteAllText($sums, (($sumLines -join "`n") + "`n"), (New-Object Text.UTF8Encoding($false)))
     Ok "SHA256SUMS.txt = $((Get-Item $sums).Length) bytes（逐資產實算）"
+
+    # Commit the exact manifest bytes that are uploaded with the release.
+    Copy-Item -LiteralPath $sums -Destination 'SHA256SUMS.txt' -Force
+    if (git status --porcelain -- 'SHA256SUMS.txt') { $changed += 'SHA256SUMS.txt' }
+
+    if ($changed.Count -gt 0) {
+        git add -- @($changed) | Out-Null
+        git commit -m "docs：同步 v$Version 發佈資產位元組數與 SHA-256 清單" | Out-Null
+        git -c http.version=HTTP/1.1 push origin HEAD:main | Out-Null
+        if ($LASTEXITCODE -ne 0) { Fail 'push docs commit failed' }
+        Ok 'docs and SHA-256 manifest commit pushed'
+    } else {
+        Write-Host 'byte counts and SHA-256 manifest already current - no docs commit needed'
+    }
+
+    # ---------- release + assets ----------
+    Write-Host '==> create/update Release and upload thirteen assets + SHA256SUMS.txt'
+    $bridge = "$P-bridge\BlueSquadronBridge.exe"
+    if (-not (Test-Path $bridge)) { Fail "bridge asset source missing: $bridge" }
 
     $up = @()
     foreach ($a in $assets) { $up += '--asset'; $up += "$($a[0])=$($a[1])" }

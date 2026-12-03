@@ -1,0 +1,17 @@
+# R748：發布雜湊清單副本與同步流程修復
+
+2026-12-04，Asia/Singapore。base 6f72f986fc5c8f041c6e1af8bca5f5738258bc59，版本3.36；固定U1–1000未證實全完成。R748是修復紀錄編號，不是第748項完成。本批不改README、不發版／tag，由Root單獨執行。
+
+使用者指出的倉庫根目錄SHA256SUMS.txt確實還列XinSpectDeploy-zh.zip，但不能據此說v3.36發布物也缺雜湊。已對固定tag v3.36做唯讀取證：發布自己的清單有XinSpectDeploy-zh-TC.exe，16個名稱與同次GitHub API資產digest全部對上。實際另下載繁中部署器65,536 bytes，MZ表頭及SHA-256均匹配；其雜湊為50ca064fd7cd19b0c37a60da1cbbf9161f0a53eb4548a29d6c00b8bd6334aabc。只下載、未執行部署器；其他15項沒有逐顆下載，不稱為16顆本體驗證。此取證不是所有版本的最新查詢，也不構成獨立簽章或發行者身分認證。
+
+根清單已換成剛核實的v3.36發布清單原bytes，SHA-256為26b23109dbe71db0e1e3bdfc3601fcd54dede31037e9c897a412de1c76c6b444。清單屬於該次已發布資產，沒有用本次未發布工作樹的建置產物重新計算來冒充v3.36。歷史影片三項保留原發布內容；沒有擴增release.ps1的13件資產能力。
+
+Tools/release.ps1原先在文件commit／push之後才寫TEMP清單，完全沒更新根副本。現在於最終HTML生成及檢查後、文件commit之前計算一次，Copy-Item同bytes到根SHA256SUMS.txt，有變動才加入既有精確changed清單；上傳仍引用同一份sums。資產雜湊用LiteralPath，讓空格、Unicode與中括號檔名按字面讀取。這次僅修改工具，沒有執行完整發布、commit子流程、資產上傳或tag操作。
+
+驗證只涵蓋變更相關流程：Windows PowerShell 5.1整檔AST零解析錯誤；從正式腳本提取實際checksum區塊，在隔離fixture執行。兩個tiny資產含空格、中括號與繁中名稱，Python獨立計算全部hash；根副本與上傳副本位元組完全一致。重複生成不變、有變／無變的commit清單分開驗證；第二顆資產缺失時必須失敗，兩份舊清單均原樣保留，且未觸及git stub。fixture只stub git status，不執行真實Git修改或發布。verification03 exit0，qualification及原始腳本／輸出保存在WORK。
+
+前兩次fixture失敗保留：verification01是Get-FileHash未自動載入，verification02是git函式stub對PowerShell移除的--分隔符預期錯誤。只補fixture顯式載入本機標準模組與正確參數預期，未修改系統政策或降低生產斷言。另一次helper patch構造SyntaxError與更早patch不匹配如實記錄。沒有把這些回合改寫成成功。
+
+本批21份預先列定輸入hash在驗證前後無漂移，含18份既有記憶體候選與3份根README；另逐一核對全部9份tracked README與HEAD原bytes一致。記憶體候選的core03 193/193、close03 70/70與target02 WPF像素失敗仍各自保留，不因本批通過而宣稱已交付。沒有為兩份非C#變更重跑xunit／完整套件；最近完整全綠仍R432–441的12094/12094。
+
+證據根目錄：work/u10000-20261201-night/next-defects/release-checksum-copy/。v1保留原兩檔bytes及匿名API403失敗；v2保留唯讀認證GET原始release JSON、發布manifest、TC部署器下載bytes與收據。憑證未輸出或落盤，不對下載域重導向傳遞Authorization。apply.json、verification01–03、attempt-history.json與root-review-qualification.json分列實作、失敗、正控及獨立校驗。僅精確提交SHA256SUMS.txt、Tools/release.ps1及本MD；提交／遠端核對另存收據，其他未驗候選與既有untracked保留。
