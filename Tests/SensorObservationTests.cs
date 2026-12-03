@@ -1365,6 +1365,223 @@ public sealed class SensorObservationTests
         for (int i = 0; i < 3; i++) Assert.Equal(usable, h[i].HasData);
     }
 
+    [Theory]
+    [InlineData(0f, 0f, 0.0)]
+    [InlineData(50f, 4096f, 4.0)]
+    [InlineData(100f, 8192f, 8.0)]
+    public void GpuDiagnosisAndHistoriesKeepValidZeroAndPublishedCapacity(float load, float used, double usedGb)
+    {
+        using var provider = new DiagnosticGpuProvider();
+        provider.Load = load; provider.Used = used; provider.Live.Refresh(); int reads = provider.ValueReads;
+        var facts = provider.Collect();
+        Assert.Equal(load, facts.GpuLoad); Assert.Equal(40, facts.GpuTempC);
+        Assert.Equal(usedGb, facts.GpuVramUsedGb); Assert.Equal(8, facts.GpuVramTotalGb);
+        var h = GpuHistories(provider.Live); var values = new float[HistoryMetrics.Count]; HistoryMetrics.Read(provider.Live, values);
+        Assert.Equal(new double?[] { load }, h[5].SnapshotObservations());
+        Assert.Equal(new double?[] { used }, h[6].SnapshotObservations());
+        Assert.Equal(load, values[HistoryMetrics.GpuLoad]); Assert.Equal(used, values[HistoryMetrics.GpuVram]);
+        Assert.Equal(75, values[HistoryMetrics.GpuPower]); Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    [InlineData(float.NegativeInfinity)]
+    [InlineData(-1f)]
+    [InlineData(101f)]
+    public void GpuDiagnosisAndHistoryKeepMissingLoadIndependentFromValidCapacity(float? load)
+    {
+        using var provider = new DiagnosticGpuProvider();
+        provider.Load = load; provider.Live.Refresh();
+        var facts = provider.Collect(); var h = GpuHistories(provider.Live);
+        Assert.Null(facts.GpuLoad); Assert.Equal(4, facts.GpuVramUsedGb); Assert.Equal(8, facts.GpuVramTotalGb);
+        Assert.Equal(new double?[] { null }, h[5].SnapshotObservations()); Assert.False(h[5].HasData);
+        Assert.Equal(4096, h[6].Current);
+    }
+
+    [Theory]
+    [InlineData("missing-used", null, null)]
+    [InlineData("missing-total", null, 4096.0)]
+    [InlineData("zero-total", null, 4096.0)]
+    [InlineData("negative-used", null, null)]
+    [InlineData("negative-total", null, 4096.0)]
+    [InlineData("over-used", null, null)]
+    [InlineData("nan-used", null, null)]
+    [InlineData("infinite-total", null, 4096.0)]
+    [InlineData("zero-used", 0.0, 0.0)]
+    [InlineData("full-used", 8.0, 8192.0)]
+    public void GpuCapacityDiagnosisRequiresACompleteConsistentPair(string state, double? expectedGb, double? expectedUsedMb)
+    {
+        using var provider = new DiagnosticGpuProvider();
+        switch (state)
+        {
+            case "missing-used": provider.Used = null; break;
+            case "missing-total": provider.Total = null; break;
+            case "zero-total": provider.Total = 0; break;
+            case "negative-used": provider.Used = -1; break;
+            case "negative-total": provider.Total = -1; break;
+            case "over-used": provider.Used = 8193; break;
+            case "nan-used": provider.Used = float.NaN; break;
+            case "infinite-total": provider.Total = float.PositiveInfinity; break;
+            case "zero-used": provider.Used = 0; break;
+            case "full-used": provider.Used = 8192; break;
+        }
+        provider.Live.Refresh(); var facts = provider.Collect(); var h = GpuHistories(provider.Live);
+        Assert.Equal(expectedGb, facts.GpuVramUsedGb); Assert.Equal(expectedGb.HasValue ? (double?)8 : null, facts.GpuVramTotalGb);
+        Assert.Equal(new double?[] { expectedUsedMb }, h[6].SnapshotObservations());
+        Assert.Equal(0, facts.GpuLoad); Assert.Equal(40, facts.GpuTempC);
+    }
+
+    [Theory]
+    [InlineData("failed")]
+    [InlineData("stale")]
+    [InlineData("future")]
+    [InlineData("disposed")]
+    [InlineData("missing-id")]
+    [InlineData("duplicate-id")]
+    [InlineData("ambiguous-role")]
+    [InlineData("no-gpu")]
+    public void GpuDiagnosisAndHistoryRejectUnavailableOrAmbiguousPrimaryEvidence(string state)
+    {
+        using var provider = new DiagnosticGpuProvider(state);
+        if (state == "failed")
+        {
+            provider.Fail = true; Assert.Throws<InvalidOperationException>(provider.Live.Poll); provider.Live.PublishSensorObservations();
+        }
+        if (state == "stale") provider.Now = provider.Live.CurrentSensorFrame.CapturedTimestamp + Stopwatch.Frequency * 31;
+        if (state == "future") provider.Now = provider.Live.CurrentSensorFrame.CapturedTimestamp - 1;
+        if (state == "disposed") provider.Live.Dispose();
+        int reads = provider.ValueReads; var facts = provider.Collect(); var h = GpuHistories(provider.Live);
+        Assert.Null(facts.GpuLoad); Assert.Null(facts.GpuTempC); Assert.Null(facts.GpuVramUsedGb); Assert.Null(facts.GpuVramTotalGb);
+        for (int i = 4; i < 7; i++) Assert.Equal(new double?[] { null }, h[i].SnapshotObservations());
+        var values = new float[HistoryMetrics.Count]; HistoryMetrics.Read(provider.Live, values);
+        Assert.Equal(0, values[HistoryMetrics.GpuLoad]); Assert.Equal(0, values[HistoryMetrics.GpuTemp]);
+        Assert.Equal(0, values[HistoryMetrics.GpuVram]); Assert.Equal(0, values[HistoryMetrics.GpuPower]);
+        Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0f)]
+    [InlineData(-1f)]
+    [InlineData(2001f)]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    [InlineData(75f)]
+    public void GpuPowerHistoryOnlyUsesAValidPublishedReportedValue(float? power)
+    {
+        using var provider = new DiagnosticGpuProvider(); provider.Power = power; provider.Live.Refresh();
+        var values = new float[HistoryMetrics.Count]; int reads = provider.ValueReads; HistoryMetrics.Read(provider.Live, values);
+        Assert.Equal(power == 75 ? 75 : 0, values[HistoryMetrics.GpuPower]); Assert.Equal(reads, provider.ValueReads);
+        Assert.Equal(0, provider.Collect().GpuLoad);
+    }
+
+    [Fact]
+    public void GpuDiagnosisAndHistoryDoNotConsumeMutableRowsOrPendingProviderValues()
+    {
+        using var provider = new DiagnosticGpuProvider();
+        provider.Load = 99; provider.Temperature = 90; provider.Used = 7000; provider.Total = 16000; provider.Power = 150;
+        provider.Live.Poll();
+        var row = provider.Live.PrimaryGpu!; row.LoadPercent = 99; row.TempC = 90; row.VramUsedMB = 7000; row.VramTotalMB = 16000;
+        int reads = provider.ValueReads; var facts = provider.Collect(); var h = GpuHistories(provider.Live);
+        var values = new float[HistoryMetrics.Count]; HistoryMetrics.Read(provider.Live, values);
+        Assert.Equal(0, facts.GpuLoad); Assert.Equal(40, facts.GpuTempC); Assert.Equal(4, facts.GpuVramUsedGb); Assert.Equal(8, facts.GpuVramTotalGb);
+        Assert.Equal(0, h[5].Current); Assert.Equal(4096, h[6].Current);
+        Assert.Equal(75, values[HistoryMetrics.GpuPower]); Assert.Equal(reads, provider.ValueReads);
+        provider.Live.PublishSensorObservations(); facts = provider.Collect();
+        Assert.Equal(99, facts.GpuLoad); Assert.Equal(90, facts.GpuTempC); Assert.Equal(7000 / 1024.0, facts.GpuVramUsedGb);
+    }
+
+    [Fact]
+    public void GpuDiagnosisDoesNotSwitchToASecondDeviceWhenThePrimaryHasMissingValues()
+    {
+        using var provider = new DiagnosticGpuProvider("two-devices");
+        provider.Load = null; provider.Temperature = null; provider.Used = null; provider.Total = null; provider.Power = null;
+        provider.Live.Refresh(); var facts = provider.Collect(); var h = GpuHistories(provider.Live);
+        Assert.Equal(2, provider.Live.Gpus.Count); Assert.Null(facts.GpuLoad); Assert.Null(facts.GpuTempC);
+        Assert.Null(facts.GpuVramUsedGb); Assert.Null(facts.GpuVramTotalGb);
+        for (int i = 4; i < 7; i++) Assert.False(h[i].HasData);
+    }
+
+    [Fact]
+    public void GpuHistoriesKeepOneFrameWhenAnEarlierCpuHistoryCallbackPublishesNewGpuData()
+    {
+        using var provider = new DiagnosticGpuProvider();
+        MetricHistory[] h = Enumerable.Range(0, 7).Select(_ => new MetricHistory(5)).ToArray();
+        h[0].Updated += () => { provider.Load = 99; provider.Temperature = 90; provider.Used = 7000; provider.Live.Refresh(); };
+        MetricsPump.PushPublishedHistories(provider.Live, h[0], h[1], h[2], h[3], h[4], h[5], h[6]);
+        Assert.Equal(99, provider.Collect().GpuLoad);
+        Assert.Equal(40, h[4].Current); Assert.Equal(0, h[5].Current); Assert.Equal(4096, h[6].Current);
+    }
+
+    [Fact]
+    public void GpuDiagnosisCanUseTheCallersEarlierFrameAfterNewPublication()
+    {
+        using var provider = new DiagnosticGpuProvider(); var frame = provider.Live.CurrentSensorFrame;
+        provider.Load = 99; provider.Used = 7000; provider.Live.Refresh();
+        var facts = new BottleneckFacts(); int reads = provider.ValueReads;
+        BottleneckFactsCollector.CollectLiveGpu(provider.Live, facts, frame);
+        Assert.Equal(0, facts.GpuLoad); Assert.Equal(4, facts.GpuVramUsedGb); Assert.Equal(reads, provider.ValueReads);
+        BottleneckFactsCollector.CollectLiveGpu(provider.Live, facts);
+        Assert.Equal(99, facts.GpuLoad); Assert.Equal(7000 / 1024.0, facts.GpuVramUsedGb);
+    }
+
+    [Fact]
+    public void AbsentGpuServiceClearsPriorDiagnosticFacts()
+    {
+        var facts = new BottleneckFacts { GpuLoad = 99, GpuTempC = 90, GpuVramUsedGb = 4, GpuVramTotalGb = 8 };
+        BottleneckFactsCollector.CollectLiveGpu(null, facts);
+        Assert.Null(facts.GpuLoad); Assert.Null(facts.GpuTempC); Assert.Null(facts.GpuVramUsedGb); Assert.Null(facts.GpuVramTotalGb);
+    }
+
+    private static MetricHistory[] GpuHistories(SensorService live)
+    {
+        MetricHistory[] h = Enumerable.Range(0, 7).Select(_ => new MetricHistory(5)).ToArray();
+        MetricsPump.PushPublishedHistories(live, h[0], h[1], h[2], h[3], h[4], h[5], h[6]); return h;
+    }
+
+    private sealed class DiagnosticGpuProvider : IDisposable
+    {
+        public float? Load = 0, Temperature = 40, Used = 4096, Total = 8192, Power = 75;
+        public long Now = Stopwatch.Frequency * 10;
+        public bool Fail;
+        public int ValueReads;
+        public SensorService Live { get; }
+
+        public DiagnosticGpuProvider(string variant = "")
+        {
+            ISensor Sensor(string name, SensorType type, int index, Func<float?> get, int device = 0)
+                => TestSensor(name, type, variant == "missing-id" ? null
+                    : new Identifier("gpu", device.ToString(), type.ToString(), index.ToString()),
+                    () => { ValueReads++; return get(); });
+            ISensor[] Sensors(int device) =>
+            [Sensor("GPU Core", SensorType.Load, 0, () => device == 0 ? Load : 99, device),
+             Sensor("GPU Core", SensorType.Temperature, 0, () => device == 0 ? Temperature : 90, device),
+             Sensor("GPU Memory Used", SensorType.SmallData, 0, () => device == 0 ? Used : 7000, device),
+             Sensor("GPU Memory Total", SensorType.SmallData, 1, () => device == 0 ? Total : 8192, device),
+             Sensor("GPU Package", SensorType.Power, 0, () => device == 0 ? Power : 150, device)];
+            void Update() { if (Fail) throw new InvalidOperationException("Injected GPU poll failure"); }
+            var sensors = Sensors(0).ToList();
+            if (variant == "duplicate-id") sensors.AddRange(sensors.ToArray());
+            if (variant == "ambiguous-role") sensors.AddRange(new[]
+            {
+                Sensor("GPU Core", SensorType.Load, 5, () => Load), Sensor("GPU Core", SensorType.Temperature, 5, () => Temperature),
+                Sensor("GPU Memory Used", SensorType.SmallData, 5, () => Used), Sensor("GPU Memory Total", SensorType.SmallData, 6, () => Total),
+                Sensor("GPU Package", SensorType.Power, 5, () => Power)
+            });
+            var devices = new List<IHardware>();
+            if (variant != "no-gpu") devices.Add(TestHardware(new Identifier("gpu", "0"), "GPU", sensors.ToArray(), Update));
+            if (variant == "two-devices") devices.Add(TestHardware(new Identifier("gpu", "1"), "GPU two", Sensors(1), Update));
+            Live = new SensorService(TestComputer(devices.ToArray()), () => { }, () => { }, () => Now);
+        }
+        public BottleneckFacts Collect()
+        {
+            var facts = new BottleneckFacts(); BottleneckFactsCollector.CollectLiveGpu(Live, facts); return facts;
+        }
+        public void Dispose() => Live.Dispose();
+    }
+
     private static ISensor TestSensor(string name, SensorType type, Identifier? id, Func<float?> value)
         => Fake<ISensor>((method, _) => method.Name switch
         {

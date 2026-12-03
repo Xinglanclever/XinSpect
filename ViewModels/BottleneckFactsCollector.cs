@@ -48,21 +48,10 @@ internal static class BottleneckFactsCollector
         var frame = live?.CurrentSensorFrame;
         CollectLiveMemory(live, f, frame);
         CollectLiveCpu(live, f, frame);
+        CollectLiveGpu(live, f, frame);
         if (live is not null)
         {
             f.CpuPowerW = live.CpuPowerW;
-
-            // 顯示卡：只有真的有讀到那張卡才填，沒有獨顯或讀不到就留 null
-            if (live.PrimaryGpu is { } g)
-            {
-                f.GpuLoad = g.LoadPercent;
-                f.GpuTempC = g.TempC;
-                if (g.VramTotalMB > 0)
-                {
-                    f.GpuVramUsedGb = g.VramUsedMB / 1024.0;
-                    f.GpuVramTotalGb = g.VramTotalMB / 1024.0;
-                }
-            }
 
             var drives = live.Drives;
             if (drives.Count > 0)
@@ -78,6 +67,19 @@ internal static class BottleneckFactsCollector
         // 系統碟剩餘空間：讀不到 C: 或容量為 0 時留 null（不當成「滿了」）
         var c = vm.Volumes.Volumes.FirstOrDefault(v => v.Name.StartsWith('C'));
         if (c is { TotalBytes: > 0 }) f.SystemFreePercent = 100.0 * c.FreeBytes / c.TotalBytes;
+    }
+
+    internal static void CollectLiveGpu(SensorService? live, BottleneckFacts facts, SensorFrame? frame = null)
+    {
+        var gpu = live?.CaptureGpuDiagnosticSnapshot(frame);
+        facts.GpuLoad = gpu?.LoadPercent;
+        facts.GpuTempC = gpu?.TemperatureC;
+        if (gpu is { UsedMb: double used, TotalMb: double total })
+        {
+            facts.GpuVramUsedGb = used / 1024.0;
+            facts.GpuVramTotalGb = total / 1024.0;
+        }
+        else facts.GpuVramUsedGb = facts.GpuVramTotalGb = null;
     }
 
     internal static void CollectLiveCpu(SensorService? live, BottleneckFacts facts, SensorFrame? frame = null)

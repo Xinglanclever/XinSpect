@@ -139,25 +139,26 @@ internal sealed class MetricsPump
     // 沒讀到的項目傳 null，不以 0 充數——否則沒有溫度感測器或無獨顯的機器會看到「0 °C」的假讀值。
     private void PushHistories(SensorService live)
     {
-        var g = live.PrimaryGpu;
-        PushPublishedHistories(live, _vm.CpuLoadHist, _vm.CpuTempHist, _vm.CpuClockHist, _vm.MemHist, _vm.GpuTempHist);
-        _vm.GpuHist.Push(g?.LoadPercent);
-        _vm.GpuVramHist.Push(g?.VramUsedMB);
+        PushPublishedHistories(live, _vm.CpuLoadHist, _vm.CpuTempHist, _vm.CpuClockHist,
+            _vm.MemHist, _vm.GpuTempHist, _vm.GpuHist, _vm.GpuVramHist);
     }
 
-    // Capture all five values before Push invokes observers that may publish another poll.
+    // Capture all values before Push invokes observers that may publish another poll.
     internal static void PushPublishedHistories(SensorService live, MetricHistory cpuLoad,
-        MetricHistory cpuTemperature, MetricHistory cpuClock, MetricHistory memory, MetricHistory gpuTemperature)
+        MetricHistory cpuTemperature, MetricHistory cpuClock, MetricHistory memory, MetricHistory gpuTemperature,
+        MetricHistory? gpuLoad = null, MetricHistory? gpuVram = null)
     {
         var frame = live.CurrentSensorFrame;
         var cpu = live.CaptureCpuDiagnosticSnapshot(frame);
         var mem = live.CaptureMemorySnapshot(frame);
-        var temperatures = live.CaptureTemperatureSnapshot(frame);
+        var gpu = live.CaptureGpuDiagnosticSnapshot(frame);
         cpuLoad.Push(cpu.LoadPercent);
         cpuTemperature.Push(cpu.TemperatureC);
         cpuClock.Push(cpu.ClockMhz);
         memory.Push(mem.LoadPercent);
-        gpuTemperature.Push(temperatures.GpuC);
+        gpuTemperature.Push(gpu.TemperatureC);
+        gpuLoad?.Push(gpu.LoadPercent);
+        gpuVram?.Push(gpu.UsedMb);
     }
 
     internal static void PushMemoryHistory(SensorService live, MetricHistory history)

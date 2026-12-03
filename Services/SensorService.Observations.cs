@@ -67,6 +67,25 @@ public sealed partial class SensorService
         return (load is >= 0 and <= 100 ? load : null, PublishedCpuTemperature(frame), clock);
     }
 
+    internal (double? LoadPercent, double? TemperatureC, double? UsedMb, double? TotalMb, double? PowerW)
+        CaptureGpuDiagnosticSnapshot(SensorFrame? snapshot = null)
+    {
+        var frame = snapshot ?? CurrentSensorFrame;
+        if (_disposed || _gpuBinds.Count == 0 || !frame.IsFresh(_timestamp(), TimeSpan.FromSeconds(30)))
+            return (null, null, null, null, null);
+        var gpu = _gpuBinds[0];
+        double? load = PublishedDiagnosticReading(frame, gpu.Load, "%")?.Value;
+        double? used = PublishedDiagnosticReading(frame, gpu.VramUsed, "MB")?.Value;
+        double? total = PublishedDiagnosticReading(frame, gpu.VramTotal, "MB")?.Value;
+        double? power = PublishedDiagnosticReading(frame, gpu.Power, "W")?.Value;
+        if (used is not >= 0) used = null;
+        if (total is not > 0) total = null;
+        // A contradictory pair cannot establish the current used capacity.
+        if (used.HasValue && total.HasValue && used.Value > total.Value) used = null;
+        return (load is >= 0 and <= 100 ? load : null, PublishedTemperature(frame, gpu.Temp), used, total,
+            power is > 0 and <= SensorSanity.MaxPowerW ? power : null);
+    }
+
     private double? PublishedCpuTemperature(SensorFrame frame)
         => _cpuDeviceCount == 1 ? PublishedTemperature(frame, _cpuPkgTemp)
             ?? _cores.Select(c => c.Temp).Concat(_coreTempFallback).Select(s => PublishedTemperature(frame, s))
