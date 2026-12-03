@@ -7,11 +7,15 @@ namespace XinSpect;
 /// <summary>FFS 檔案裡一個區段（section）的解碼結果。<see cref="Extra"/> 是補充說明（例如 GUID_DEFINED 的引擎名與資料位移）。</summary>
 /// <summary>
 /// 一個區段的解碼結果。<see cref="DataOffset"/> 是<b>區段資料在整份輸入裡的位元組位移</b>
-/// （略過區段表頭之後的起點）。它存在的理由是：有些區段的內容需要交給別的解碼器
+/// （略過完整區段表頭之後的起點；GUID_DEFINED依DataOffset）。它存在的理由是：有些區段的內容需要交給別的解碼器
 /// ——例如 PE32 區段要交給 <see cref="PeInspect"/>——而那些解碼器要的是位元組，
 /// 不是給人看的字串。
 /// </summary>
-public sealed record UefiFvSection(string TypeName, ulong Size, string? Extra, ulong DataOffset);
+public sealed record UefiFvSection(string TypeName, ulong Size, string? Extra, ulong DataOffset)
+{
+    /// <summary>共通表頭長度：一般為4，ExtendedSize格式為8；舊初始化方式維持一般表頭。</summary>
+    public int CommonHeaderSize { get; init; } = 4;
+}
 
 /// <summary>FV 頂層的一個 FFS 檔案。<see cref="UiName"/> 來自 USER_INTERFACE 區段（UTF-16LE），沒有就為 null。</summary>
 public sealed record UefiFvFile(
@@ -243,6 +247,8 @@ public static class UefiFv
         return (sum & 0xFF) == 0;
     }
 
+    [SpecRef("edk2 MdePkg/Include/Pi/PiFirmwareFile.h commit9816c5cd6d79895342b19886afc0160878b71f4c：EFI_COMMON_SECTION_HEADER2.ExtendedSize為UINT32；"
+           + "GUID_DEFINED的GUID/DataOffset/Attributes接在共通表頭之後，DataOffset從區段起算；COMPRESSION為共通表頭+UINT32 UncompressedLength+UINT8 CompressionType")]
     private static UefiFvSection[] DecodeSections(byte[] data, int start, int length)
     {
         var sections = new List<UefiFvSection>();
@@ -255,28 +261,36 @@ public static class UefiFv
             if (size == 0xFF_FF_FF)
             {
                 if (p + 8 > end) break; // FFS3 區段需要 ExtendedSize
-                size = BitConverter.ToUInt64(data, p + 4);
+                size = BitConverter.ToUInt32(data, p + 4);
                 headerSize = 8;
             }
-            if (size < (ulong)headerSize || (ulong)p + size > (ulong)end) break; // 損壞：如實停在這裡
+            if (size < (ulong)headerSize || size > (ulong)(end - p)) break; // 損壞：保留已解prefix並停止
             byte type = data[p + 3];
 
             string? extra = null;
+            int payloadStart = p + headerSize;
             if (type == SectTypeUserInterface)
                 extra = DecodeUiName(data, p + headerSize, (int)((ulong)p + size) - (p + headerSize));
-            else if (type == SectTypeGuidDefined && p + 0x18 <= end)
+            else if (type == SectTypeGuidDefined)
             {
-                var guid = new Guid(data[(p + 4)..(p + 0x14)]);
-                ushort dataOffset = BitConverter.ToUInt16(data, p + 0x14);
+                // 子表頭必須在本區段內，不能借用下一區段的位元組。
+                if (size < (ulong)(headerSize + 20)) break;
+                var guid = new Guid(data[(p + headerSize)..(p + headerSize + 16)]);
+                ushort dataOffset = BitConverter.ToUInt16(data, p + headerSize + 16);
+                if (dataOffset < headerSize + 20 || (ulong)dataOffset > size) break;
+                payloadStart = p + dataOffset;
                 string name = guid == GuidLzmaCustomDecompress ? "LZMA 壓縮"
                     : guid == GuidCrc32GuidedSection ? "CRC32 引導"
                     : $"未收錄引擎 {guid.ToString().ToUpperInvariant()}";
                 extra = $"{name}；資料自區段起 0x{dataOffset:X}（只列出，不解壓）";
             }
-            else if (type == SectTypeCompression && p + 8 <= end)
+            else if (type == SectTypeCompression)
             {
-                uint uncomp = BitConverter.ToUInt32(data, p + 4);
-                extra = $"聲明解壓後 {uncomp} bytes（只列出，不解壓）";
+                if (size < (ulong)(headerSize + 5)) break;
+                uint uncomp = BitConverter.ToUInt32(data, p + headerSize);
+                byte compressionType = data[p + headerSize + 4];
+                payloadStart = p + headerSize + 5;
+                extra = $"聲明解壓後 {uncomp} bytes、壓縮型別 0x{compressionType:X2}（只列出，不解壓）";
             }
             else if (type == SectTypeFvImage)
             {
@@ -284,7 +298,7 @@ public static class UefiFv
             }
 
             sections.Add(new UefiFvSection(SectionTypeName(type), size, extra,
-                (ulong)(p + headerSize)));
+                (ulong)payloadStart) { CommonHeaderSize = headerSize });
             p = (p + (int)size + 3) & ~3; // 區段以 4 位元組對齊
         }
         return sections.ToArray();

@@ -523,3 +523,9 @@ EXLAT是退出指定狀態的宣告最大延遲，不是整條I/O耗時上限。
 公開PCI body helper在各自最低位移之上，以offset<=Length-need驗證完整body，不先加offset+need，避免int回繞。保留原null／ACS空字串拒絕形狀與真零，公開極端int反例不是正式硬體pointer會達該值的證據。
 
 FFS校驗先驗完整基本24-byte header、非負offset與可容納的length；缺少資料、負或零長度不能產生checksum通過。仍僅校驗所供header，忽略File／State並保留24／32-byte有效算式，不是韌體認證。FV與FFS長度先比較容器剩餘視窗，避免ulong加法回繞導致重訪；無效FV保留已有prefix停止、無效FFS沿既有skip／break政策。
+
+## UEFI一般／延伸區段與PE32 payload（R672–681）
+
+共通延伸區段的ExtendedSize依UINT32讀取，一般／延伸共通表頭分別4／8 bytes。GUID_DEFINED與COMPRESSION各自子表頭須完整位於本區段內，不能借用後續區段；GUID的DataOffset須在完整子表頭之後且不超過size，等於size的零payload有效。DataOffset回報整份映像的真正資料位移；未知引擎／壓縮type保留原碼，只列出不解壓。
+
+UefiFvSection.CommonHeaderSize為附加metadata，舊constructor預設4；HEADER2解析設8。PE32以該表頭扣除長度，先在ulong域驗證剩餘映像視窗，再安全轉為int及複製，不以固定4 bytes多取後續內容，也不先轉long做可能回繞的加減。合成映像與注入入口只證成各自格式／消費斷言，不是原生SPI或完整韌體驗證。

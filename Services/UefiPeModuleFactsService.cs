@@ -70,18 +70,20 @@ public static class UefiPeModuleFactsService
                     if (sect.TypeName != "PE32") continue;
 
                     // DataOffset 是資料在整份輸入裡的位移；Size 含表頭，
-                    // 所以資料長度是 Size − 表頭（PE32 的表頭是 4 bytes）。
-                    long start = (long)sect.DataOffset;
-                    long payload = (long)sect.Size - 4;
-                    if (start < 0 || payload <= 0 || start + payload > image.Length)
+                    // PE32的一般／延伸共通表頭分別為4／8 bytes；先驗域再減，避免ulong轉long回繞。
+                    int header = sect.CommonHeaderSize;
+                    if (header is not (4 or 8) || sect.Size <= (ulong)header ||
+                        sect.DataOffset > (ulong)image.Length ||
+                        sect.Size - (ulong)header > (ulong)image.Length - sect.DataOffset)
                     {
                         modules.Add(new Module($"#{fv.Index}", file.Guid, file.UiName,
                             "?", "?", false, "區段範圍超出映像——如實拒解，不猜"));
                         continue;
                     }
 
+                    int payload = (int)(sect.Size - (ulong)header);
                     var bytes = new byte[payload];
-                    Array.Copy(image, start, bytes, 0, payload);
+                    Array.Copy(image, (int)sect.DataOffset, bytes, 0, payload);
 
                     var r = PeInspect.Inspect(bytes);
                     modules.Add(new Module($"#{fv.Index}", file.Guid, file.UiName,
