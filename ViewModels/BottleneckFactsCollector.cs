@@ -86,7 +86,7 @@ internal static class BottleneckFactsCollector
 
     internal static void CollectLiveMemory(SensorService? live, BottleneckFacts facts)
     {
-        var memory = live?.CaptureMemoryForDiagnosis();
+        var memory = live?.CaptureMemorySnapshot();
         facts.MemLoad = memory?.LoadPercent;
         facts.MemTotalGb = memory?.TotalGb;
     }

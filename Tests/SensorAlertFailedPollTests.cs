@@ -1,4 +1,5 @@
 using System.IO;
+using System.Diagnostics;
 using System.Reflection;
 using LibreHardwareMonitor.Hardware;
 using Xunit;
@@ -85,6 +86,182 @@ public sealed class SensorAlertFailedPollTests : IDisposable
         Assert.Equal(2, alerts.Events.Count);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    [InlineData(float.NegativeInfinity)]
+    [InlineData(-1f)]
+    [InlineData(101f)]
+    public void MissingOrInvalidSuccessfulPollCannotRecoverAnActiveLegacyMemoryAlert(float? value)
+    {
+        using var provider = new MemoryProvider(90);
+        var alerts = CreateLegacyOnly();
+        var settings = new SettingsService(false) { AlertsEnabled = true, MemLoadThreshold = 80 };
+        int diagnoses = 0, balloons = 0;
+        alerts.Diagnose = (_, _) => diagnoses++; alerts.Balloon = (_, _) => balloons++;
+        alerts.Check(provider.Live, settings); Assert.Single(alerts.Events);
+        provider.RecoverAndPublish(value);
+        int reads = provider.ValueReads;
+        alerts.Check(provider.Live, settings);
+        Assert.Equal(reads, provider.ValueReads);
+        Assert.True(alerts.AnyActive); Assert.Single(alerts.Events);
+        Assert.Contains("本拍無可用讀值；尚未確認恢復", alerts.BannerText);
+        Assert.Equal(1, diagnoses); Assert.Equal(1, balloons);
+        provider.RecoverAndPublish(90); alerts.Check(provider.Live, settings);
+        Assert.Single(alerts.Events);
+        provider.RecoverAndPublish(0); alerts.Check(provider.Live, settings);
+        Assert.False(alerts.AnyActive); Assert.Empty(alerts.BannerText);
+        provider.RecoverAndPublish(90); alerts.Check(provider.Live, settings);
+        Assert.Equal(2, alerts.Events.Count); Assert.Equal(2, balloons);
+        Assert.Equal(1, diagnoses); // unchanged ten-minute diagnosis cooldown
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    [InlineData(float.NegativeInfinity)]
+    [InlineData(-1f)]
+    [InlineData(101f)]
+    public void MissingOrInvalidSuccessfulPollCannotTriggerAnInactiveLegacyMemoryAlert(float? value)
+    {
+        using var provider = new MemoryProvider(0);
+        var alerts = CreateLegacyOnly();
+        var settings = new SettingsService(false) { AlertsEnabled = true, MemLoadThreshold = 80 };
+        int diagnoses = 0; alerts.Diagnose = (_, _) => diagnoses++;
+        provider.RecoverAndPublish(value);
+        int reads = provider.ValueReads;
+        alerts.Check(provider.Live, settings);
+        Assert.Equal(reads, provider.ValueReads);
+        Assert.False(alerts.AnyActive); Assert.Empty(alerts.Events); Assert.Equal(0, diagnoses);
+    }
+
+    [Fact]
+    public void MissingMemorySensorCannotSupplyZeroToLegacyAlertEvaluation()
+    {
+        using var provider = new MemoryProvider(99, includeMemory: false);
+        var alerts = CreateLegacyOnly();
+        alerts.Check(provider.Live, new SettingsService(false) { AlertsEnabled = true, MemLoadThreshold = 80 });
+        Assert.Equal(0, provider.ValueReads);
+        Assert.Empty(alerts.Events); Assert.False(alerts.AnyActive);
+    }
+
+    [Fact]
+    public void LegacyMemoryAlertConsumesPublishedFrameRatherThanMutableOrPendingProviderValues()
+    {
+        using var provider = new MemoryProvider(0);
+        var alerts = CreateLegacyOnly();
+        var settings = new SettingsService(false) { AlertsEnabled = true, MemLoadThreshold = 80 };
+        provider.Value = 99;
+        int reads = provider.ValueReads;
+        alerts.Check(provider.Live, settings); Assert.Empty(alerts.Events);
+        Assert.Equal(reads, provider.ValueReads);
+        provider.Live.Poll();
+        reads = provider.ValueReads;
+        alerts.Check(provider.Live, settings); Assert.Empty(alerts.Events);
+        Assert.Equal(reads, provider.ValueReads);
+        provider.Live.PublishSensorObservations();
+        alerts.Check(provider.Live, settings); Assert.Single(alerts.Events);
+        Assert.Equal(reads, provider.ValueReads);
+        provider.Value = 0; alerts.Check(provider.Live, settings);
+        Assert.True(alerts.AnyActive); Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Fact]
+    public void StaleMemoryFramePreservesActiveLegacyAlertUntilValidRecovery()
+    {
+        using var provider = new MemoryProvider(90);
+        var alerts = CreateLegacyOnly();
+        var settings = new SettingsService(false) { AlertsEnabled = true, MemLoadThreshold = 80 };
+        alerts.Check(provider.Live, settings); Assert.Single(alerts.Events);
+        provider.ClockOffset = Stopwatch.Frequency * 31;
+        int reads = provider.ValueReads;
+        alerts.Check(provider.Live, settings);
+        Assert.True(alerts.AnyActive); Assert.Single(alerts.Events);
+        Assert.Contains("尚未確認恢復", alerts.BannerText); Assert.Equal(reads, provider.ValueReads);
+        provider.ClockOffset = 0; provider.RecoverAndPublish(0); alerts.Check(provider.Live, settings);
+        Assert.False(alerts.AnyActive);
+    }
+
+    [Fact]
+    public void FutureMemoryFrameCannotTriggerLegacyAlert()
+    {
+        using var provider = new MemoryProvider(0);
+        var alerts = CreateLegacyOnly();
+        provider.ClockOffset = Stopwatch.Frequency * 31; provider.RecoverAndPublish(99);
+        provider.ClockOffset = 0;
+        alerts.Check(provider.Live, new SettingsService(false) { AlertsEnabled = true, MemLoadThreshold = 80 });
+        Assert.Empty(alerts.Events); Assert.False(alerts.AnyActive);
+    }
+
+    [Fact]
+    public void DisposedMemoryFrameCannotReportLegacyRecoveryOrReadOldCache()
+    {
+        using var provider = new MemoryProvider(90);
+        var alerts = CreateLegacyOnly();
+        var settings = new SettingsService(false) { AlertsEnabled = true, MemLoadThreshold = 80 };
+        alerts.Check(provider.Live, settings);
+        provider.Value = 0; provider.Live.Dispose();
+        int reads = provider.ValueReads;
+        alerts.Check(provider.Live, settings);
+        Assert.True(alerts.AnyActive); Assert.Single(alerts.Events);
+        Assert.Contains("尚未確認恢復", alerts.BannerText); Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Fact]
+    public void FailedFrameIsStillUnavailableWhenDeliveredThroughOrdinaryCheck()
+    {
+        using var provider = new MemoryProvider(90);
+        var alerts = CreateLegacyOnly();
+        var settings = new SettingsService(false) { AlertsEnabled = true, MemLoadThreshold = 80 };
+        alerts.Check(provider.Live, settings);
+        provider.Value = 0; provider.FailAndPublish();
+        int reads = provider.ValueReads;
+        alerts.Check(provider.Live, settings);
+        Assert.True(alerts.AnyActive); Assert.Single(alerts.Events);
+        Assert.Contains("尚未確認恢復", alerts.BannerText); Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Fact]
+    public void MasterDisableClearsUnresolvedLegacyMemoryLatchWithoutInventingRecovery()
+    {
+        using var provider = new MemoryProvider(90);
+        var alerts = CreateLegacyOnly();
+        var settings = new SettingsService(false) { AlertsEnabled = true, MemLoadThreshold = 80 };
+        alerts.Check(provider.Live, settings);
+        provider.RecoverAndPublish(null); alerts.Check(provider.Live, settings);
+        Assert.True(alerts.AnyActive);
+        settings.AlertsEnabled = false; alerts.Check(provider.Live, settings);
+        Assert.False(alerts.AnyActive); Assert.Empty(alerts.BannerText); Assert.Single(alerts.Events);
+        settings.AlertsEnabled = true; alerts.Check(provider.Live, settings);
+        Assert.False(alerts.AnyActive); Assert.Single(alerts.Events);
+        provider.RecoverAndPublish(90); alerts.Check(provider.Live, settings);
+        Assert.Equal(2, alerts.Events.Count);
+    }
+
+    [Fact]
+    public void ArbitraryAndLegacyMemoryRulesKeepTheSameFrameAcrossNotificationPublication()
+    {
+        using var provider = new MemoryProvider(0);
+        var custom = CreateRules(provider.Live); var alerts = new AlertService(custom);
+        var settings = new SettingsService(false) { AlertsEnabled = true, MemLoadThreshold = 80 };
+        custom.Transition += change =>
+        {
+            if (change.Kind == SensorAlertTransitionKind.Triggered) provider.RecoverAndPublish(0);
+        };
+        provider.RecoverAndPublish(90); alerts.Check(provider.Live, settings);
+        Assert.Equal(0, Assert.Single(provider.Live.CurrentSensorFrame.Readings).Value);
+        Assert.Equal(2, alerts.Events.Count);
+        Assert.Contains("記憶體負載 90%", alerts.BannerText);
+        alerts.Check(provider.Live, settings);
+        Assert.False(alerts.AnyActive); Assert.Equal(2, alerts.Events.Count);
+    }
+
+    private AlertService CreateLegacyOnly()
+        => new(new SensorAlertService(new SensorAlertStore(
+            Path.Combine(_directory, Guid.NewGuid().ToString("N") + ".json"))));
+
     private SensorAlertService CreateRules(SensorService live)
     {
         var reading = Assert.Single(live.CurrentSensorFrame.Readings);
@@ -99,11 +276,12 @@ public sealed class SensorAlertFailedPollTests : IDisposable
 
     private sealed class MemoryProvider : IDisposable
     {
-        public float Value;
+        public float? Value;
         public int ValueReads;
+        public long ClockOffset;
         private bool _fail;
         public SensorService Live { get; }
-        public MemoryProvider(float value)
+        public MemoryProvider(float value, bool includeMemory = true)
         {
             Value = value;
             var sensor = Fake<ISensor>((method, _) => method.Name switch
@@ -114,7 +292,7 @@ public sealed class SensorAlertFailedPollTests : IDisposable
             var hardware = Fake<IHardware>((method, _) => method.Name switch
             {
                 "get_Name" => "Memory", "get_HardwareType" => HardwareType.Memory,
-                "get_Identifier" => new Identifier("ram"), "get_Sensors" => new[] { sensor },
+                "get_Identifier" => new Identifier("ram"), "get_Sensors" => includeMemory ? new[] { sensor } : Array.Empty<ISensor>(),
                 "get_SubHardware" => Array.Empty<IHardware>(),
                 "Update" => Invoke(() => { if (_fail) throw new InvalidOperationException("Injected whole-poll failure"); }), _ => null
             });
@@ -125,15 +303,15 @@ public sealed class SensorAlertFailedPollTests : IDisposable
                 "Accept" => Invoke(() => ((IVisitor)args![0]!).VisitComputer(computer)),
                 "Traverse" => Invoke(() => ((IVisitor)args![0]!).VisitHardware(hardware)), _ => null
             });
-            Live = new SensorService(computer, () => { }, () => { });
+            Live = new SensorService(computer, () => { }, () => { }, () => Stopwatch.GetTimestamp() + ClockOffset);
         }
-        private float ReadValue() { ValueReads++; return Value; }
+        private float? ReadValue() { ValueReads++; return Value; }
         public void FailAndPublish()
         {
             _fail = true; Assert.Throws<InvalidOperationException>(Live.Poll); Live.PublishSensorObservations();
             Assert.All(Live.CurrentSensorFrame.Readings, r => Assert.False(r.IsUsable));
         }
-        public void RecoverAndPublish(float value) { _fail = false; Value = value; Live.Refresh(); }
+        public void RecoverAndPublish(float? value) { _fail = false; Value = value; Live.Refresh(); }
         public void Dispose() => Live.Dispose();
     }
     private static object? Invoke(Action action) { action(); return null; }

@@ -127,7 +127,10 @@ public sealed class AlertService : ObservableObject
         if (g?.TempC is double gt)
             Evaluate(gt, s.GpuTempThreshold, TempMargin, ref _gpuTempActive, "GPU 溫度", $"{gt:0}°C", "°C", active);
 
-        Evaluate(live.MemLoad, s.MemLoadThreshold, LoadMargin, ref _memLoadActive, "記憶體負載", $"{live.MemLoad:0}%", "%", active);
+        if (live.CaptureMemorySnapshot(frame).LoadPercent is double memoryLoad)
+            Evaluate(memoryLoad, s.MemLoadThreshold, LoadMargin, ref _memLoadActive, "記憶體負載", $"{memoryLoad:0}%", "%", active);
+        else if (_memLoadActive)
+            active.Add("記憶體負載（本拍無可用讀值；尚未確認恢復）");
 
         UpdateBanner(active);
     }

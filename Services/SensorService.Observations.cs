@@ -17,11 +17,11 @@ public sealed partial class SensorService
 
     public SensorFrame CurrentSensorFrame => Volatile.Read(ref _currentSensorFrame);
 
-    // Diagnosis consumes one published poll, never the mutable provider cache. Use the same
+    // Numeric consumers use one published poll, never the mutable provider cache. Use the same
     // 30-second freshness window as sensor statistics; provider update time remains unknown.
-    internal (double? LoadPercent, double? TotalGb) CaptureMemoryForDiagnosis()
+    internal (double? LoadPercent, double? TotalGb) CaptureMemorySnapshot(SensorFrame? snapshot = null)
     {
-        var frame = CurrentSensorFrame;
+        var frame = snapshot ?? CurrentSensorFrame;
         if (_disposed || _memoryDeviceCount != 1
             || !frame.IsFresh(_timestamp(), TimeSpan.FromSeconds(30))) return (null, null);
 
