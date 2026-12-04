@@ -1,3 +1,6 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
 ﻿using Xunit;
 namespace XinSpect.Tests;
 public class PcieAnalysisTests
@@ -108,5 +111,117 @@ public class PcieAnalysisTests
         Assert.Equal("Gen4 x16", row.NegotiatedLabel);
         var gen1 = new PcieLinkRow("", "04:00.0", "endpoint", 1, 1, 1, 1, "", 0);
         Assert.Equal(250, Assert.Single(PcieAnalysisService.AnalyseSources([], [gen1])).NegotiatedBandwidthMBps);
+    }
+}
+
+public sealed class SataAnalysisTruthTests
+{
+    [Theory]
+    [InlineData("SAMSUNG SSD", 1000000000000L, "931 GiB")]
+    [InlineData("Solid Drive", 137438953472L, "128 GiB")]
+    [InlineData("Legacy SSD", 500000000000L, "466 GiB")]
+    [InlineData("Large HDD", 2000000000000L, "1.8 TiB")]
+    [InlineData("Generic", 1099511627776L, "1.0 TiB")]
+    [InlineData("Unknown", 0L, "未知")]
+    [InlineData("Unknown", -1L, "未知")]
+    [InlineData("SSD 6.0 Gbps", 1125899906842624L, "1024.0 TiB")]
+    public void DriveInventoryCannotInferCapabilitiesFromModelOrCapacity(string model, long bytes, string capacity)
+    {
+        var row = SataAnalysisService.ProjectDrive(model, "fixture-serial", "FW1", bytes,
+            "Fixed hard disk", "fixture-pnp", "SCSI", sameModelReportedSata: true);
+        Assert.Equal(model, row.Model); Assert.Equal("fixture-serial", row.Serial); Assert.Equal("FW1", row.Firmware);
+        Assert.Equal("fixture-pnp", row.PnpId); Assert.Equal(capacity, row.CapacityText);
+        Assert.Equal("未確認", row.Generation); Assert.Equal("未確認", row.NegotiatedSpeed);
+        Assert.Null(row.NcqSupport); Assert.Equal("未確認", row.NcqText);
+        Assert.Contains("未讀 SATA 鏈路或 IDENTIFY NCQ", row.EvidenceText);
+    }
+
+    [Theory]
+    [InlineData("Intel SATA AHCI Controller")]
+    [InlineData("Intel SATA Controller")]
+    [InlineData("AHCI 1.3 Controller")]
+    [InlineData("AHCI 1.2 Controller")]
+    [InlineData("Generic SATA Controller")]
+    public void ControllerNamesCannotConfirmModeOrAhciVersion(string name)
+    {
+        var row = SataAnalysisService.ProjectController(name, "fixture vendor", @"PCI\VEN_1234&DEV_5678&SUBSYS_00000000", "OK");
+        Assert.Equal(name, row.Name); Assert.Equal("fixture vendor", row.Manufacturer);
+        Assert.Equal("1234", row.VendorId); Assert.Equal("5678", row.DeviceId); Assert.Equal("OK", row.Status);
+        Assert.Null(row.IsAhci); Assert.Equal("未確認", row.TypeText); Assert.Equal("未確認", row.AhciVersion);
+        Assert.Contains("未讀控制器模式與 AHCI 版本", row.EvidenceText);
+    }
+
+    [Theory]
+    [InlineData(null, "未確認")] [InlineData(false, "不支援")] [InlineData(true, "支援")]
+    public void NcqPresentationDistinguishesUnknownFromExplicitSupport(bool? support, string expected)
+    {
+        var row = new SataDriveRow { Model = "fixture", Serial = "", Firmware = "", CapacityText = "", MediaType = "", PnpId = "", NcqSupport = support };
+        Assert.Equal(expected, row.NcqText);
+    }
+
+    [Fact]
+    public void InventorySourceNotesRetainModelMatchAndIdeAmbiguity()
+    {
+        SataDriveRow Row(string iface, bool match) => SataAnalysisService.ProjectDrive("same model", "", "", 0, "", "", iface, match);
+        Assert.Contains("型號相同未確認同一實體", Row("SCSI", true).EvidenceText);
+        Assert.Contains("尚未區分 ATA／SATA", Row("IDE", false).EvidenceText);
+        Assert.StartsWith("Win32_DiskDrive.InterfaceType 回報 SATA", Row("SATA", false).EvidenceText);
+        Assert.StartsWith("未確認 SATA 來源", Row("SCSI", false).EvidenceText);
+        Assert.Null(Row("SATA", false).NcqSupport);
+    }
+}
+
+[Collection(WpfCollection.Name)]
+public sealed class SataAnalysisUiTests
+{
+    [Fact]
+    public void ActualSataTemplatesBindUnknownCapabilitiesAndInlineEvidence()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                WpfEnv.Ensure();
+                // Do not attach a window or raise Loaded: the page's automatic WMI scan must not run.
+                var view = new SataAnalysisView();
+                var drive = SataAnalysisService.ProjectDrive("SSD fixture", "", "FW1", 1000000000000L, "", "", "SCSI", true);
+                var controller = SataAnalysisService.ProjectController("Intel AHCI 1.3", "Intel", "", "OK");
+                CheckTemplate(view, "SataAnalysis.Drives", drive, ["Generation", "NegotiatedSpeed", "NcqText"], drive.EvidenceText, 6);
+                CheckTemplate(view, "SataAnalysis.Controllers", controller, ["TypeText", "AhciVersion"], controller.EvidenceText, 5);
+                Assert.Contains(Descendants<TextBlock>(view), t => t.Text.Contains("能力尚未接入讀取"));
+            }
+            catch (Exception error) { failure = error; }
+        });
+        thread.SetApartmentState(ApartmentState.STA); thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(45)), "Injected WPF template check did not finish");
+        if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+    }
+
+    private static void CheckTemplate(SataAnalysisView view, string collectionPath, object row,
+        string[] unknownPaths, string evidence, int span)
+    {
+        var items = Assert.Single(Descendants<ItemsControl>(view), control =>
+            BindingOperations.GetBinding(control, ItemsControl.ItemsSourceProperty)?.Path.Path == collectionPath);
+        var content = Assert.IsAssignableFrom<FrameworkElement>(items.ItemTemplate.LoadContent()); content.DataContext = row;
+        var host = new Grid(); host.Children.Add(content);
+        host.Measure(new Size(1280, 800)); host.Arrange(new Rect(0, 0, 1280, 800)); host.UpdateLayout();
+        host.Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.DataBind, new Action(() => { }));
+        var texts = Descendants<TextBlock>(content).ToArray();
+        TextBlock Bound(string path)
+        {
+            var text = Assert.Single(texts, t => BindingOperations.GetBinding(t, TextBlock.TextProperty)?.Path.Path == path);
+            text.GetBindingExpression(TextBlock.TextProperty)!.UpdateTarget(); return text;
+        }
+        foreach (string path in unknownPaths) Assert.Equal("未確認", Bound(path).Text);
+        var note = Bound("EvidenceText"); Assert.Equal(evidence, note.Text);
+        Assert.Equal(TextWrapping.Wrap, note.TextWrapping); Assert.Equal(1, Grid.GetRow(note)); Assert.Equal(span, Grid.GetColumnSpan(note));
+    }
+
+    private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject
+    {
+        if (root is T match) yield return match;
+        foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+            foreach (var item in Descendants<T>(child)) yield return item;
     }
 }

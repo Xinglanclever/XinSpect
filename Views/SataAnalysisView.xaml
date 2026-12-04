@@ -11,7 +11,7 @@
         <StackPanel Grid.Row="0" Margin="2,0,0,10">
             <local:SectionHead Text="SATA / eSATA 分析" HelpKey="sata/SATA 分析"/>
             <TextBlock Style="{StaticResource Subtitle}" Margin="0,2,0,0" TextWrapping="Wrap"
-                       Text="列舉 SATA (AHCI) 控制器與連接磁碟，分析 SATA 世代、協商速度與 NCQ 支援。全程唯讀。"/>
+                       Text="唯讀列舉 WMI 的 SATA／AHCI 名稱與介面候選；未讀取的版本、世代、協商速度與 NCQ 顯示未確認。重新掃描更新盤點；能力尚未接入讀取。"/>
         </StackPanel>
 
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
@@ -54,6 +54,7 @@
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <Grid MinHeight="22" Margin="0,2">
+                                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="120"/>
@@ -66,6 +67,8 @@
                                         <TextBlock Grid.Column="2" Style="{StaticResource FieldValue}" Text="{Binding TypeText}"/>
                                         <TextBlock Grid.Column="3" Style="{StaticResource FieldValue}" Text="{Binding AhciVersion}"/>
                                         <TextBlock Grid.Column="4" Style="{StaticResource FieldValue}" Text="{Binding Status}"/>
+                                        <TextBlock Grid.Row="1" Grid.ColumnSpan="5" Style="{StaticResource Subtitle}"
+                                                   Margin="0,3,0,4" TextWrapping="Wrap" Text="{Binding EvidenceText}"/>
                                     </Grid>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
@@ -76,7 +79,7 @@
                 <!-- 磁碟列表 -->
                 <Border Style="{StaticResource Card}" Margin="0,0,0,12">
                     <StackPanel>
-                        <local:SectionHead Text="SATA 磁碟"/>
+                        <local:SectionHead Text="SATA 磁碟候選"/>
                         <Grid Margin="0,8,0,4">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
@@ -97,6 +100,7 @@
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <Grid MinHeight="22" Margin="0,2">
+                                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="70"/>
@@ -111,6 +115,8 @@
                                         <TextBlock Grid.Column="3" Style="{StaticResource FieldValue}" Text="{Binding NegotiatedSpeed}"/>
                                         <TextBlock Grid.Column="4" Style="{StaticResource FieldValue}" Text="{Binding NcqText}"/>
                                         <TextBlock Grid.Column="5" Style="{StaticResource FieldValue}" Text="{Binding Firmware}" FontFamily="Consolas"/>
+                                        <TextBlock Grid.Row="1" Grid.ColumnSpan="6" Style="{StaticResource Subtitle}"
+                                                   Margin="0,3,0,4" TextWrapping="Wrap" Text="{Binding EvidenceText}"/>
                                     </Grid>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
@@ -132,7 +138,7 @@
                             <TextBlock Style="{StaticResource ColHead}" Text="世代"/>
                             <TextBlock Grid.Column="1" Style="{StaticResource ColHead}" Text="原始頻寬"/>
                             <TextBlock Grid.Column="2" Style="{StaticResource ColHead}" Text="理論最大值"/>
-                            <TextBlock Grid.Column="3" Style="{StaticResource ColHead}" Text="實際最大值"/>
+                            <TextBlock Grid.Column="3" Style="{StaticResource ColHead}" Text="常見參考值"/>
                         </Grid>
                         <ItemsControl ItemsSource="{x:Static local:SataAnalysisService.SpeedReference}">
                             <ItemsControl.ItemTemplate>

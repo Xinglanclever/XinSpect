@@ -4,7 +4,7 @@ using System.Management;
 namespace XinSpect;
 
 /// <summary>
-/// 列舉 SATA (AHCI) 控制器與連接磁碟，分析 SATA 世代、協商速度與 eSATA 能力。全程唯讀。
+/// 以 WMI 列舉 SATA／AHCI 名稱候選；未讀取的鏈路、模式與能力保持未確認。全程唯讀。
 /// </summary>
 public sealed class SataAnalysisService : ObservableObject
 {
@@ -40,7 +40,7 @@ public sealed class SataAnalysisService : ObservableObject
             foreach (var c in ctrls) Controllers.Add(c);
             foreach (var d in drives) Drives.Add(d);
             Summary = summary;
-            Status = $"掃描完成。";
+            Status = "盤點完成；連線與能力仍未確認。";
         }
         catch (Exception ex)
         {
@@ -85,16 +85,8 @@ public sealed class SataAnalysisService : ObservableObject
                     if (!isAhci) continue;
 
                     var pnp = (o["PNPDeviceID"] as string) ?? "";
-                    ctrls.Add(new SataControllerRow
-                    {
-                        Name = name,
-                        Manufacturer = (o["Manufacturer"] as string)?.Trim() ?? "",
-                        VendorId = ExtractPnp(pnp, "VEN_"),
-                        DeviceId = ExtractPnp(pnp, "DEV_"),
-                        AhciVersion = InferAhci(name),
-                        IsAhci = true,
-                        Status = (o["Status"] as string) ?? "",
-                    });
+                    ctrls.Add(ProjectController(name, (o["Manufacturer"] as string)?.Trim() ?? "",
+                        pnp, (o["Status"] as string) ?? ""));
                 }
             }
         }
@@ -121,33 +113,25 @@ public sealed class SataAnalysisService : ObservableObject
                     if (!isSata) continue;
 
                     long size = Convert.ToInt64(o["Size"] ?? 0);
-                    var (gen, speed) = GuessSataGen(model, size);
-                    drives.Add(new SataDriveRow
-                    {
-                        Model = model,
-                        Serial = (o["SerialNumber"] as string)?.Trim() ?? "",
-                        Firmware = (o["FirmwareRevision"] as string)?.Trim() ?? "",
-                        CapacityText = FormatSize(size),
-                        MediaType = (o["MediaType"] as string) ?? "",
-                        Generation = gen,
-                        NegotiatedSpeed = speed,
-                        NcqSupport = true, // AHCI 模式即隱含 NCQ
-                        PnpId = (o["PNPDeviceID"] as string) ?? "",
-                    });
+                    drives.Add(ProjectDrive(model, (o["SerialNumber"] as string)?.Trim() ?? "",
+                        (o["FirmwareRevision"] as string)?.Trim() ?? "", size,
+                        (o["MediaType"] as string) ?? "", (o["PNPDeviceID"] as string) ?? "",
+                        iface, sataNames.Contains(model)));
                 }
             }
         }
 
 
 
-        string summary = $"共 {ctrls.Count} 個控制器（AHCI {ctrls.Count(c => c.IsAhci)} 個）、{drives.Count} 個 SATA 磁碟";
+        string summary = $"本次範圍：{ctrls.Count} 個控制器名稱候選、{drives.Count} 個磁碟候選；"
+            + "WMI 名稱／介面盤點不證明實際 AHCI 模式、SATA 世代、協商速度或 NCQ 能力。";
         return (summary, ctrls, drives);
     }
 
     /// <summary>
-    /// 從儲存命名空間取得「匯流排為 SATA（BusType 11）」的磁碟型號集合。
+    /// 從儲存命名空間取得「匯流排回報 SATA（BusType 11）」的磁碟型號候選集合。
     /// Win32_DiskDrive 的 InterfaceType 在 AHCI 模式下對 SATA 碟多半回報 SCSI，
-    /// 單靠它分不出 SATA 與 NVMe——BusType 才是可靠的分辨依據。
+    /// 同型號不保證同一實體；跨提供者的名稱命中只作盤點線索，不填鏈路或能力值。
     /// </summary>
     private static HashSet<string> ReadSataDiskNames()
     {
@@ -172,22 +156,27 @@ public sealed class SataAnalysisService : ObservableObject
         return names;
     }
 
-    private static (string Gen, string Speed) GuessSataGen(string model, long bytes)
+    // These projections are used by ScanAll; injected tests never instantiate a WMI object.
+    internal static SataControllerRow ProjectController(string name, string manufacturer, string pnp, string status) => new()
     {
-        bool ssd = model.Contains("SSD", StringComparison.OrdinalIgnoreCase)
-                || model.Contains("Solid", StringComparison.OrdinalIgnoreCase);
-        if (ssd) return ("SATA III", "6.0 Gbps");
-        if (bytes >= 1_000_000_000_000L) return ("SATA III", "6.0 Gbps");
-        return ("未知", "未知");
-    }
+        Name = name, Manufacturer = manufacturer, VendorId = ExtractPnp(pnp, "VEN_"),
+        DeviceId = ExtractPnp(pnp, "DEV_"), Status = status, IsAhci = null, AhciVersion = "未確認",
+    };
 
-    private static string InferAhci(string name)
+    internal static SataDriveRow ProjectDrive(string model, string serial, string firmware, long bytes,
+        string mediaType, string pnp, string interfaceType, bool sameModelReportedSata) => new()
     {
-        if (name.Contains("AHCI 1.3", StringComparison.OrdinalIgnoreCase)) return "1.3";
-        if (name.Contains("AHCI 1.2", StringComparison.OrdinalIgnoreCase)) return "1.2";
-        if (name.Contains("Intel", StringComparison.OrdinalIgnoreCase)) return ">= 1.3";
-        return "未知";
-    }
+        Model = model, Serial = serial, Firmware = firmware, CapacityText = FormatSize(bytes),
+        MediaType = mediaType, PnpId = pnp, NcqSupport = null,
+        EvidenceText = (interfaceType.Equals("SATA", StringComparison.OrdinalIgnoreCase)
+            ? "Win32_DiskDrive.InterfaceType 回報 SATA"
+            : interfaceType.Equals("IDE", StringComparison.OrdinalIgnoreCase)
+                ? "Win32_DiskDrive.InterfaceType 回報 IDE；尚未區分 ATA／SATA"
+                : sameModelReportedSata
+                    ? "MSFT_PhysicalDisk 有同名 SATA 回報；型號相同未確認同一實體"
+                    : "未確認 SATA 來源")
+            + "；未讀 SATA 鏈路或 IDENTIFY NCQ 能力，不能由型號、容量或控制器名稱推定。",
+    };
 
     private static string ExtractPnp(string pnp, string prefix)
     {
@@ -202,8 +191,8 @@ public sealed class SataAnalysisService : ObservableObject
     private static string FormatSize(long bytes)
     {
         if (bytes <= 0) return "未知";
-        double gb = bytes / 1_073_741_824.0;
-        return gb >= 1000 ? $"{gb / 1024:F1} TB" : $"{gb:F0} GB";
+        double gib = bytes / 1_073_741_824.0;
+        return gib >= 1024 ? $"{gib / 1024:F1} TiB" : $"{gib:F0} GiB";
     }
 }
 
@@ -215,9 +204,10 @@ public sealed class SataControllerRow
     public required string VendorId     { get; init; }
     public required string DeviceId     { get; init; }
     public required string AhciVersion  { get; init; }
-    public required bool   IsAhci       { get; init; }
+    public required bool?  IsAhci       { get; init; }
     public required string Status       { get; init; }
-    public string TypeText => IsAhci ? "AHCI" : "IDE";
+    public string TypeText => IsAhci switch { true => "AHCI", false => "非 AHCI", null => "未確認" };
+    public string EvidenceText => "WMI 控制器名稱盤點；未讀控制器模式與 AHCI 版本，不由廠牌推定。";
 }
 
 public sealed class SataDriveRow
@@ -227,11 +217,12 @@ public sealed class SataDriveRow
     public required string Firmware        { get; init; }
     public required string CapacityText    { get; init; }
     public required string MediaType       { get; init; }
-    public          string Generation      { get; set; } = "未知";
-    public          string NegotiatedSpeed { get; set; } = "未知";
-    public required bool   NcqSupport      { get; init; }
+    public          string Generation      { get; set; } = "未確認";
+    public          string NegotiatedSpeed { get; set; } = "未確認";
+    public required bool?  NcqSupport      { get; init; }
     public required string PnpId           { get; init; }
-    public string NcqText => NcqSupport ? "支援" : "不支援";
+    public string NcqText => NcqSupport switch { true => "支援", false => "不支援", null => "未確認" };
+    public string EvidenceText { get; init; } = "來源尚未確認";
 }
 
 public sealed record SataSpeedRef(string Generation, string RawBandwidth, string TheoreticalMax, string PracticalMax);
