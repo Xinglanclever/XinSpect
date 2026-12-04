@@ -95,22 +95,50 @@ public static class AdvancedSupplementFactsService
     /// </summary>
     public static HardwareFact CacheShareFact(DateTimeOffset at, CacheShareProbe? probe = null)
     {
-        IReadOnlyList<CacheShareRow>? rows;
-        try { rows = (probe ?? new CacheShareProbe(ReadCacheSharing))(); }
-        catch { rows = null; }
+        bool supplied = probe is not null;
+        CacheShareRow[]? rows;
+        try
+        {
+            // Enumerating supplied rows is part of the read. Copy one bounded frame
+            // before validation/sorting; an extra row detects the publication limit.
+            var reported = (probe ?? new CacheShareProbe(ReadCacheSharing))();
+            rows = reported?.Take(65).ToArray();
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or SecurityException
+            or Win32Exception { NativeErrorCode: 5 })
+        {
+            return Unavailable(at, CacheShareKey, CatTopology, "快取共享拓撲", FactAvailability.InsufficientPrivilege,
+                "快取描述元提供者明確拒絕存取；未取得可用資料");
+        }
+        catch (Exception)
+        {
+            return Unavailable(at, CacheShareKey, CatTopology, "快取共享拓撲", FactAvailability.ReadError,
+                "快取描述元提供者讀取或列舉失敗；不把失敗當成不支援");
+        }
         if (rows is null)
             return Unavailable(at, CacheShareKey, CatTopology, "快取共享拓撲", FactAvailability.NotSupported,
                 "CPUID leaf 0x04 不可用或超出最大葉位——不猜快取共享關係");
-        if (rows.Count == 0)
+        if (rows.Length == 0)
             return Unavailable(at, CacheShareKey, CatTopology, "快取共享拓撲", FactAvailability.NotApplicable,
-                "平台沒有回報任何快取子葉（0 是值，不是讀取失敗）");
+                "提供者回報 0 個快取描述元（0 是值，不是讀取失敗）");
+        if (rows.Length > 64)
+            return Unavailable(at, CacheShareKey, CatTopology, "快取共享拓撲", FactAvailability.ReadError,
+                "快取描述元超出本摘要的 64 筆預算；不發布截斷的成功計數");
+        // Leaf 4 EAX[25:14]+1 is a 1..4096 addressable-ID upper bound.
+        // A supplied label/size is still a report, not independently verified topology.
+        if (rows.Any(r => r is null || string.IsNullOrWhiteSpace(r.Level)
+            || r.CapacityBytes <= 0 || r.SharedLogical is 0 or > 4096))
+            return Unavailable(at, CacheShareKey, CatTopology, "快取共享拓撲", FactAvailability.ReadError,
+                "快取描述元含缺列、缺層級、非正容量或無效共享上界；不發布正常數字");
 
         var ordered = rows.OrderBy(r => r.Level, StringComparer.Ordinal).ThenByDescending(r => r.CapacityBytes).ToList();
         string text = string.Join("；", ordered.Select(r =>
             $"{r.Level} {FormatBytes(r.CapacityBytes)}・最多 {r.SharedLogical} 邏輯處理器" + (r.Inclusive ? "・含括" : "・非含括")));
         return new HardwareFact(CacheShareKey, CatTopology, "快取共享拓撲",
-            text + "。界線：SharedLogical 是 CPUID 回報的上界（常被向上取成 2 的冪次），不是實際核心數或目前排程關係。",
-            "", "CPUID leaf 0x04（Intel SDM／AMD APM 快取幾何）", FactTrustLevel.Derived, false, at, ordered.Count);
+            text + "。界線：SharedLogical 是 CPUID 回報的上界（常被向上取成 2 的冪次），不是實際核心數或目前排程關係。"
+                + "本摘要未驗證逐核或封裝覆蓋；描述元容量不能當成整機總量。",
+            "", supplied ? "呼叫端快取描述元提供者" : "CPUID leaf 0x04（當次執行處理器）",
+            supplied ? FactTrustLevel.Reported : FactTrustLevel.Derived, false, at, ordered.Count);
     }
 
     private static IReadOnlyList<CacheShareRow>? ReadCacheSharing()

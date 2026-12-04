@@ -557,3 +557,14 @@ Intel319433-063 Table1-3、印刷頁1-22（PDF第36頁）定義：leaf0x16 EAX�
 leaf0x15是TSC／core crystal clock比值，TSC Hz＝ECX Hz × EBX/EAX；core crystal可能與reference／bus／core clock不同。來源晶振或比值缺少時不計算，不假設100MHz、型號晶振或從0x16補猜。有效極小正Hz不格式化成0.0MHz；顯示TSC量別、原始比值與回報晶振基礎，並明說非核心／BCLK實測。
 
 目前CPU卡片把兩個受支援葉位各讀一次並分列，0x16存在不遮蔽0x15，缺值與不同量分開；欄位支援以最大基本葉界線守門。沒有新增MSR／校準／高負載，沒有逐核親和性或虛擬化誠實性認證。原CPUID快取描述元對全域OS核心的總量範圍疑點仍另待核實，不算本批已修復。
+
+
+## 快取描述元摘要的發布與來源（R800）
+
+CacheShareFact保持原公開CacheShareProbe／CacheShareRow與10鍵Collect介面。供應委派每次調用一次，最多複製65列以檢出本摘要64列預算，之後只對固定陣列驗證、排序與發布。這是發布列數／配置上界，不是委派或MoveNext的硬逾時，也不證明原生64子葉已到type0終止或逐核／封裝完整覆蓋。
+
+明確null回報沿用NotSupported，成功空集合沿用NotApplicable；直接UnauthorizedAccessException／SecurityException／Win32 error5為InsufficientPrivilege，其餘委派與列舉例外為ReadError，不解析Message或inner、不回傳私密例外。空列、空白層級、非正容量、共享上界不在1..4096或超出列數預算一律ReadError／Unknown trust／null numeric；不靜默丟掉異常列後發布正常計數。
+
+共享上界依Intel319433-063 Table1-3／印刷頁1-5／PDF19的leaf4 EAX[25:14]+1（12bit），不能當實體核心或目前排程群組。有效資料逐描述元保留容量、含括旗標與上界，numeric只是收到的描述元列數；供應資料標Reported／呼叫端提供者，原生預設仍Derived／當次執行處理器CPUID。沒有把同層描述元相加成整包／整機總量，也沒有宣稱供應者來源、時效、完整性或獨立驗證。
+
+原始CPUID.RawCache的uint ECX+1／未檢容量乘積、CpuIdVerifyFacts的單描述元到全域OS總量、L1 bool含括性及原生終止／親和性仍是分開的未修範圍。本次發布有效性不等於解碼器或全拓撲已修好。公開簽章、風險開關、版號3.36及README保持原狀；沒有新增硬體存取或原生矩陣認證。
