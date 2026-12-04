@@ -11,6 +11,7 @@ public static partial class EnglishStrings
 {
     private static readonly Dictionary<string, string> Map = new()
     {
+        ["未取得可用的 CPUID 快取宣稱，僅呈現由曲線推導的邊界。"] = "No usable CPUID cache claims were obtained; only boundaries inferred from the curve are shown.",
         ["快取驗機範圍"] = "Cache verification scope",
         ["無法判定：快取共享域、整機覆蓋及特定型號的預期容量尚未核實。保留已觀察的描述元；L3 為 0 或 L2 與核心數的整除關係，均不能單獨證明異常或相符。"] = "Cannot determine: cache-sharing domains, machine coverage, and model-specific expected capacity are unverified. Observed descriptors are retained; zero L3 or L2 divisibility by core count alone cannot prove an anomaly or a match.",
         ["{0:0}（Windows 拓撲回報）"] = "{0:0} (Windows topology report)",

@@ -103,14 +103,13 @@ public sealed class CpuIdCacheGeometryTests
     }
 
     [Fact]
-    public void ArithmeticMigrationKeepsExisting64SubleafConsumerBudgets()
+    public void Existing64SubleafBudgetsDoNotPublishUnterminatedPrefixes()
     {
         int summaryReads = 0, latencyReads = 0;
-        var summary = AdvancedSupplementFactsService.ReadCacheSharing(_ => { summaryReads++; return new CpuIdResult(0x63, 0, 0, 0); });
+        Assert.Throws<System.IO.InvalidDataException>(() => AdvancedSupplementFactsService.ReadCacheSharing(_ => { summaryReads++; return new CpuIdResult(0x63, 0, 0, 0); }));
         var latency = LatencyCurveService.ReadClaimedCaches(_ => { latencyReads++; return new CpuIdResult(0x63, 0, 0, 0); });
         Assert.Equal(64, summaryReads);
         Assert.Equal(64, latencyReads);
-        Assert.Equal(64, summary.Count);
-        Assert.Equal(64, latency.Count);
+        Assert.Empty(latency);
     }
 }

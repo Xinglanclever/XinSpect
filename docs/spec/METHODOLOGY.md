@@ -638,3 +638,11 @@ Windows 核心數獨立於快取成功發布，標 Source.Derived／Trust.Derive
 R-CPU-03 不再用 L3=0 或 L2總量%核心數做異常／相符判定。既有 scalar facts 不含完整域圖或特定型號的預期容量，即使提供有限正常數值也不足以驗機，故保留四項證據並回 Unread／Neutral。缺 numeric、非有限或畸形輸入不直接解參考／轉 long，也不默認0。既有五組 synthetic 測試保留相同數值，按此定義更正為 Unread，另有舊公開規則15例負控制證實原例外與過度判定。
 
 依據為 Intel319433-063 Table1-3 PDF19（共享欄是addressable-ID上界）與 MicrosoftDocs GLPIEx／CACHE_RELATIONSHIP 官方原始碼（核心、快取、封裝／group affinity 分別描述）。不新增親和性、CPUID葉種類、硬體寫入或機型資料庫；不宣稱 Windows ABI、AMD選葉、完整逐核列舉或真機驗收完成。原1000 ID與ordinal保留，新增U完成宣稱0。R806之前的全機快取待修文字以本段限定修正為準，其餘未解範圍仍保留。
+
+## 快取讀取的最大葉與終止（R808）
+
+LatencyCurveService 的原生快取讀取器在呼叫 leaf4 前先讀一次 CPUID0 EAX 最大基本葉；共用 internal 守門在 max<4 時不呼叫描述元委派。既有 internal 純reader形狀保留，供明確已允許leaf4的輸入解讀與既有測試；正式native入口使用帶max的守門。這是新增本路徑一次既有CPUID0查詢，不是發明新硬體協定。
+
+Latency 與 AdvancedSupplement 的64子葉迴圈只有在預算內觀察到type0，才返回已觀察的清單。原64次呼叫上限不增加；因此本路徑可資格化最多63筆描述元加一筆終止。未見終止、型別4..31或level0不能當完整正常回報；Advanced沿既有ReadError／null numeric，Latency丟棄整批宣稱，仍可單獨呈現曲線推導邊界。部分讀取失敗或long窄化溢位的原行為保留。
+
+64是本庫的呼叫預算，並非規範對硬體快取實例數的上限。公開CacheShareProbe的caller-supplied清單仍維持0／64／65等既有發布契約，本批沒有拒絕已提供的64筆有效清單。新guard／終止回歸為managed注入證據，未執行真native量測或高負載。完成本次呼叫序列也不證明逐核／封裝／整機覆蓋，未固定親和性或新增AMD選葉；CPU卡片自己的16子葉迴圈仍另待核實。原ID／ordinal不重編，新增U完成宣稱0。

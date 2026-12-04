@@ -160,11 +160,13 @@ public static class AdvancedSupplementFactsService
         {
             var r = read(sub);
             var raw = CpuIdService.Decoder.DecodeCacheGeometry(r.Eax, r.Ebx, r.Ecx, r.Edx);
-            if (raw is null) break;
+            if (raw is null) return rows;
+            if (raw.Value.Type > 3 || raw.Value.Level == 0)
+                throw new InvalidDataException("CPUID leaf 4 含未識別的快取型別／層級");
             rows.Add(new CacheShareRow(raw.Value.LevelName, raw.Value.CapacityBytes64, raw.Value.SharedLogical,
                 (raw.Value.EdxFlags & 0x2) != 0));
         }
-        return rows;
+        throw new InvalidDataException("CPUID leaf 4 在 64 個子葉預算內未觀察到 type 0 終止");
     }
 
     // ── DV-002 巢狀虛擬化能力 ─────────────────────────────────────────────

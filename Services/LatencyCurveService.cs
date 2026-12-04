@@ -135,7 +135,7 @@ public sealed class LatencyCurveService : ObservableObject
             var claimed = ReadClaimedCaches();
             ClaimedNote = claimed.Count > 0
                 ? "CPUID 宣稱：" + string.Join("・", claimed.Select(c => $"{c.Name} {FormatBytes(c.Bytes)}"))
-                : "CPUID 不可用，僅呈現由曲線推導的邊界。";
+                : "未取得可用的 CPUID 快取宣稱，僅呈現由曲線推導的邊界。";
 
             var (sizes, lats) = await Task.Run(() =>
             {
@@ -240,12 +240,16 @@ public sealed class LatencyCurveService : ObservableObject
     private static List<(string Name, long Bytes)> ReadClaimedCaches()
     {
         if (!X86Base.IsSupported) return [];
-        return ReadClaimedCaches(sub =>
+        uint maxBasicLeaf = (uint)X86Base.CpuId(0, 0).Eax;
+        return ReadClaimedCaches(maxBasicLeaf, sub =>
         {
             var r = X86Base.CpuId(0x04, (int)sub);
             return new CpuIdResult((uint)r.Eax, (uint)r.Ebx, (uint)r.Ecx, (uint)r.Edx);
         });
     }
+
+    internal static List<(string Name, long Bytes)> ReadClaimedCaches(uint maxBasicLeaf, Func<uint, CpuIdResult> read)
+        => maxBasicLeaf >= 4 ? ReadClaimedCaches(read) : [];
 
     internal static List<(string Name, long Bytes)> ReadClaimedCaches(Func<uint, CpuIdResult> read)
     {
@@ -256,9 +260,11 @@ public sealed class LatencyCurveService : ObservableObject
             {
                 var r = read(sub);
                 var raw = CpuIdService.Decoder.DecodeCacheGeometry(r.Eax, r.Ebx, r.Ecx, r.Edx);
-                if (raw is null) break;
+                if (raw is null) return list;
+                if (raw.Value.Type > 3 || raw.Value.Level == 0) return [];
                 list.Add((raw.Value.LevelName, raw.Value.CapacityBytes64));
             }
+            list.Clear(); // No terminator within the read budget; do not publish a prefix as complete.
         }
         catch { list.Clear(); /* Read/narrowing failure discards partial claims; curve may still run. */ }
         return list;
