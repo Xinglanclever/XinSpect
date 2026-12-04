@@ -654,3 +654,11 @@ PlatformTrust與Firmware兩個現有入口共用同一個有界CPUIDreader：非
 CPUID存在位與Win32_DeviceGuard的VBS0／1／2／未知各自陳列；VBS2與存在位0同時出現時明列來源不一致，不推定原因。廠商簽章僅供診斷，不證明介面相容性、根分割區／客體角色或啟動原因。未宣告不認證裸機；宣告存在也不一概判所有MSR、PMU、TSC失真。逐項讀值仍需核對實際來源／介面及量測條件。InvariantTSC沿R804的三態與未認證同步／換算／精度界線。
 
 依Microsoft TLFS Feature and Interface Discovery（僅限符合該規格的x64介面）及Win32_DeviceGuard VirtualizationBasedSecurityStatus定義。原公開bool Verdict兩個overload保留，新增nullable宣告；原簽章名稱對照仍只用於顯示。此批是純解碼與共用reader注入驗證，不是VBS／WMI／MSR原生採集或主客矩陣認證；DeviceGuard陣列／未知旗標及其他虛擬化頁面的既有推論另待查核。
+
+## CPU卡片的leaf4部分列舉（R810）
+
+CPU卡片維持原64次子葉查詢預算，驗機服務另維持16次；較早交接稱CPU卡片16次是文字誤記，不是本輪更改預算。type0是終止，type4..31與level0為未識別幾何；canonical解碼／舊RawCache顯示投影明確拒絕，保留合法1..3與level1..7及寬算式。
+
+正式建構路徑接同一個可注入的有界reader，最大基本葉小於4時不讀；觀察到終止、無支援葉、例外、無效描述元與預算用盡分開顯示。有效的先前列保留為部分證據，卡片緊接表頭顯示狀態；無效列不解成正常幾何，四暫存器另留於狀態。讀取例外只列型別，不回顯任意訊息；不因快取讀錯中斷其後卡片欄位的初始化。
+
+CPUID容量為來源宣告經幾何算式推導，不是實測容量；即使本次看到終止，也只代表本次查詢序列，未固定親和性、未建立跨核心／封裝共享域，不宣稱整機快取總量。AMD專屬葉選擇、完整共享域及其他leaf的建構失敗隔離仍待核；L1含括性的原顯示不變，這次沒有新證據支持把它當bug。

@@ -109,19 +109,19 @@ public static class CpuIdVerifyFacts
                 try
                 {
                     var r = read(subleaf);
-                    var geometry = CpuIdService.Decoder.DecodeCacheGeometry(r.Eax, r.Ebx, r.Ecx, r.Edx);
-                    if (geometry is null)
+                    uint type = r.Eax & 0x1F, level = (r.Eax >> 5) & 7;
+                    if (type == 0)
                     {
                         coverage = $"在子葉 {subleaf} 觀察到 type 0 終止（僅本次呼叫序列）";
                         break;
                     }
-                    var g = geometry.Value;
                     string raw = $"EAX=0x{r.Eax:X8}, EBX=0x{r.Ebx:X8}, ECX=0x{r.Ecx:X8}, EDX=0x{r.Edx:X8}";
-                    if (g.Type > 3 || g.Level == 0)
+                    if (type > 3 || level == 0)
                     {
                         coverage = $"子葉 {subleaf} 含未識別的型別／層級（{raw}）；停止解讀";
                         break;
                     }
+                    var g = CpuIdService.Decoder.DecodeCacheGeometry(r.Eax, r.Ebx, r.Ecx, r.Edx)!.Value;
                     string observation = $"子葉 {subleaf}: type {g.Type}, {g.CapacityBytes} B, {g.Sets} sets, 共享 ID 上界 {g.SharedLogical}（{raw}）";
                     if (g.Level == 2) l2.Add(observation);
                     else if (g.Level == 3) l3.Add(observation);

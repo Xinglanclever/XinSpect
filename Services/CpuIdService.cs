@@ -67,6 +67,7 @@ public sealed class CpuIdService
     public string AddressBitsText { get; } = "—";
     public string FrequencyText { get; } = "—";
     public string HybridText { get; } = "—";
+    public string CacheStatus { get; } = "本平台不支援 x86 CPUID；未取得 leaf 4 快取宣告。";
 
     public ObservableCollection<CpuIdInfoRow> Info { get; } = [];
     public ObservableCollection<CpuIdCacheRow> Caches { get; } = [];
@@ -122,17 +123,14 @@ public sealed class CpuIdService
         Info.Add(new CpuIdInfoRow("品牌字串（0x80000002–4）", Brand));
         Info.Add(new CpuIdInfoRow("最大葉位", MaxLeafText));
 
-        // 快取幾何：leaf 0x04 子葉迭代，type 欄位為 0 即終止
-        if (maxStd >= 0x04)
+        // 既有64次預算；來源宣告及部分讀取狀態與逐描述元幾何一起發布。
+        var cacheRead = ReadCacheRows(maxStd, sub =>
         {
-            for (uint sub = 0; sub < 64; sub++)
-            {
-                var r = X86Base.CpuId(0x04, (int)sub);
-                var row = Decoder.DecodeCacheSubleaf((uint)r.Eax, (uint)r.Ebx, (uint)r.Ecx, (uint)r.Edx);
-                if (row is null) break;   // 無效子葉＝列舉終止
-                Caches.Add(row);
-            }
-        }
+            var r = X86Base.CpuId(4, (int)sub);
+            return new CpuIdResult((uint)r.Eax, (uint)r.Ebx, (uint)r.Ecx, (uint)r.Edx);
+        });
+        CacheStatus = cacheRead.Status;
+        foreach (var row in cacheRead.Rows) Caches.Add(row);
 
         // 0x16 的處理器／匯流排欄位與0x15的TSC比值分列，互不充當缺值替身。
         FrequencyText = ReadFrequencyText(maxStd, leaf =>
@@ -240,6 +238,34 @@ public sealed class CpuIdService
             if (row is not null) rows.Add(row);
         }
         return rows;
+    }
+
+    internal static (IReadOnlyList<CpuIdCacheRow> Rows, string Status) ReadCacheRows(
+        uint maxBasicLeaf, Func<uint, CpuIdResult> read)
+    {
+        const string scope = "僅列示本次 leaf 4 回報；未固定執行緒親和性，未建立跨核心／封裝共享域圖，不代表整機快取總量或實測容量。";
+        var rows = new List<CpuIdCacheRow>();
+        if (maxBasicLeaf < 4)
+            return (rows, "未取得 leaf 4 快取宣告：最大基本葉小於 4。\n" + scope);
+        for (uint sub = 0; sub < 64; sub++)
+        {
+            try
+            {
+                var r = read(sub);
+                uint type = r.Eax & 0x1F, level = (r.Eax >> 5) & 7;
+                if (type == 0)
+                    return (rows, $"已觀察到 type 0 終止；本次取得 {rows.Count} 個描述元。\n" + scope);
+                if (type > 3 || level == 0)
+                    return (rows, $"部分讀取：子葉 {sub} 的型別／層級不符規格；未把該列解成正常幾何。\n"
+                        + $"CPUID(4,{sub}): EAX=0x{r.Eax:X8}, EBX=0x{r.Ebx:X8}, ECX=0x{r.Ecx:X8}, EDX=0x{r.Edx:X8}.\n" + scope);
+                rows.Add(Decoder.DecodeCacheSubleaf(r.Eax, r.Ebx, r.Ecx, r.Edx)!);
+            }
+            catch (Exception ex)
+            {
+                return (rows, $"部分讀取：子葉 {sub} 讀取／解碼失敗（{ex.GetType().Name}）。\n" + scope);
+            }
+        }
+        return (rows, "部分讀取：64 次查詢預算內尚未觀察到 type 0 終止。\n" + scope);
     }
 
     internal static IReadOnlyList<CpuIdFeatureChip> ReadFeatureChips(
@@ -383,8 +409,11 @@ public sealed class CpuIdService
         {
             uint type = eax & 0x1F;
             if (type == 0) return null;
+            uint level = (eax >> 5) & 7;
+            if (type > 3 || level == 0)
+                throw new System.IO.InvalidDataException("CPUID leaf 4 含未識別的快取型別／層級");
             return new CacheGeometry(
-                type, (eax >> 5) & 0x7, ((eax >> 14) & 0xFFF) + 1,
+                type, level, ((eax >> 14) & 0xFFF) + 1,
                 ((ebx >> 22) & 0x3FF) + 1, ((ebx >> 12) & 0x3FF) + 1, (ebx & 0xFFF) + 1, (ulong)ecx + 1, edx);
         }
 
@@ -433,6 +462,8 @@ public sealed class CpuIdService
 
             public CpuIdCacheRow ToRow()
             {
+                if (Type is < 1 or > 3 || Level is < 1 or > 7)
+                    throw new System.IO.InvalidDataException("CPUID leaf 4 含未識別的快取型別／層級");
                 UInt128 bytes = CapacityBytes;
                 string cap = bytes switch
                 {
