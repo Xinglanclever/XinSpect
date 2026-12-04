@@ -465,9 +465,11 @@ internal static class StartupSequence
             await OnUiAsync(ui, () =>
             {
                 vm.PoolSnapshot = pool;
-                if (pool is not null)
+                vm.PoolStandbyLabels.Clear();
+                if (pool?.MemoryListsOk == true)
                     for (int p = 0; p < pool.StandbyByPriorityMB.Length; p++)
                         vm.PoolStandbyLabels.Add(MemoryPoolService.StandbyLabel(p, pool.StandbyByPriorityMB[p]));
+                else vm.PoolStandbyLabels.Add("待命清單不可讀：" + (pool?.MemoryListsReason ?? "核心記憶體池查詢失敗。"));
             }).ConfigureAwait(false);
         }
         catch { /* 池細目為附加功能 */ }

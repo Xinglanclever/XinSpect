@@ -1,12 +1,9 @@
-using System.Runtime.InteropServices;
-
 namespace XinSpect;
 
 /// <summary>
 /// 記憶體真實面貌（認可部分）：`GetPerformanceInfo` 的認可總量／上限／尖峰。
 /// 「已使用 12 GB」這種說法掩蓋一半事實——認可（Commit）才是程式真正要求過、
-/// 系統必須保證有地方放的量。認可上限＝實體記憶體＋分頁檔，所以認可尖峰超過實體記憶體時，
-/// 當時必然有一部分認可只能由分頁檔支撐。
+/// 系統必須保證有地方放的量。尖峰只與目前實體總量比較；不據此還原尖峰時的實體配置。
 /// </summary>
 /// <remarks>
 /// 誠實界線：本卡片量的是**認可帳面**，不是「真的寫出了多少頁面到磁碟」——
@@ -15,30 +12,11 @@ namespace XinSpect;
 /// </remarks>
 public sealed class MemoryTruthService : ObservableObject
 {
-    // 對應 native PERFORMANCE_INFORMATION：cb 與最後三個欄位是 DWORD，中間九個是 SIZE_T。
-    // 若把 HandleCount/ProcessCount/ThreadCount 誤宣告為 ulong，Marshal.SizeOf 會比 native 大 8 bytes，
-    // cb 不符會讓 GetPerformanceInfo 直接回 false。
-    [StructLayout(LayoutKind.Sequential)]
-    private struct PerformanceInformation
-    {
-        public uint cb;
-        public nuint CommitTotal;
-        public nuint CommitLimit;
-        public nuint CommitPeak;
-        public nuint PhysicalTotal;
-        public nuint PhysicalAvailable;
-        public nuint SystemCache;
-        public nuint KernelTotal;
-        public nuint KernelPaged;
-        public nuint KernelNonpaged;
-        public nuint PageSize;
-        public uint HandleCount;
-        public uint ProcessCount;
-        public uint ThreadCount;
-    }
-
-    [DllImport("psapi.dll", EntryPoint = "GetPerformanceInfo", SetLastError = true)]
-    private static extern bool GetPerformanceInfo(out PerformanceInformation info, uint cb);
+    private readonly MemoryNativeReader _reader;
+    public MemoryTruthService() : this(new MemoryNativeReader()) { }
+    internal MemoryTruthService(MemoryNativeReader reader) => _reader = reader;
+    private FactAvailability _availability = FactAvailability.Unknown;
+    public FactAvailability Availability { get => _availability; private set => SetProperty(ref _availability, value); }
 
     private string _commitText = "—";
     /// <summary>目前認可與認可上限。</summary>
@@ -70,30 +48,33 @@ public sealed class MemoryTruthService : ObservableObject
     {
         try
         {
-            if (!GetPerformanceInfo(out var pi, (uint)Marshal.SizeOf<PerformanceInformation>()))
+            var sample = _reader.ReadPerformance();
+            Availability = sample.Availability;
+            if (sample.Value is not { } pi)
             {
-                int err = Marshal.GetLastWin32Error();
                 CommitText = PeakText = PageSizeText = Verdict = "—";
-                VerdictText = $"讀取失敗（GetPerformanceInfo，Win32 錯誤 {err}）。";
+                VerdictText = $"讀取失敗（{sample.Reason}）。";
                 Reading = null;
                 return;
             }
 
-            var r = MemoryTruthMath.ToGigabytes(pi.CommitTotal, pi.CommitLimit, pi.CommitPeak, pi.PhysicalTotal, pi.PageSize);
+            var r = new MemoryTruthMath.Reading(pi.CommitGB, pi.LimitGB, pi.PeakGB, pi.TotalGB);
             Reading = r;
             CommitText = $"{r.CommitGb:0.0} / 上限 {r.LimitGb:0.0} GB";
-            PeakText = $"{r.PeakGb:0.0} GB（實體 {r.PhysicalGb:0.0} GB）";
+            PeakText = $"{r.PeakGb:0.0} GB（目前實體 {r.PhysicalGb:0.0} GB）";
             PageSizeText = $"{pi.PageSize / 1024.0:0} KB";
 
             var (exceeded, verdict) = MemoryTruthMath.Judge(r.PeakGb, r.PhysicalGb);
             Verdict = verdict;
             VerdictText = exceeded
-                ? $"認可尖峰 {r.PeakGb:0.0} GB 超過實體 {r.PhysicalGb:0.0} GB——開機至今曾有一部分認可只能由分頁檔支撐。"
-                  + "（這是認可帳面，不代表當時真的把那些頁面寫到磁碟；本卡片不宣稱後者。）"
-                : $"認可尖峰 {r.PeakGb:0.0} GB 未超過實體 {r.PhysicalGb:0.0} GB——開機至今的認可量一直放得進實體記憶體。";
+                ? $"認可尖峰 {r.PeakGb:0.0} GB 超過目前實體 {r.PhysicalGb:0.0} GB。"
+                  + "尖峰是開機至今的最大認可量；當時實體配置未知，不能據此判斷當時是否記憶體不足或真的寫盤。"
+                : $"認可尖峰 {r.PeakGb:0.0} GB 未超過目前實體 {r.PhysicalGb:0.0} GB。"
+                  + "這是認可帳面與目前配置的比較，不能證明歷史實體容量或磁碟讀寫情況。";
         }
         catch (Exception ex)
         {
+            Availability = MemoryNativeReader.ExceptionState(ex);
             CommitText = PeakText = PageSizeText = Verdict = "—";
             VerdictText = "讀取失敗：" + ex.Message;
             Reading = null;
@@ -108,12 +89,11 @@ public static class MemoryTruthMath
     public readonly record struct Reading(double CommitGb, double LimitGb, double PeakGb, double PhysicalGb);
 
     /// <summary>
-    /// 把 `GetPerformanceInfo` 的「頁數」換算成 GB。pageSizeBytes 為 0 時全回 0
-    /// （寧可顯示 0 也不要除以零炸掉整頁）。
+    /// 把頁數換算成 GB；無效的零頁面大小明確拒絕，不回填正常零讀數。
     /// </summary>
     public static Reading ToGigabytes(nuint commitPages, nuint limitPages, nuint peakPages, nuint physicalPages, nuint pageSizeBytes)
     {
-        if (pageSizeBytes == 0) return new Reading(0, 0, 0, 0);
+        if (pageSizeBytes == 0) throw new ArgumentOutOfRangeException(nameof(pageSizeBytes), "頁面大小不可為零。");
         const double gib = 1024.0 * 1024.0 * 1024.0;
         double ps = pageSizeBytes;
         return new Reading(commitPages * ps / gib, limitPages * ps / gib, peakPages * ps / gib, physicalPages * ps / gib);
@@ -121,5 +101,5 @@ public static class MemoryTruthMath
 
     /// <summary>純函式：判定認可尖峰是否超過實體記憶體。</summary>
     public static (bool Exceeded, string Verdict) Judge(double peakGb, double physGb)
-        => peakGb > physGb ? (true, "曾超過實體（動用分頁檔支撐）") : (false, "未超過實體");
+        => peakGb > physGb ? (true, "尖峰超過目前實體") : (false, "未超過目前實體");
 }

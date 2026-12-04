@@ -49,6 +49,9 @@ public sealed class MemoryTestRow
 /// </remarks>
 public sealed class MemoryTestService : ObservableObject
 {
+    private readonly Func<MemStats> _readMemory;
+    public MemoryTestService() : this(() => new MemoryService().ReadStats()) { }
+    internal MemoryTestService(Func<MemStats> readMemory) => _readMemory = readMemory;
     private const long Mib = 1024 * 1024;
     private const long Gib = 1024 * Mib;
     private const int BlockUlongs = 8 * 1024 * 1024;   // 每塊 64 MiB：進度與取消的粒度，也避開單一巨大配置
@@ -84,7 +87,9 @@ public sealed class MemoryTestService : ObservableObject
     {
         get
         {
-            long avail = AvailableBytes(), size = Planned(avail);
+            if (!_readMemory().TryAvailableBytes(out long avail, out string reason))
+                return "無法規劃測試：可用記憶體讀取失敗（" + reason + "）。";
+            long size = Planned(avail);
             return size < BlockBytes
                 ? $"可用記憶體約 {avail / (double)Gib:0.0} GB，扣掉保留的 1 GB 後不足一個區塊（64 MB），目前無法測試。"
                 : $"預計測試 {size / (double)Mib:N0} MB（共 {size / BlockBytes} 個 64 MB 區塊）；"
@@ -94,11 +99,9 @@ public sealed class MemoryTestService : ObservableObject
 
     internal long Planned(long avail)
     {
-        long size = Math.Min(Requested, Math.Max(0, avail - Reserve));
+        long size = Math.Min(Requested, avail <= Reserve ? 0 : avail - Reserve);
         return size - size % BlockBytes;
     }
-
-    private static long AvailableBytes() => (long)(new MemoryService().ReadStats().AvailGB * Gib);
 
     private CancellationTokenSource? _cts;
 
@@ -146,10 +149,16 @@ public sealed class MemoryTestService : ObservableObject
 
     public void Cancel() => _cts?.Cancel();
 
-    private async Task RunAsync()
+    internal async Task RunAsync()
     {
         if (!HardwareOperationGate.CanRunAdvancedDiagnostics) return;
-        long avail = AvailableBytes(), size = Planned(avail);
+        if (!_readMemory().TryAvailableBytes(out long avail, out string reason))
+        {
+            Phase = "無法開始";
+            StatusLine = "可用記憶體讀取失敗，未配置測試區：" + reason;
+            return;
+        }
+        long size = Planned(avail);
         if (size < BlockBytes)
         {
             Phase = "無法開始";

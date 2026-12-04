@@ -38,7 +38,13 @@ public static class PerformanceObservationFactsService
 
     // ──────────────────────────── 探針接縫 ────────────────────────────
 
-    public readonly record struct PoolReading(double PagedMB, double NonPagedMB, double CommitUsedMB);
+    public readonly record struct PoolReading(double PagedMB, double NonPagedMB, double CommitUsedMB)
+    {
+        public FactAvailability PoolAvailability { get; init; } = FactAvailability.Present;
+        public FactAvailability CommitAvailability { get; init; } = FactAvailability.Present;
+        public string PoolReason { get; init; } = "";
+        public string CommitReason { get; init; } = "";
+    }
 
     public delegate PoolReading? PoolProbe();
     public delegate (double CompressedMB, double TotalMB)? CompressionProbe();
@@ -89,17 +95,31 @@ public static class PerformanceObservationFactsService
                 "核心記憶體池查詢失敗——讀不到就是不猜");
 
         var v = p.Value;
+        if (v.PoolAvailability != FactAvailability.Present)
+            return Unavailable(at, PoolKey, Cat, "分頁池", v.PoolAvailability, v.PoolReason);
+        if (!double.IsFinite(v.PagedMB) || v.PagedMB < 0 || !double.IsFinite(v.NonPagedMB) || v.NonPagedMB < 0)
+            return Unavailable(at, PoolKey, Cat, "分頁池", FactAvailability.ReadError, "核心記憶體池樣本無效，不輸出正常數值。");
+        string commit = v.CommitAvailability == FactAvailability.Present && double.IsFinite(v.CommitUsedMB) && v.CommitUsedMB >= 0
+            ? $"認可 {v.CommitUsedMB:0.#} MB。" : $"認可不可讀（{v.CommitReason}）。";
         return new HardwareFact(PoolKey, Cat, "分頁池",
-            $"分頁池 {v.PagedMB:0.#} MB、非分頁池 {v.NonPagedMB:0.#} MB、認可 {v.CommitUsedMB:0.#} MB。" +
+            $"分頁池 {v.PagedMB:0.#} MB、非分頁池 {v.NonPagedMB:0.#} MB、" + commit +
             "分頁池持續上升是核心洩漏的常見徵兆，但單次取樣看不出趨勢——需入歷史倉比對。本項不做紅黃判決。",
-            "MB", "NtQuerySystemInformation（唯讀）", FactTrustLevel.Measured, false, at, v.PagedMB);
+            "MB", "NtQuerySystemInformation；GetPerformanceInfo（認可；唯讀）", FactTrustLevel.Reported, false, at, v.PagedMB);
     }
 
     private static PoolReading? ReadPool()
     {
         var s = MemoryPoolService.Read();
-        return s is null ? null : new PoolReading(s.PagedPoolMB, s.NonPagedPoolMB, s.CommitUsedMB);
+        return ProjectPool(s);
     }
+
+    internal static PoolReading? ProjectPool(MemoryPoolService.PoolSnapshot? s)
+        => s is null ? null : new PoolReading(s.PagedPoolMB, s.NonPagedPoolMB, s.CommitUsedMB)
+        {
+            PoolAvailability = s.PerfPagesOk ? FactAvailability.Present : s.PerfPagesAvailability,
+            CommitAvailability = s.CommitOk ? FactAvailability.Present : s.CommitAvailability,
+            PoolReason = s.PerfPagesReason, CommitReason = s.CommitReason,
+        };
 
     // ── PO-002 記憶體壓縮 ──────────────────────────────────────────────
 

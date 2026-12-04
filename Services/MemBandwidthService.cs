@@ -22,6 +22,9 @@ namespace XinSpect;
 /// </remarks>
 public class MemBandwidthService : ObservableObject
 {
+    private readonly Func<MemStats> _readMemory;
+    public MemBandwidthService() : this(() => new MemoryService().ReadStats()) { }
+    internal MemBandwidthService(Func<MemStats> readMemory) => _readMemory = readMemory;
     private const long Mib = 1024 * 1024;
     private static double _sink;      // 防止 JIT 消除累加迴圈
     private static int _chaseSink;
@@ -97,6 +100,7 @@ public class MemBandwidthService : ObservableObject
 
         try
         {
+            _ = PlanBuffers(_readMemory()); // Reject missing data before unrelated WMI work.
             var (mtps, modules) = ReadModuleFacts();
             double peak = MemBandwidthMath.AssumedPeakGbps(mtps, modules);
             PeakNote = BuildPeakNote(mtps, modules);
@@ -193,10 +197,7 @@ public class MemBandwidthService : ObservableObject
     private MeasureResult Measure(double peakGbps, IProgress<(double, string)> report, CancellationToken ct)
     {
         // 工作集要遠大於 L3，否則量到的是快取頻寬不是記憶體頻寬；同時不能吃乾可用記憶體
-        long avail = (long)(new MemoryService().ReadStats().AvailGB * 1024 * Mib);
-        long budget = Math.Clamp((long)(avail * 0.35), 256 * Mib, 768 * Mib);
-        long arrayBytes = Math.Clamp(budget / 4, 32 * Mib, 192 * Mib) / 64 * 64;
-        long chaseBytes = Math.Clamp(budget / 4, 32 * Mib, 128 * Mib) / 64 * 64;
+        var (arrayBytes, chaseBytes) = PlanBuffers(_readMemory()); // Re-sample immediately before allocation.
 
         int n = (int)(arrayBytes / sizeof(double));
         var a = new double[n];
@@ -244,6 +245,19 @@ public class MemBandwidthService : ObservableObject
         var loaded = MeasureLoadedLatency(a, chaseBytes, lp, report, step, totalSteps, ct);
         return new MeasureResult(rows, loaded, top, arrayBytes / Mib, chaseBytes / Mib, raw);
     }
+    internal static (long ArrayBytes, long ChaseBytes) PlanBuffers(MemStats stats)
+    {
+        if (!stats.TryAvailableBytes(out long avail, out string reason))
+            throw new InvalidOperationException("無法讀取可用記憶體，未配置量測區：" + reason);
+        long room = avail <= 1024 * Mib ? 0 : avail - 1024 * Mib;
+        long budget = Math.Min(Math.Min((long)(avail * 0.35), room), 768 * Mib);
+        if (budget < 256 * Mib) throw new InvalidOperationException("保留 1 GB 後的可用記憶體不足以配置頻寬量測區。");
+        long chaseBytes = Math.Min(budget / 4, 128 * Mib) / 64 * 64;
+        // Three stream arrays coexist with the chase array and its shuffle-order array.
+        long arrayBytes = Math.Min(Math.Min(budget / 4, 192 * Mib), (budget - chaseBytes - chaseBytes / 16) / 3) / 64 * 64;
+        return (arrayBytes, chaseBytes);
+    }
+
     /// <summary>把 [0, n) 切成 threads 段（對齊向量寬度）同時跑一遍，回傳耗時（秒）。</summary>
     private static double RunParallel(double[] a, double[] b, double[] c, int n, int threads,
                                       Action<double[], double[], double[], int, int> body, CancellationToken ct)

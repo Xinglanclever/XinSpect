@@ -311,12 +311,12 @@ public sealed class MainViewModel : ObservableObject
             }
         }
     }
-    public string PoolPagedText => _poolSnapshot is null ? "—" : $"{_poolSnapshot.PagedPoolMB:0} MB";
-    public string PoolNonPagedText => _poolSnapshot is null ? "—" : $"{_poolSnapshot.NonPagedPoolMB:0} MB";
-    public string PoolCommitText => _poolSnapshot is null ? "—" : $"{_poolSnapshot.CommitUsedMB:0} / {_poolSnapshot.CommitLimitMB:0} MB";
-    public string PoolZeroedText => _poolSnapshot is null ? "—" : $"{_poolSnapshot.ZeroedMB:0} MB";
-    public string PoolFreeText => _poolSnapshot is null ? "—" : $"{_poolSnapshot.FreeMB:0} MB";
-    public string PoolModifiedText => _poolSnapshot is null ? "—" : $"{_poolSnapshot.ModifiedMB:0} MB";
+    public string PoolPagedText => _poolSnapshot?.PerfPagesOk != true ? "—" : $"{_poolSnapshot.PagedPoolMB:0} MB";
+    public string PoolNonPagedText => _poolSnapshot?.PerfPagesOk != true ? "—" : $"{_poolSnapshot.NonPagedPoolMB:0} MB";
+    public string PoolCommitText => _poolSnapshot?.CommitOk != true ? "—" : $"{_poolSnapshot.CommitUsedMB:0} / {_poolSnapshot.CommitLimitMB:0} MB";
+    public string PoolZeroedText => _poolSnapshot?.MemoryListsOk != true ? "—" : $"{_poolSnapshot.ZeroedMB:0} MB";
+    public string PoolFreeText => _poolSnapshot?.MemoryListsOk != true ? "—" : $"{_poolSnapshot.FreeMB:0} MB";
+    public string PoolModifiedText => _poolSnapshot?.MemoryListsOk != true ? "—" : $"{_poolSnapshot.ModifiedMB:0} MB";
     public System.Collections.ObjectModel.ObservableCollection<string> PoolStandbyLabels { get; } = new();
 
     /// <summary>Intel RDT 監測：逐核心 L3 占用與記憶體頻寬（CPU 分頁卡片，需 MSR 寫入）。</summary>

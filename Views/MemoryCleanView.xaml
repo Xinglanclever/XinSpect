@@ -8,15 +8,20 @@
             <StackPanel Margin="2,0,0,10">
                 <local:SectionHead Text="記憶體整理" HelpKey="memclean/記憶體整理"/>
                 <TextBlock Style="{StaticResource FieldLabel}" Margin="0,4,0,0" TextWrapping="Wrap"
-                           Text="採 RAMMap 等級的系統記憶體清單操作，真正把待命快取釋回可用記憶體，而非只是移動單一行程的工作集數字。"/>
+                           Text="操作系統記憶體清單，並顯示前後快照。待命快取本來已屬可用記憶體；清除快取不保證增加可用量或提升效能。"/>
             </StackPanel>
 
             <!-- 真實分佈 -->
             <Border Style="{StaticResource Card}" Margin="0,0,0,12">
                 <StackPanel>
                     <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
                         <TextBlock Style="{StaticResource FieldLabel}" Text="實體記憶體分佈"/>
-                        <TextBlock x:Name="LoadText" HorizontalAlignment="Right" FontSize="12.5"
+                        <TextBlock x:Name="LoadText" Grid.Column="1" Margin="16,0,0,0" HorizontalAlignment="Right"
+                                   TextWrapping="Wrap" FontSize="12.5"
                                    Foreground="{DynamicResource SecondaryInkBrush}"/>
                     </Grid>
 
@@ -39,7 +44,7 @@
                         <StackPanel Grid.Column="0">
                             <StackPanel Orientation="Horizontal">
                                 <Ellipse Width="9" Height="9" Fill="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
-                                <TextBlock Text="使用中" Margin="6,0,0,0" FontSize="12" Foreground="{DynamicResource SecondaryInkBrush}"/>
+                                <TextBlock Text="非可用" Margin="6,0,0,0" FontSize="12" Foreground="{DynamicResource SecondaryInkBrush}"/>
                             </StackPanel>
                             <TextBlock x:Name="UsedText" Text="—" FontSize="20" FontWeight="Bold" Margin="0,2,0,0"
                                        Foreground="{DynamicResource PrimaryInkBrush}"/>
@@ -47,7 +52,7 @@
                         <StackPanel Grid.Column="1">
                             <StackPanel Orientation="Horizontal">
                                 <Ellipse Width="9" Height="9" Fill="{DynamicResource WarningBrush}" VerticalAlignment="Center"/>
-                                <TextBlock Text="待命快取（可釋放）" Margin="6,0,0,0" FontSize="12" Foreground="{DynamicResource SecondaryInkBrush}"/>
+                                <TextBlock Text="待命（已屬可用）" Margin="6,0,0,0" FontSize="12" Foreground="{DynamicResource SecondaryInkBrush}"/>
                             </StackPanel>
                             <TextBlock x:Name="StandbyText" Text="—" FontSize="20" FontWeight="Bold" Margin="0,2,0,0"
                                        Foreground="{DynamicResource PrimaryInkBrush}"/>
@@ -55,7 +60,7 @@
                         <StackPanel Grid.Column="2">
                             <StackPanel Orientation="Horizontal">
                                 <Ellipse Width="9" Height="9" Fill="{DynamicResource HairlineBrush}" VerticalAlignment="Center"/>
-                                <TextBlock Text="可用" Margin="6,0,0,0" FontSize="12" Foreground="{DynamicResource SecondaryInkBrush}"/>
+                                <TextBlock Text="其餘可用（不含待命）" Margin="6,0,0,0" FontSize="12" Foreground="{DynamicResource SecondaryInkBrush}"/>
                             </StackPanel>
                             <TextBlock x:Name="AvailText" Text="—" FontSize="20" FontWeight="Bold" Margin="0,2,0,0"
                                        Foreground="{DynamicResource PrimaryInkBrush}"/>
@@ -68,6 +73,8 @@
                                        Foreground="{DynamicResource MutedInkBrush}"/>
                         </StackPanel>
                     </Grid>
+                    <TextBlock x:Name="DistributionReasonText" TextWrapping="Wrap" Margin="0,10,0,0"
+                               FontSize="11.5" Foreground="{DynamicResource SecondaryInkBrush}"/>
                 </StackPanel>
             </Border>
             <!-- 操作 -->
@@ -94,13 +101,13 @@
                     <TextBlock Style="{StaticResource FieldLabel}" Text="這些動作實際做了什麼（誠實說明）"/>
                     <TextBlock Style="{StaticResource FieldValue}" TextWrapping="Wrap" Margin="0,6,0,0"
                                Foreground="{DynamicResource SecondaryInkBrush}"
-                               Text="・清除待命快取：把系統快取的檔案資料釋回「可用」——唯一能大量釋放 RAM 的動作。代價是這些快取本用來加速讀取，清掉後相關檔案下次需重新讀取。適合在跑大型任務前、或待命占用異常膨脹時使用。"/>
+                               Text="・清除待命快取：清掉可再利用的快取頁面；待命原本已計入可用量，所以不保證總可用增加。相關資料下次使用可能需要重新讀取，未確認快取異常時不宜例行清除。"/>
                     <TextBlock Style="{StaticResource FieldValue}" TextWrapping="Wrap" Margin="0,8,0,0"
                                Foreground="{DynamicResource SecondaryInkBrush}"
                                Text="・清空工作集：命令所有行程把工作集頁面移往待命清單。「使用中」數字會下降，但頁面多半只是轉到待命、需要時會被重新讀回，可能造成短暫卡頓；本身不等於釋放。"/>
                     <TextBlock Style="{StaticResource FieldValue}" TextWrapping="Wrap" Margin="0,8,0,0"
                                Foreground="{DynamicResource SecondaryInkBrush}"
-                               Text="・刷新已修改頁面：把已修改頁面寫回磁碟後轉為待命，讓後續清除待命能釋放更多。一鍵深度整理＝清空工作集 → 刷新已修改 → 清除待命，依此順序取得最大實際釋放量。"/>
+                               Text="・刷新已修改頁面：要求系統處理已修改頁面，可能引起磁碟寫入。深度整理依序發出清空工作集 → 刷新已修改 → 清除待命；失敗時逐步回報，已成功步驟不能回滾。命令成功與快照變化不代表背景搬移完成或持續節省。"/>
                 </StackPanel>
             </Border>
         </StackPanel>

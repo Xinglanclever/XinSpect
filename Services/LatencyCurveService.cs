@@ -58,6 +58,9 @@ public sealed record DeviationInfo(double BoundaryBytes, double ClaimedBytes, do
 /// </remarks>
 public sealed class LatencyCurveService : ObservableObject
 {
+    private readonly Func<MemStats> _readMemory;
+    public LatencyCurveService() : this(() => new MemoryService().ReadStats()) { }
+    internal LatencyCurveService(Func<MemStats> readMemory) => _readMemory = readMemory;
     private static int _sink;   // 防止 JIT 消除追逐迴圈
     private CancellationTokenSource? _cts;
 
@@ -113,7 +116,7 @@ public sealed class LatencyCurveService : ObservableObject
 
     public void Cancel() => _cts?.Cancel();
 
-    private async Task RunAsync()
+    internal async Task RunAsync()
     {
         _cts = new CancellationTokenSource();
         var ct = _cts.Token;
@@ -128,12 +131,12 @@ public sealed class LatencyCurveService : ObservableObject
 
         try
         {
+            long maxBytes = MaxFootprintBytes();
             var claimed = ReadClaimedCaches();
             ClaimedNote = claimed.Count > 0
                 ? "CPUID 宣稱：" + string.Join("・", claimed.Select(c => $"{c.Name} {FormatBytes(c.Bytes)}"))
                 : "CPUID 不可用，僅呈現由曲線推導的邊界。";
 
-            long maxBytes = MaxFootprintBytes();
             var (sizes, lats) = await Task.Run(() =>
             {
                 var ss = LatencyCurveMath.BuildSizes(maxBytes);
@@ -219,11 +222,17 @@ public sealed class LatencyCurveService : ObservableObject
     }
 
     /// <summary>工作集上限：1 GB 上限，且不得吃乾可用記憶體（保留 1 GB 給系統與本程式）。</summary>
-    private static long MaxFootprintBytes()
+    private long MaxFootprintBytes() => PlanFootprint(_readMemory());
+
+    internal static long PlanFootprint(MemStats stats)
     {
         const long Gib = 1024 * 1024 * 1024;
-        long avail = (long)(new MemoryService().ReadStats().AvailGB * Gib);
-        long cap = Math.Min(1 * Gib, Math.Max(64 * 1024 * 1024, avail - Gib));
+        if (!stats.TryAvailableBytes(out long avail, out string reason))
+            throw new InvalidOperationException("無法讀取可用記憶體，未配置延遲量測區：" + reason);
+        long room = avail <= Gib ? 0 : avail - Gib;
+        // The chase array also needs one order entry per sixteen ints.
+        long cap = Math.Min(Gib, room / 17 * 16) / 64 * 64; // BuildSizes rounds to cache lines; never round beyond the budget.
+        if (cap < 64 * 1024 * 1024) throw new InvalidOperationException("保留 1 GB 後的可用記憶體不足以配置延遲量測區。");
         return cap;
     }
 
