@@ -3,6 +3,7 @@ using System.Numerics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics.X86;
+using System.Buffers.Binary;
 
 namespace XinSpect;
 
@@ -109,19 +110,11 @@ public sealed class CpuIdService
         Vendor = Decoder.PackString(r0.Ebx, r0.Edx, r0.Ecx);
 
         // 品牌字串：0x80000002–4，12 個整數＝48 個 ASCII 字元
-        if (maxExt >= 0x80000004)
+        Brand = ReadBrandText(maxExt, leaf =>
         {
-            var chars = new List<byte>(48);
-            for (uint leaf = 0x80000002; leaf <= 0x80000004; leaf++)
-            {
-                var r = X86Base.CpuId(unchecked((int)leaf), 0);
-                chars.AddRange(BitConverter.GetBytes((uint)r.Eax));
-                chars.AddRange(BitConverter.GetBytes((uint)r.Ebx));
-                chars.AddRange(BitConverter.GetBytes((uint)r.Ecx));
-                chars.AddRange(BitConverter.GetBytes((uint)r.Edx));
-            }
-            Brand = Decoder.DecodeBrand(chars.ToArray());
-        }
+            var r = X86Base.CpuId(unchecked((int)leaf), 0);
+            return new CpuIdResult((uint)r.Eax, (uint)r.Ebx, (uint)r.Ecx, (uint)r.Edx);
+        });
 
         MaxLeafText = $"標準 0x{maxStd:X} ・ 擴充 0x{maxExt:X}";
 
@@ -247,6 +240,22 @@ public sealed class CpuIdService
         }
     }
 
+    internal static string ReadBrandText(uint maxExtendedLeaf, Func<uint, CpuIdResult> read)
+    {
+        if (maxExtendedLeaf < 0x80000004) return "—";
+        var bytes = new byte[48];
+        for (uint offset = 0; offset < 3; offset++)
+        {
+            var r = read(0x80000002 + offset);
+            int start = (int)offset * 16;
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(start, 4), r.Eax);
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(start + 4, 4), r.Ebx);
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(start + 8, 4), r.Ecx);
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(start + 12, 4), r.Edx);
+        }
+        return Decoder.DecodeBrand(bytes);
+    }
+
     internal static string ReadFrequencyText(uint maxLeaf, Func<uint, CpuIdResult> read)
     {
         var rows = new List<string>();
@@ -301,11 +310,15 @@ public sealed class CpuIdService
     /// <summary>CPUID 位元解碼的純函式集合（單元測試直接餘 synthetic 暫存器值）。</summary>
     public static class Decoder
     {
-        /// <summary>把連續整數視為 little-endian ASCII，去除尾端空白與 NUL。</summary>
+        /// <summary>三葉最多48-byte品牌的可列印ASCII前綴；首NUL終止、兩側空白為padding，畸形字元不替換。</summary>
         public static string DecodeBrand(byte[] raw)
         {
-            var s = System.Text.Encoding.ASCII.GetString(raw);
-            s = s.TrimEnd('\0', ' ');
+            if (raw is null || raw.Length > 48) return "—";
+            int length = Array.IndexOf(raw, (byte)0);
+            if (length < 0) length = raw.Length;
+            for (int i = 0; i < length; i++)
+                if (raw[i] is < 0x20 or > 0x7E) return "—";
+            var s = System.Text.Encoding.ASCII.GetString(raw, 0, length).Trim(' ');
             return s.Length > 0 ? s : "—";
         }
 

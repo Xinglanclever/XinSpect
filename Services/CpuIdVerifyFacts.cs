@@ -17,9 +17,12 @@ public static class CpuIdVerifyFacts
         var list = new List<VerifyFact>();
         if (!X86Base.IsSupported) return list;
 
-        string brand = BrandString();
-        if (brand.Length > 0)
-            list.Add(Cpuid(FactId.CpuBrandString, brand, null, "", "CPUID 0x80000002–4", now));
+        uint maxExtendedLeaf = (uint)X86Base.CpuId(unchecked((int)0x80000000), 0).Eax;
+        list.AddRange(ReadBrandFacts(maxExtendedLeaf, leaf =>
+        {
+            var r = X86Base.CpuId(unchecked((int)leaf), 0);
+            return new CpuIdResult((uint)r.Eax, (uint)r.Ebx, (uint)r.Ecx, (uint)r.Edx);
+        }, now));
 
         int hyp = ((uint)X86Base.CpuId(1, 0).Ecx & 0x8000_0000u) != 0 ? 1 : 0;
         list.Add(Cpuid(FactId.HypervisorPresent, hyp == 1 ? "是" : "否", hyp, "", "CPUID 1 ECX 位 31", now));
@@ -56,21 +59,11 @@ public static class CpuIdVerifyFacts
 
     private static uint MaxLeaf() => (uint)X86Base.CpuId(0, 0).Eax;
 
-    private static string BrandString()
+    internal static IReadOnlyList<VerifyFact> ReadBrandFacts(uint maxExtendedLeaf, Func<uint, CpuIdResult> read, DateTime now)
     {
-        if ((uint)X86Base.CpuId(unchecked((int)0x80000000), 0).Eax < 0x80000004u) return "";
-        var bytes = new byte[48];
-        int o = 0;
-        int[] leaves = { unchecked((int)0x80000002), unchecked((int)0x80000003), unchecked((int)0x80000004) };
-        foreach (int leaf in leaves)
-        {
-            var r = X86Base.CpuId(leaf, 0);
-            foreach (int reg in new[] { r.Eax, r.Ebx, r.Ecx, r.Edx })
-                for (int i = 0; i < 4; i++) bytes[o++] = (byte)(reg >> (i * 8));
-        }
-        int len = Array.IndexOf(bytes, (byte)0);
-        if (len < 0) len = 48;
-        return System.Text.Encoding.ASCII.GetString(bytes, 0, len).Trim();
+        string brand = CpuIdService.ReadBrandText(maxExtendedLeaf, read);
+        return brand == "—" ? []
+            : [Cpuid(FactId.CpuBrandString, brand, null, "", "CPUID 0x80000002–4", now)];
     }
 
     private static CpuTopology? SafeTopology()

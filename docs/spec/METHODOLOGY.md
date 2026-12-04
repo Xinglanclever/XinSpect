@@ -568,3 +568,14 @@ CacheShareFact保持原公開CacheShareProbe／CacheShareRow與10鍵Collect介�
 共享上界依Intel319433-063 Table1-3／印刷頁1-5／PDF19的leaf4 EAX[25:14]+1（12bit），不能當實體核心或目前排程群組。有效資料逐描述元保留容量、含括旗標與上界，numeric只是收到的描述元列數；供應資料標Reported／呼叫端提供者，原生預設仍Derived／當次執行處理器CPUID。沒有把同層描述元相加成整包／整機總量，也沒有宣稱供應者來源、時效、完整性或獨立驗證。
 
 原始CPUID.RawCache的uint ECX+1／未檢容量乘積、CpuIdVerifyFacts的單描述元到全域OS總量、L1 bool含括性及原生終止／親和性仍是分開的未修範圍。本次發布有效性不等於解碼器或全拓撲已修好。公開簽章、風險開關、版號3.36及README保持原狀；沒有新增硬體存取或原生矩陣認證。
+
+
+## CPUID品牌字串的界線與共同解碼（R801）
+
+CPU卡片與CpuIdVerifyFacts品牌事實共用ReadBrandText／公開DecodeBrand(byte[])；先看最大擴充葉>=80000004h，才依序各讀一次80000002h、03h、04h。每葉EAX／EBX／ECX／EDX明確按little-endian寫入固定48bytes，不依本機BitConverter端序。三葉缺一或委派拋錯不會發布部分品牌；目前共用reader仍將例外交給原呼叫鏈處理，不新增全域錯誤分類或重試。
+
+DecodeBrand保留既有公開簽章及可列印短輸入相容性；null或超過48bytes為既有「—」不可用標記。只解碼第一個NUL之前的可列印ASCII(20h..7Eh)，該前綴含控制／非ASCII就拒解，不用?替換；首NUL之後是未使用bytes，不當成品牌或工程樣品標記。只移除前後ASCII空格，內部空格、標點、型號與頻率原文保留。48bytes全可列印且沒有NUL仍沿既有介面顯示，不將它宣稱為已驗證NULL終止的標準payload。
+
+依Intel319433-063 The Processor Brand String Method，印刷1-49至1-51／PDF63至65，各葉16個ASCII、組合字串NULL終止；Table1-8的實際暫存器作為獨立literal fixture。採用可列印限制是本工具顯示／驗機政策，非宣稱所有ASCII控制字元在原廠均有相同規定。品牌含頻率只是宣告文字，不是目前時脈量測，本批不解析新頻率數字或更改工程樣品規則。
+
+驗機只在共用解碼得到可用品牌時發布CpuBrandString；缺葉、空字串或畸形bytes不把「—」當品牌，依既有RequiredFacts讓R-CPU-02為Unread。原有FactSource.Cpuid／Native標示不改，也不因此認證虛擬層的品牌真實性、逐核一致或供應商身份。快取原始幾何溢位與全域總量範圍仍未修，不以品牌修復補算其完成。
