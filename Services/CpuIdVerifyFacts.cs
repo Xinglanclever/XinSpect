@@ -3,12 +3,12 @@ using System.Runtime.Intrinsics.X86;
 namespace XinSpect;
 
 /// <summary>
-/// CPUID／拓撲直讀出來的驗機事實（改標與拼裝偵測）。CPUID 由矽晶直接回答，故信賴度是
-/// <see cref="FactTrust.Native"/>；「矽晶推算基礎頻率」另需 MSR 0xCE，走
+/// CPUID 宣告與 Windows 拓撲回報的驗機事實（改標與拼裝偵測）。來源與信任分別標示，
+/// 局部快取描述元不能當成整機總量；「矽晶推算基礎頻率」另需 MSR 0xCE，走
 /// <see cref="FrequencyTruthService.MeasureSiliconBaseMhz"/> 的唯讀量測。
 /// </summary>
 /// <remarks>
-/// <b>唯讀</b>：只讀 CPUID 與（經橋接的）MSR，絕不寫。讀不到就不產出該事實，交給引擎判「無法判定」。
+/// <b>唯讀</b>：只讀 CPUID、Windows 拓撲與（經橋接的）MSR，絕不寫。未知的快取總量保留說明及 null numeric。
 /// </remarks>
 public static class CpuIdVerifyFacts
 {
@@ -27,24 +27,19 @@ public static class CpuIdVerifyFacts
         int hyp = ((uint)X86Base.CpuId(1, 0).Ecx & 0x8000_0000u) != 0 ? 1 : 0;
         list.Add(Cpuid(FactId.HypervisorPresent, hyp == 1 ? "是" : "否", hyp, "", "CPUID 1 ECX 位 31", now));
 
-        if (MaxLeaf() >= 0x16)
+        uint maxBasicLeaf = MaxLeaf();
+        if (maxBasicLeaf >= 0x16)
         {
             uint baseMhz = (uint)X86Base.CpuId(0x16, 0).Eax & 0xFFFF;
             if (baseMhz > 0)
                 list.Add(Cpuid(FactId.CpuBrandClaimedMhz, $"{baseMhz} MHz", baseMhz, "MHz", "CPUID 0x16 EAX", now));
         }
 
-        int hybrid = MaxLeaf() >= 7 && (((uint)X86Base.CpuId(7, 0).Edx >> 15) & 1) != 0 ? 1 : 0;
-
-        var topo = SafeTopology();
-        if (topo is { PhysicalCores: > 0 } && TryCaches(topo, out long l3, out long l2Total))
+        list.AddRange(ReadCacheVerificationFacts(maxBasicLeaf, (leaf, subleaf) =>
         {
-            list.Add(Cpuid(FactId.CpuL3Bytes, Bytes(l3), l3, "", "CPUID leaf 4（L3 描述元）", now));
-            list.Add(Cpuid(FactId.CpuL2TotalBytes, Bytes(l2Total), l2Total, "", "CPUID leaf 4（L2 描述元×核心數）", now));
-            list.Add(Cpuid(FactId.CpuPhysicalCores, topo.PhysicalCores.ToString(), topo.PhysicalCores, "",
-                "GetLogicalProcessorInformationEx", now));
-            list.Add(Cpuid(FactId.CpuIsHybrid, hybrid == 1 ? "是（大小核）" : "否", hybrid, "", "CPUID 7.0 EDX 位 15", now));
-        }
+            var r = X86Base.CpuId(unchecked((int)leaf), unchecked((int)subleaf));
+            return new CpuIdResult((uint)r.Eax, (uint)r.Ebx, (uint)r.Ecx, (uint)r.Edx);
+        }, SafeTopology(), now));
 
         if (FrequencyTruthService.MeasureSiliconBaseMhz() is { } sil && sil > 0)
             list.Add(new VerifyFact(FactId.CpuSiliconBaseMhz, FactCatalog.Name(FactId.CpuSiliconBaseMhz),
@@ -69,37 +64,84 @@ public static class CpuIdVerifyFacts
     private static CpuTopology? SafeTopology()
     {
         try { return CpuTopologyService.Build(); }
-        catch (Exception ex) { Diag.Swallow("CpuIdVerifyFacts.Topology", ex, "L2/L3/核心數讀不到，略過 R-CPU-03"); return null; }
+        catch (Exception ex) { Diag.Swallow("CpuIdVerifyFacts.Topology", ex, "Windows 拓撲讀不到，核心數維持缺值"); return null; }
     }
 
-    /// <summary>從 CPUID leaf 4 取 L3（單一描述元＝整包共用即總量）與 L2 總量（單核 L2 × L2 個數）。</summary>
-    private static bool TryCaches(CpuTopology topo, out long l3, out long l2Total)
+    // Production collection uses this same path. No processor affinity is established:
+    // even successive subleaf calls need not describe the same logical processor.
+    internal static IReadOnlyList<VerifyFact> ReadCacheVerificationFacts(uint maxBasicLeaf,
+        Func<uint, uint, CpuIdResult> read, CpuTopology? topology, DateTime now)
     {
-        l3 = 0; l2Total = 0;
-        if (MaxLeaf() < 4) return false;
-        long perL2 = 0; int l2ThreadsSharing = 0;
-        for (int i = 0; i < 16; i++)
+        var list = new List<VerifyFact>(ReadCacheFacts(maxBasicLeaf, subleaf => read(4, subleaf), now));
+        double? cores = topology is { Loaded: true, PhysicalCores: > 0 } ? topology.PhysicalCores : null;
+        list.Add(new(FactId.CpuPhysicalCores, FactCatalog.Name(FactId.CpuPhysicalCores),
+            cores is { } n ? $"{n:0}（Windows 拓撲回報）" : "未取得可用的 Windows 核心數",
+            cores, "", FactSource.Derived,
+            "GetLogicalProcessorInformationEx(RelationAll) 核心關係計數；未與 CPUID 快取共享域對應",
+            false, FactTrust.Derived, now));
+
+        double? hybrid = null;
+        string hybridText = "未取得混合架構宣告（最大基本葉小於 7）";
+        if (maxBasicLeaf >= 7)
         {
-            var (eax, ebx, ecx, _) = X86Base.CpuId(4, i);
-            int type = eax & 0x1F;
-            if (type == 0) break;                       // 0＝再無更多快取描述元
-            int level = (eax >> 5) & 0x7;
-            long ways = ((ebx >> 22) & 0x3FF) + 1;
-            long parts = ((ebx >> 12) & 0x3FF) + 1;
-            long line = (ebx & 0xFFF) + 1;
-            long sets = (uint)ecx + 1L;
-            long size = ways * parts * line * sets;
-            if (level == 3) l3 = size;                  // L3 整包共用一份，即總量
-            else if (level == 2) { perL2 = size; l2ThreadsSharing = ((eax >> 14) & 0xFFF) + 1; }
+            try
+            {
+                hybrid = (read(7, 0).Edx >> 15) & 1;
+                hybridText = hybrid == 1 ? "是（CPUID 宣告混合架構）" : "否（CPUID 未宣告混合架構）";
+            }
+            catch (Exception ex) { hybridText = $"混合架構宣告讀取失敗（{ex.GetType().Name}）"; }
         }
-        if (perL2 == 0) return l3 > 0;                  // 少數平台無 L2 描述元；至少回報 L3
-        int threadsPerCore = topo.LogicalProcessors > 0 && topo.PhysicalCores > 0
-            ? Math.Max(1, topo.LogicalProcessors / topo.PhysicalCores) : 1;
-        int coresSharingL2 = Math.Max(1, l2ThreadsSharing / threadsPerCore);
-        l2Total = perL2 * (topo.PhysicalCores / coresSharingL2);
-        return true;
+        list.Add(Cpuid(FactId.CpuIsHybrid, hybridText, hybrid, "", "CPUID 7.0 EDX 位 15；只代表能力宣告", now));
+        return list;
     }
 
-    private static string Bytes(long b) => b <= 0 ? "0"
-        : b >= 1 << 20 ? $"{b / (1024.0 * 1024):0.##} MiB" : $"{b / 1024.0:0.##} KiB";
+    private static IReadOnlyList<VerifyFact> ReadCacheFacts(uint maxBasicLeaf,
+        Func<uint, CpuIdResult> read, DateTime now)
+    {
+        var l2 = new List<string>();
+        var l3 = new List<string>();
+        string coverage = "最大基本葉小於 4，未讀取快取描述元";
+        if (maxBasicLeaf >= 4)
+        {
+            coverage = "已達 16 個子葉預算，尚未觀察到 type 0 終止；列舉可能不完整";
+            for (uint subleaf = 0; subleaf < 16; subleaf++)
+            {
+                try
+                {
+                    var r = read(subleaf);
+                    var geometry = CpuIdService.Decoder.DecodeCacheGeometry(r.Eax, r.Ebx, r.Ecx, r.Edx);
+                    if (geometry is null)
+                    {
+                        coverage = $"在子葉 {subleaf} 觀察到 type 0 終止（僅本次呼叫序列）";
+                        break;
+                    }
+                    var g = geometry.Value;
+                    string raw = $"EAX=0x{r.Eax:X8}, EBX=0x{r.Ebx:X8}, ECX=0x{r.Ecx:X8}, EDX=0x{r.Edx:X8}";
+                    if (g.Type > 3 || g.Level == 0)
+                    {
+                        coverage = $"子葉 {subleaf} 含未識別的型別／層級（{raw}）；停止解讀";
+                        break;
+                    }
+                    string observation = $"子葉 {subleaf}: type {g.Type}, {g.CapacityBytes} B, {g.Sets} sets, 共享 ID 上界 {g.SharedLogical}（{raw}）";
+                    if (g.Level == 2) l2.Add(observation);
+                    else if (g.Level == 3) l3.Add(observation);
+                }
+                catch (Exception ex)
+                {
+                    coverage = $"子葉 {subleaf} 讀取／解碼失敗（{ex.GetType().Name}）；先前描述元僅為部分觀察";
+                    break;
+                }
+            }
+        }
+
+        VerifyFact Local(FactId id, int level, List<string> observations)
+        {
+            string observed = observations.Count > 0 ? string.Join("；", observations)
+                : $"本次範圍未取得 L{level} 描述元；不代表全機沒有該層快取";
+            return new(id, FactCatalog.Name(id), $"整機總量未核實；{observed}；{coverage}", null, "B", FactSource.Cpuid,
+                "CPUID leaf 4；未固定處理器親和性，未建立逐核／封裝／共享域覆蓋；未乘 Windows 核心數或合計描述元",
+                false, FactTrust.Derived, now);
+        }
+        return [Local(FactId.CpuL3Bytes, 3, l3), Local(FactId.CpuL2TotalBytes, 2, l2)];
+    }
 }

@@ -273,16 +273,16 @@ public class VerifyRulesTests
         => Assert.False(string.IsNullOrWhiteSpace(
             One("R-CPU-02", Text(FactId.CpuBrandString, "Genuine Intel(R) CPU 0000")).BenignCause));
 
-    // ── R-CPU-03：快取層級異常（L3 為 0；非混合架構時 L2 總量須能被核心數整除）──
+    // ── R-CPU-03：缺少共享域／型號預期，舊五組數值均不足以驗機。──
 
     [Theory]
-    [InlineData(25952256, 18874368, 18, 0, VerifyVerdict.Match)]      // 本機：L3 24.75M、L2 18M÷18核=1M
-    [InlineData(0, 18874368, 18, 0, VerifyVerdict.Conflict)]          // L3=0：桌機／HEDT 不該沒有 L3
-    [InlineData(25952256, 10000000, 18, 0, VerifyVerdict.Conflict)]   // 非混合但 L2 不能被核心數整除
-    [InlineData(0, 18874368, 18, 1, VerifyVerdict.Conflict)]          // 混合架構仍查 L3=0
-    [InlineData(25952256, 10000000, 18, 1, VerifyVerdict.Match)]      // 混合架構：P/E 核 L2 不同，不查整除
-    public void R_CPU_03_快取層級異常(double l3, double l2Total, double cores, double hybrid, VerifyVerdict expected)
-        => Assert.Equal(expected, One("R-CPU-03",
+    [InlineData(25952256, 18874368, 18, 0)]
+    [InlineData(0, 18874368, 18, 0)]
+    [InlineData(25952256, 10000000, 18, 0)]
+    [InlineData(0, 18874368, 18, 1)]
+    [InlineData(25952256, 10000000, 18, 1)]
+    public void R_CPU_03_局部或未核範圍數值不足以驗機(double l3, double l2Total, double cores, double hybrid)
+        => Assert.Equal(VerifyVerdict.Unread, One("R-CPU-03",
             Num(FactId.CpuL3Bytes, l3), Num(FactId.CpuL2TotalBytes, l2Total),
             Num(FactId.CpuPhysicalCores, cores), Num(FactId.CpuIsHybrid, hybrid)).Verdict);
 

@@ -626,3 +626,15 @@ CPU畫面保留完整集合數及寬容量，容量單位的既有小數格式�
 AdvancedSupplement快取摘要與LatencyCurve正式讀取都改用同一寬幾何。既有摘要／延遲模型容量為long，窄化明確檢查：摘要由原錯誤鏈回ReadError／null numeric，延遲比較丟棄整批宣稱，曲線原流程仍可在沒有CPUID宣稱下運行；不發布部分正常容量當完整結果。type0仍是終止，兩消費者維持原64子葉預算。
 
 本批不驗逐核親和性、64預算內是否遇終止、AMD葉選擇、L1含括性或整機／封裝總量。CpuIdVerifyFacts的局部描述元乘全域核心數推總量仍待另批，不能由這個算式修正認證它。固定ordinal205／341／342原ID不重編，不把純算式邊界通過計為完成共享域圖或硬體矩陣。
+
+## 驗機快取的範圍與來源（R807）
+
+CpuIdVerifyFacts 的正式 Collect 接入 ReadCacheVerificationFacts。leaf4 的每個 L2／L3 描述元分別保留原始四暫存器、子葉、精確容量／集合數與共享 ID 上界，重用 R806 的 ulong／UInt128 幾何。沿用原 16 子葉預算，達預算未見 type0、未識別型別／層級、讀取失敗與先前部分觀察都有明確文字；未觀察到某層不轉成全機零容量。最大基本葉守門未允許的 leaf4／leaf7 不查詢。
+
+未固定執行緒親和性，連續呼叫也未必來自同一邏輯處理器；沒有核對逐核、封裝、共享域或不同快取實例。CpuL3Bytes／CpuL2TotalBytes 保留既有 ID，以 null numeric 明示整機總量未核實，不覆蓋先前同層描述元，不求和或乘上全域 Windows 核心數。原始容量即使為2^64也只在文字證據中精確保留，無 signed-long 窄化。
+
+Windows 核心數獨立於快取成功發布，標 Source.Derived／Trust.Derived 與 GetLogicalProcessorInformationEx(RelationAll) 核心關係計數；模型缺失、未 Loaded 或無正核心數維持 null。它是 OS 回報，不冒稱 CPUID、WMI 或新完成的共享域映射。混合架構宣告缺葉或讀錯也保持 null，與成功讀得 bit0 分開。
+
+R-CPU-03 不再用 L3=0 或 L2總量%核心數做異常／相符判定。既有 scalar facts 不含完整域圖或特定型號的預期容量，即使提供有限正常數值也不足以驗機，故保留四項證據並回 Unread／Neutral。缺 numeric、非有限或畸形輸入不直接解參考／轉 long，也不默認0。既有五組 synthetic 測試保留相同數值，按此定義更正為 Unread，另有舊公開規則15例負控制證實原例外與過度判定。
+
+依據為 Intel319433-063 Table1-3 PDF19（共享欄是addressable-ID上界）與 MicrosoftDocs GLPIEx／CACHE_RELATIONSHIP 官方原始碼（核心、快取、封裝／group affinity 分別描述）。不新增親和性、CPUID葉種類、硬體寫入或機型資料庫；不宣稱 Windows ABI、AMD選葉、完整逐核列舉或真機驗收完成。原1000 ID與ordinal保留，新增U完成宣稱0。R806之前的全機快取待修文字以本段限定修正為準，其餘未解範圍仍保留。

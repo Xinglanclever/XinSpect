@@ -132,7 +132,7 @@ public static class VerifyRules
     private const string B01 = "電池滿充容量明顯低於設計容量";
     private const string C01 = "各核心微碼版本不一致";
     private const string C02 = "品牌字串帶工程樣品標記";
-    private const string C03 = "快取層級異常";
+    private const string C03 = "快取驗機範圍";
     private const string C04 = "偵測到虛擬層，讀值可信度下降";
     private const string C05 = "矽晶基礎頻率與宣稱值對不上";
     private const string L01 = "PCIe 鏈路寬度低於裝置能力";
@@ -508,25 +508,12 @@ public static class VerifyRules
 
     private static VerifyFinding CacheAnomaly(VerifyFacts f)
     {
-        long l3 = (long)f.Num(FactId.CpuL3Bytes)!.Value;
-        long l2 = (long)f.Num(FactId.CpuL2TotalBytes)!.Value;
-        long cores = (long)f.Num(FactId.CpuPhysicalCores)!.Value;
-        bool hybrid = f.Num(FactId.CpuIsHybrid)!.Value > 0;
         var ev = new[] { f.Get(FactId.CpuL3Bytes)!, f.Get(FactId.CpuL2TotalBytes)!,
                          f.Get(FactId.CpuPhysicalCores)!, f.Get(FactId.CpuIsHybrid)! };
-
-        if (l3 == 0)
-            return new("R-CPU-03", PartCpu, C03, VerifyVerdict.Conflict, Severity.Warning,
-                "回報沒有 L3 快取。桌上型與 HEDT 處理器都該有 L3，讀到 0 多半是快取列舉被截或晶片異常。",
-                "少數低功耗／嵌入式處理器(部分 Atom、賽揚)本來就沒有 L3，那種情況這是正常的。", ev);
-
-        if (!hybrid && cores > 0 && l2 % cores != 0)
-            return new("R-CPU-03", PartCpu, C03, VerifyVerdict.Conflict, Severity.Warning,
-                $"非混合架構卻有 {cores} 個核心、L2 總量 {l2:N0} 位元組不能被核心數整除——每核 L2 理應相同。",
-                "少數平台的快取列舉會把不同型別的快取歸在一起；混合架構(大小核 L2 不同)已另外排除。", ev);
-
-        return new("R-CPU-03", PartCpu, C03, VerifyVerdict.Match, Severity.Good,
-            "L3 存在，且(非混合架構下)L2 總量能被核心數整除。", null, ev);
+        // These legacy scalar IDs carry no cache-domain map or model-specific expectation.
+        // Even non-null numbers cannot prove authenticity; never dereference/cast them here.
+        return new("R-CPU-03", PartCpu, C03, VerifyVerdict.Unread, Severity.Neutral,
+            "無法判定：快取共享域、整機覆蓋及特定型號的預期容量尚未核實。保留已觀察的描述元；L3 為 0 或 L2 與核心數的整除關係，均不能單獨證明異常或相符。", null, ev);
     }
     private static VerifyFinding HypervisorBanner(VerifyFacts f)
     {
