@@ -58,7 +58,9 @@ public sealed class UpgradeFacts
     public double MemTotalGb { get; set; }
     public int MemModules { get; set; }
     public string MemChannelsText { get; set; } = "";
+    /// <summary>清單一致的 WMI ConfiguredClockSpeed 原始回報；既有名稱保留，不是控制器實測。</summary>
     public int MemSpeedMhz { get; set; }
+    /// <summary>同一組模組的 WMI Speed 原始回報；單位未核實，不等於 SPD 設定檔額定值。</summary>
     public int MemRatedMhz { get; set; }
     /// <summary>長期記憶體使用率 95 百分位（%）。</summary>
     public double? MemLoadP95 { get; set; }
@@ -273,14 +275,14 @@ public static class UpgradeAdvisor
                 Action = "先核對主機板手冊、插槽佔用與控制器通道資料，再評估能否擴充及相容配置；不依裝置數承諾升級效益。",
             });
 
-        // XMP/EXPO 沒開：買到的頻率沒吃到，屬於免費效能
-        if (f.MemRatedMhz > 0 && f.MemSpeedMhz > 0 && f.MemSpeedMhz < f.MemRatedMhz * 0.9)
+        // WMI／SMBIOS 欄位定義有單位差異，不能以比例推斷設定檔未開或效能損失。
+        if (f.MemRatedMhz > 0 && f.MemSpeedMhz > 0 && f.MemSpeedMhz != f.MemRatedMhz)
             items.Add(new UpgradeSuggestion
             {
-                Part = UpgradePart.Memory, Title = "在 BIOS 開啟 XMP / EXPO", Severity = Severity.Warning, Score = 64,
-                Gain = "免費拿回已購買的頻率，遊戲與轉檔約 3–10 %", Cost = "免費",
-                Evidence = $"目前執行 {f.MemSpeedMhz} MHz，模組標定 {f.MemRatedMhz} MHz",
-                Action = "進 BIOS 開啟 XMP（Intel）或 EXPO / DOCP（AMD）設定檔，開機後回本頁確認頻率已提升。",
+                Part = UpgradePart.Memory, Title = "核對記憶體速率來源與平台設定", Severity = Severity.Neutral, Score = 20,
+                Gain = "設定差異與效益尚未驗證", Cost = "待確認",
+                Evidence = $"WMI ConfiguredClockSpeed 回報 {f.MemSpeedMhz}，Speed 原始值 {f.MemRatedMhz}；欄位單位與對應關係尚未核實。",
+                Action = "先核對 BIOS 的記憶體配置、模組與主機板文件；取得設定檔支援、相容性與目前狀態後再評估調整。",
             });
     }
 
@@ -458,7 +460,8 @@ public static class UpgradeAdvisor
         if (!f.HasGpu) parts.Add("未偵測到顯示卡讀值");
         if (!MemoryCapacityUsable(f.MemTotalGb)) parts.Add("記憶體容量缺少有效讀值");
         if (f.HasLongTerm && !MemoryPercentUsable(f.MemLoadP95)) parts.Add("記憶體使用率歷史缺少有效讀值");
-        if (f.MemRatedMhz <= 0) parts.Add("記憶體未提供標定頻率，無法判斷 XMP");
+        if (f.MemRatedMhz <= 0 || f.MemSpeedMhz <= 0) parts.Add("記憶體速率未取得同組一致回報");
+        parts.Add("無法判斷 XMP / EXPO 的支援與啟用狀態");
         if (f.WorstDiskLife is null) parts.Add("磁碟未提供剩餘壽命");
 
         return string.Join("；", parts) + "。預期效益為同類升級的經驗範圍，非本機實測。";

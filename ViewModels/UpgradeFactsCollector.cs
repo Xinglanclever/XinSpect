@@ -36,8 +36,15 @@ internal static class UpgradeFactsCollector
         // 沒有 SMBIOS 模組表（虛擬機或權限不足）時，退回感測引擎回報的實體總量
         f.MemTotalGb = MemoryCapacity(mods.Sum(m => m.CapacityGB), live, frame);
         f.MemChannelsText = Clean(vm.Timings.ChannelsText);
-        f.MemSpeedMhz = mods.Count > 0 ? mods.Max(m => m.ConfiguredSpeedMHz) : 0;
-        f.MemRatedMhz = mods.Count > 0 ? mods.Max(m => m.RatedSpeedMHz) : 0;
+        // 保留同一模組的兩欄配對；分別取 Max 會拼出不存在的組合，也會掩蓋缺值。
+        // 只代表本次清單一致的原始 WMI 回報，未驗完整盤點、單位或設定檔狀態。
+        var rates = mods.Select(m => (Configured: m.ConfiguredSpeedMHz, RawSpeed: m.RatedSpeedMHz))
+            .Distinct().ToArray();
+        if (rates is [{ Configured: > 0, RawSpeed: > 0 } rate])
+        {
+            f.MemSpeedMhz = rate.Configured;
+            f.MemRatedMhz = rate.RawSpeed;
+        }
     }
 
     // ── 處理器與顯示卡 ──────────────────────────────────────────────────────

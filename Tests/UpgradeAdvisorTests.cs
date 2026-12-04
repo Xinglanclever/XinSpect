@@ -391,15 +391,53 @@ public class UpgradeAdvisorTests
         Assert.Equal(Severity.Neutral, Assert.Single(report.Items, item => item.Part == UpgradePart.Memory).Severity);
     }
 
-    [Fact]
-    public void UnderclockedMemory_SuggestsXmp()
+    [Theory]
+    [InlineData(2133, 3200)]
+    [InlineData(2880, 3200)]
+    [InlineData(3200, 2400)]
+    [InlineData(2400, 3200)]
+    public void ReportedRateDifferenceOnlySuggestsSourceAndPlatformVerification(int configured, int rawSpeed)
     {
         var f = Healthy();
-        f.MemSpeedMhz = 2133; f.MemRatedMhz = 3200;
-        var s = Pick(UpgradeAdvisor.Analyze(f), "XMP");
-        Assert.Equal("免費", s.Cost);
-        Assert.Contains("2133", s.Evidence);
-        Assert.Contains("3200", s.Evidence);
+        f.MemSpeedMhz = configured; f.MemRatedMhz = rawSpeed;
+        var s = Assert.Single(UpgradeAdvisor.Analyze(f).Items, item => item.Part == UpgradePart.Memory);
+        Assert.Equal(Severity.Neutral, s.Severity);
+        Assert.True(s.Score < 45);
+        Assert.Equal("待確認", s.Cost);
+        Assert.Contains(configured.ToString(), s.Evidence);
+        Assert.Contains(rawSpeed.ToString(), s.Evidence);
+        Assert.Contains("ConfiguredClockSpeed", s.Evidence);
+        Assert.Contains("Speed", s.Evidence);
+        Assert.DoesNotContain("3–10", s.Gain);
+        Assert.DoesNotContain("開啟 XMP", s.Action);
+    }
+
+    [Theory]
+    [InlineData(0, 3200)]
+    [InlineData(-1, 3200)]
+    [InlineData(3200, 0)]
+    [InlineData(3200, -1)]
+    [InlineData(0, 0)]
+    [InlineData(3200, 3200)]
+    public void UnavailableOrEqualRawRatesDoNotCreateARateRecommendation(int configured, int rawSpeed)
+    {
+        var facts = Healthy();
+        facts.MemSpeedMhz = configured; facts.MemRatedMhz = rawSpeed;
+        Assert.DoesNotContain(UpgradeAdvisor.Analyze(facts).Items, item => item.Part == UpgradePart.Memory);
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(3200, 3200)]
+    [InlineData(2133, 3200)]
+    public void RawRatesNeverConfirmProfileSupportOrEnabledState(int configured, int rawSpeed)
+    {
+        var facts = Healthy();
+        facts.MemSpeedMhz = configured; facts.MemRatedMhz = rawSpeed;
+        var confidence = UpgradeAdvisor.Analyze(facts).Confidence;
+        Assert.Contains("XMP", confidence);
+        Assert.Contains("支援", confidence);
+        Assert.Contains("啟用", confidence);
     }
 
     [Fact]
