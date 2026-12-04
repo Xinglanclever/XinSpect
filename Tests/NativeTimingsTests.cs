@@ -51,7 +51,7 @@ public class NativeTimingsTests
         Assert.Contains("WMI", t.SourceText);
         Assert.Equal(1600, t.DramFrequencyMHz);        // DDR：3200 ÷ 2
         Assert.Equal("—", t.CL);
-        Assert.Equal("16 GB（2 條）", t.MemorySizeText);
+        Assert.Equal("清單合計 16 GB（2 條）", t.MemorySizeText);
     }
 
     [Fact]

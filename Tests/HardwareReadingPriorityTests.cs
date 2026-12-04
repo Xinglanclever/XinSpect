@@ -164,7 +164,71 @@ public class HardwareReadingPriorityTests
         Assert.NotNull(result);
         Assert.Equal(0, result.DramFrequencyMHz);
         Assert.Equal("—", result.DataRateText);
-        Assert.Equal("16 GB（2 條）", result.MemorySizeText);
+        Assert.Equal("清單合計 16 GB（2 條）", result.MemorySizeText);
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(3200, 0)]
+    [InlineData(3200, 2666)]
+    [InlineData(-1, 3200)]
+    public void WmiAggregateMissingRateStaysUnknownWithAReason(int speedA, int speedB)
+    {
+        var result = StartupSequence.BuildWmiTimings([
+            new MemoryModuleInfo { MemoryType = "DDR4", ConfiguredSpeedMHz = speedA, CapacityGB = 8 },
+            new MemoryModuleInfo { MemoryType = "DDR4", ConfiguredSpeedMHz = speedB, CapacityGB = 8 },
+        ]);
+        Assert.NotNull(result);
+        Assert.Equal(FactAvailability.Unknown, result.RateFactAvailability);
+        Assert.False(string.IsNullOrWhiteSpace(result.RateFactReason));
+        Assert.Equal("—", result.DataRateText);
+        Assert.Equal(0, result.DramFrequencyMHz);
+        Assert.DoesNotContain("取得目前設定的資料速率", result.Status);
+        Assert.Contains("未取得", result.Status);
+        Assert.False(result.Loaded);
+    }
+
+    [Theory]
+    [InlineData("DDR4", "DDR5", false)]
+    [InlineData("", "DDR4", false)]
+    [InlineData("-", "DDR4", false)]
+    [InlineData("DDR4", "DDR4", true)]
+    public void WmiAggregateTypeRequiresCommonEvidenceBeforeClockProjection(string typeA, string typeB, bool common)
+    {
+        var result = StartupSequence.BuildWmiTimings([
+            new MemoryModuleInfo { MemoryType = typeA, ConfiguredSpeedMHz = 3200, CapacityGB = 8 },
+            new MemoryModuleInfo { MemoryType = typeB, ConfiguredSpeedMHz = 3200, CapacityGB = 8 },
+        ]);
+        Assert.NotNull(result);
+        Assert.Equal(common ? "DDR4" : "—", result.MemoryTypeText);
+        Assert.Equal(common ? 1600 : 0, result.DramFrequencyMHz);
+        Assert.StartsWith(common ? "DDR4-3200" : "記憶體-3200", result.DataRateText);
+        Assert.Equal(FactAvailability.Present, result.RateFactAvailability);
+    }
+
+    [Theory]
+    [InlineData(8, 8, 16)]
+    [InlineData(0.01, 0.02, 0.03)]
+    [InlineData(8, 0, 0)]
+    [InlineData(-1, 8, 0)]
+    [InlineData(double.NaN, 8, 0)]
+    [InlineData(double.PositiveInfinity, 8, 0)]
+    [InlineData(double.MaxValue, double.MaxValue, 0)]
+    public void WmiAggregateCapacityNeedsEveryListedValueAndAFiniteSum(double capacityA, double capacityB,
+        double expected)
+    {
+        var result = StartupSequence.BuildWmiTimings([
+            new MemoryModuleInfo { CapacityGB = capacityA }, new MemoryModuleInfo { CapacityGB = capacityB },
+        ]);
+        Assert.NotNull(result);
+        if (expected > 0)
+            Assert.Equal($"清單合計 {expected:G6} GB（2 條）", result.MemorySizeText);
+        else
+        {
+            Assert.Contains("清單 2 條", result.MemorySizeText);
+            Assert.Contains("容量未取得完整回報", result.MemorySizeText);
+            Assert.DoesNotContain(" GB", result.MemorySizeText);
+        }
     }
 
     [Fact]
