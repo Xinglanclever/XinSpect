@@ -177,11 +177,18 @@ public static class NtfsBootSectorFactsService
             ];
 
         if (!info.OemIdValid)
+        {
+            // Eight untrusted bytes cannot prove that a volume is non-NTFS: the header may be damaged.
+            string evidence = string.Concat(read.Data.Skip(NtfsBootSectorDecoder.OemIdOffset)
+                .Take(NtfsBootSectorDecoder.OemIdLength).Select(b =>
+                    b is >= 0x20 and <= 0x7E && b is not (0x60 or 0x3C or 0x3E or 0x26)
+                        ? ((char)b).ToString() : $@"\x{b:X2}"));
             return
             [
-                NotNtfs(BpbKey, "NTFS 開機磁區 BPB", at, info.OemId),
-                NotNtfs(MftLayoutKey, "NTFS MFT／MFTMirr 起點", at, info.OemId),
+                UnconfirmedFormat(BpbKey, "NTFS 開機磁區 BPB", at, evidence),
+                UnconfirmedFormat(MftLayoutKey, "NTFS MFT／MFTMirr 起點", at, evidence),
             ];
+        }
 
         return [BpbFact(info, at, read), MftLayoutFact(info, driverSide, at)];
     }
@@ -334,9 +341,10 @@ public static class NtfsBootSectorFactsService
         new(key, Category, name, "", "", Source, FactTrustLevel.Unknown, false, at, null,
             FactAvailability.ReadError, $"回傳長度 {bytes}、要求 {requested} 與緩衝長度 {allocated} 矛盾或超出本版預算——不猜欄位");
 
-    private static HardwareFact NotNtfs(string key, string name, DateTimeOffset at, string oemId) =>
-        new(key, Category, name, "", "", Source, FactTrustLevel.Unknown, false, at, null,
-            FactAvailability.NotApplicable,
-            $"開機磁區的 OEM ID 是 `{oemId}`，不是 `NTFS    `——這兩把鍵只描述 NTFS 卷冊；"
-            + "系統碟不是 NTFS 時它們不適用，而不是「讀不到」");
+    private static HardwareFact UnconfirmedFormat(string key, string name, DateTimeOffset at, string oemEvidence) =>
+        new(key, Category, name, $"尚未確認（卷首 OEM 欄位：{oemEvidence}）", "", Source,
+            FactTrustLevel.Unknown, false, at, null, FactAvailability.Unknown,
+            $"開機磁區的 OEM 欄位為 {oemEvidence}，不是 `NTFS    `；"
+            + "僅憑此欄位無法區分非 NTFS 與開機欄位損壞，不判本機不適用，也不解讀 NTFS 欄位；"
+            + "只保留 8 位元組的轉義證據，不列卷序號");
 }

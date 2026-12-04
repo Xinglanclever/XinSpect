@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using Microsoft.Win32.SafeHandles;
 using Xunit;
 
@@ -280,13 +281,58 @@ public class NtfsBootSectorFactsTests
     }
 
     [Fact]
-    public void OEM不是NTFS_標不適用而不是讀取錯誤()
+    public void OEM不是NTFS_未確認格式不能證明本機不適用()
     {
         var facts = NtfsBootSectorFactsService.Collect(DateTimeOffset.UnixEpoch,
             Read(Sector(oem: "EXFAT   ")), Driver());
-        Assert.All(facts, f => Assert.Equal(FactAvailability.NotApplicable, f.Availability));
+        Assert.All(facts, f =>
+        {
+            Assert.Equal(FactAvailability.Unknown, f.Availability); Assert.Null(f.NumericValue);
+            Assert.Equal(FactTrustLevel.Unknown, f.Trust); Assert.Contains("尚未確認", f.Value);
+            Assert.Contains("無法區分非 NTFS 與開機欄位損壞", f.UnavailableReason);
+        });
         Assert.All(facts, f => Assert.Contains("EXFAT", f.UnavailableReason));
         Assert.All(facts, f => Assert.Contains("不是 `NTFS    `", f.UnavailableReason));
+    }
+
+    [Theory]
+    [InlineData(0x00)] [InlineData(0x09)] [InlineData(0x0A)] [InlineData(0x0D)]
+    [InlineData(0x1F)] [InlineData(0x7F)] [InlineData(0x80)] [InlineData(0xFF)]
+    [InlineData(0x60)] [InlineData(0x3C)] [InlineData(0x3E)] [InlineData(0x26)]
+    public void UntrustedOemBytesStayUnknownAndRenderExactBoundedEscapes(int firstByte)
+    {
+        byte[] data = Sector(); data[NtfsBootSectorDecoder.OemIdOffset] = (byte)firstByte;
+        // Bytes outside the OEM field must not be included in its diagnostic evidence.
+        data[0x54] = 0x01; data[0x55] = 0x02;
+        var facts = NtfsBootSectorFactsService.Collect(DateTimeOffset.UnixEpoch, Read(data), Driver());
+        Assert.Equal(2, facts.Count);
+        Assert.All(facts, f =>
+        {
+            Assert.Equal(FactAvailability.Unknown, f.Availability); Assert.Null(f.NumericValue);
+            Assert.Contains($"\\x{firstByte:X2}TFS    ", f.Value);
+            Assert.Contains($"\\x{firstByte:X2}TFS    ", f.UnavailableReason);
+            Assert.DoesNotContain(f.Value, char.IsControl); Assert.DoesNotContain(f.UnavailableReason!, char.IsControl);
+            Assert.DoesNotContain("\\x01\\x02", f.Value); Assert.DoesNotContain("（一致）", f.Value);
+        });
+    }
+
+    [Theory]
+    [InlineData("EXFAT   ")] [InlineData("        ")] [InlineData("XNTFS   ")]
+    public void UnconfirmedOemFactsSurviveTheRealSnapshotJsonPath(string oem)
+    {
+        var facts = NtfsBootSectorFactsService.Collect(DateTimeOffset.UnixEpoch, Read(Sector(oem: oem)), Driver());
+        var snapshot = HardwareSnapshotService.Create("fixture", facts, includeSensitive: false);
+        Assert.Equal(0, HardwareSnapshotService.CountRejectedFacts(snapshot));
+        using var json = JsonDocument.Parse(HardwareSnapshotService.ToJson(snapshot));
+        var rows = json.RootElement.GetProperty("facts").EnumerateArray().ToArray(); Assert.Equal(2, rows.Length);
+        Assert.Equal(facts.Select(f => f.Key).Order().ToArray(), rows.Select(r => r.GetProperty("key").GetString()).Order().ToArray());
+        Assert.All(rows, row =>
+        {
+            Assert.Equal("Unknown", row.GetProperty("availability").GetString());
+            Assert.Equal(JsonValueKind.Null, row.GetProperty("numericValue").ValueKind);
+            Assert.Contains("尚未確認", row.GetProperty("value").GetString());
+            Assert.Contains("開機欄位損壞", row.GetProperty("unavailableReason").GetString());
+        });
     }
 
     [Fact]
