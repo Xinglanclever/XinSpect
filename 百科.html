@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>曦覽 XinSpect 百科</title>
-<!-- 由 docs/百科-v3.17.md 產生（sha256 4e162a973faf）；產生器：Tools/gen-docs-html.py；本檔不手改。 -->
+<!-- 由 docs/百科-v3.17.md 產生（sha256 af70a2266112）；產生器：Tools/gen-docs-html.py；本檔不手改。 -->
 <style>:root{--bg:#fff;--ink:#1f2328;--sub:#57606a;--hair:#d0d7de;--surface:#f6f8fa;--link:#0969da;--accent:#1b6fd6;--badge:#ddf4ff;
       color-scheme:light}
 /* 深色版：文字色早就跟著 prefers-color-scheme 換了，body 的背景卻一直寫死 #fff——
@@ -474,7 +474,7 @@ hr{border:0;border-top:1px solid var(--hair);margin:26px 0}
 </details>
 </nav>
 <main>
-<header class="doc"><div class="meta">曦覽 XinSpect 百科 ・ 來源：<code>docs/百科-v3.17.md</code>（sha256 <code>4e162a973faf</code>）・ 自足 HTML：無 CDN、無外部字型、無指令碼 ・ 定位：左側目錄、標題懸停有 ¶ 錨點、瀏覽器 Ctrl+F 找字</div></header>
+<header class="doc"><div class="meta">曦覽 XinSpect 百科 ・ 來源：<code>docs/百科-v3.17.md</code>（sha256 <code>af70a2266112</code>）・ 自足 HTML：無 CDN、無外部字型、無指令碼 ・ 定位：左側目錄、標題懸停有 ¶ 錨點、瀏覽器 Ctrl+F 找字</div></header>
 <p><a href="https://github.com/Xinglanclever/XinSpect/blob/main/README.zh-CN.md">简体中文</a> · 繁體中文 · <a href="https://github.com/Xinglanclever/XinSpect/blob/main/README.en.md">English</a></p>
 <p><a class="ext" href="https://xinspect.de5.net"><span class="badge">官方網站 ・ xinspect.de5.net-4C8DFF?style=for-the</span></a></p>
 <blockquote><h2 id="-官方網站xinspectde5net-"><a class="self" href="#-官方網站xinspectde5net-">¶</a> 🌐 <a class="ext" href="https://xinspect.de5.net">官方網站：xinspect.de5.net ↗</a></h2>
@@ -503,6 +503,7 @@ hr{border:0;border-top:1px solid var(--hair);margin:26px 0}
 <blockquote><p>2026-12-04 超頻遙測修正（R768）：LHM數值改用已發布有效觀測，等待監控後先捕獲同frame各值再通知；缺電壓／電流的曲線留缺口，引擎非有限／超出既有通用界線的值拒用。功率Unknown不因全域RAPL驗證提升，原寫入／負載閘門及看門狗保持。</p></blockquote>
 <blockquote><p>2026-12-04 CPU摘要修正（R769）：負載／溫度／最高可用核心時脈取有效發布觀測，失敗與過期通知清舊顯示；真0%保留，缺值在錶盤／數字／條形明示。溫度標籤保留封裝優先／核心補位，不冒稱MSR0x19C或TjMax差值。</p></blockquote>
 <blockquote><p>2026-12-04 CPU電氣摘要修正（R770）：電壓／bus／VRM取有效發布觀測；CPU功耗只保留明示未驗證的發布上報，不由未綁定此來源／插槽的全域RAPL結果升格。失敗／過期通知清舊值，未啟動新負載或寫入。</p></blockquote>
+<blockquote><p>2026-12-04 主GPU總覽修正（R771）：主卡名稱跟隨原cached binding，負載／溫度採有效發布觀測；公用列重排不換卡。缺值錶盤／條形明示，真0負載保留，失敗／過期不留舊值；各卡mutable row與AI摘要另批。</p></blockquote>
 <p><strong>一款免費開源、在 Windows 上執行的電腦工具箱，帶有 ring0 切核等底層功能：可直接讀寫硬體暫存器（MSR、PCI 設定空間、SMBus 等）。單一執行檔、免安裝，讀取一律唯讀、寫入全部經同意閘門，不收集不上傳任何使用者資料。</strong></p>
 <p>這份文件不是一般專案的 README。它是一本<strong>百科全書</strong>：把這個程式裡<strong>每一頁、每一格、每一個數字、每一把事實鍵</strong>逐一拆開，寫清楚它是什麼、從哪一條路徑讀來、憑什麼算數、誤差與偏移從哪裡來、以及它<strong>不能</strong>被拿去回答什麼問題。</p>
 <p>舊版的 README（2.91 之前的「硬核版說明」，約 16 萬字）不是被翻譯，也不是被搬過來——它的每一章都被重寫、擴充、重排；如果你要找舊版原文，它已原樣保存在 <a href="手冊.html">手冊.md</a>。這一版針對的是 <strong>v3.36</strong> 的這棵樹，所有數字都在這棵樹上複算得出來，數法寫在每一處。</p>
@@ -11652,12 +11653,12 @@ XinSpect --fleet --snapshots D:\snapshots                      # 本機同型號
 <th>數法</th>
 </tr></thead><tbody>
 <tr><td>測試檔</td><td style="text-align:right"><strong>867</strong></td><td>只數 <code>Tests/</code> 頂層 <code>*.cs</code>，不遞迴</td></tr>
-<tr><td><code>[Fact]</code> 方法</td><td style="text-align:right"><strong>8,302</strong></td><td>來源 AST 計算 public instance <code>[Fact]</code> 方法，含 FsCheck <code>[Property]</code>（<code>DeclaredOnly</code> 等價口徑）</td></tr>
-<tr><td><code>[Theory]</code> 方法</td><td style="text-align:right"><strong>1,255</strong></td><td>同上，<code>[Theory]</code> 分開數（它繼承 <code>[Fact]</code>，不能混）</td></tr>
+<tr><td><code>[Fact]</code> 方法</td><td style="text-align:right"><strong>8,306</strong></td><td>來源 AST 計算 public instance <code>[Fact]</code> 方法，含 FsCheck <code>[Property]</code>（<code>DeclaredOnly</code> 等價口徑）</td></tr>
+<tr><td><code>[Theory]</code> 方法</td><td style="text-align:right"><strong>1,259</strong></td><td>同上，<code>[Theory]</code> 分開數（它繼承 <code>[Fact]</code>，不能混）</td></tr>
 <tr><td>執行期測試案例</td><td style="text-align:right"><strong>12,094</strong></td><td>R432–441 開發樹完整回歸（2026-12-02），也是 <code>TestSuiteBaseline.ProjectTests</code> 的基線</td></tr>
 </tbody></table>
 <p>方法數由目前來源 AST 統計；執行期案例數以最近一次 <code>dotnet test</code> 實跑為準，兩者不互相推算。來源快照日期為 2026-12-04；Fact 欄含 7 個 FsCheck Property。12,094 是 R432–441 開發樹完整回歸（2026-12-02）結果及目前 <code>TestSuiteBaseline.ProjectTests</code> 基線；AST 方法數不是 ULTIMATE-10000 完成率。</p>
-<p><strong>兩個比例值得讀。</strong> 一、<strong><code>[Theory]</code> 只占 1,255 個</strong>：這個專案的測試風格偏向「一條測試講一個具體事實」，而不是用資料驅動把同一個斷言複製很多遍。二、<strong>執行期案例數大於方法數（9,557）</strong>：12,094 個案例包含被展開的 <code>[Theory]</code> 資料列；執行期案例與來源方法是兩種不同口徑。</p>
+<p><strong>兩個比例值得讀。</strong> 一、<strong><code>[Theory]</code> 只占 1,259 個</strong>：這個專案的測試風格偏向「一條測試講一個具體事實」，而不是用資料驅動把同一個斷言複製很多遍。二、<strong>執行期案例數大於方法數（9,565）</strong>：12,094 個案例包含被展開的 <code>[Theory]</code> 資料列；執行期案例與來源方法是兩種不同口徑。</p>
 <h3 id="102-基線守門為什麼測試數是一個被釘住的數字"><a class="self" href="#102-基線守門為什麼測試數是一個被釘住的數字">¶</a> 10.2 基線守門：為什麼「測試數」是一個被釘住的數字</h3>
 <p><code>TestSuiteBaseline.ProjectTests</code> 是專案測試數的<strong>唯一來源</strong>，而 README 的測試徽章必須等於它。<strong>這條守門的存在理由是一個真實的舊缺陷</strong>：徽章曾經停在一個舊數字，而同一份文件的版本沿革已經寫到更新的版本——<strong>「一張紙上兩個數字，讀者無從判斷」</strong>。</p>
 <p>守門的兩層：</p>
@@ -16487,8 +16488,8 @@ A：授權是 AGPL-3.0-or-later，不是「免費」而是一種特定的自由�
 <tr><td><code>Services/SensorSanity.cs</code></td><td style="text-align:right">95</td><td style="text-align:right">1</td></tr>
 <tr><td><code>Services/SensorService.Fans.cs</code></td><td style="text-align:right">74</td><td style="text-align:right">1</td></tr>
 <tr><td><code>Services/SensorService.MemoryController.cs</code></td><td style="text-align:right">36</td><td style="text-align:right">1</td></tr>
-<tr><td><code>Services/SensorService.Observations.cs</code></td><td style="text-align:right">392</td><td style="text-align:right">1</td></tr>
-<tr><td><code>Services/SensorService.cs</code></td><td style="text-align:right">665</td><td style="text-align:right">5</td></tr>
+<tr><td><code>Services/SensorService.Observations.cs</code></td><td style="text-align:right">401</td><td style="text-align:right">1</td></tr>
+<tr><td><code>Services/SensorService.cs</code></td><td style="text-align:right">668</td><td style="text-align:right">5</td></tr>
 <tr><td><code>Services/SensorStatisticsService.cs</code></td><td style="text-align:right">62</td><td style="text-align:right">2</td></tr>
 <tr><td><code>Services/ServerComplianceFactsService.cs</code></td><td style="text-align:right">77</td><td style="text-align:right">1</td></tr>
 <tr><td><code>Services/ServerModeFactsService.cs</code></td><td style="text-align:right">70</td><td style="text-align:right">1</td></tr>

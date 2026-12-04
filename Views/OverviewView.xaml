@@ -24,7 +24,8 @@
                                        Value="{Binding Live.MemLoad, FallbackValue=0, TargetNullValue=0}"
                                        ArcBrush="{Binding Live.MemLoadSeverity, Converter={StaticResource SeverityToBrush}}"/>
                     <local:RadialGauge Caption="GPU 使用率" Unit="%"
-                                       Value="{Binding Live.PrimaryGpu.LoadPercent, FallbackValue=0, TargetNullValue=0}"/>
+                                       IsValueAvailable="{Binding Live.HasGpuLoad, FallbackValue=False, TargetNullValue=False}"
+                                       Value="{Binding Live.GpuLoadValue, FallbackValue=0, TargetNullValue=0}"/>
                 </UniformGrid>
             </Border>
         </DataTemplate>
@@ -333,16 +334,24 @@
                                     <StackPanel Grid.Row="1" VerticalAlignment="Center" Margin="0,4">
                                         <TextBlock FontFamily="Consolas" FontSize="34" FontWeight="Bold"
                                                    Foreground="{DynamicResource PrimaryInkBrush}"
-                                                   Text="{Binding Live.GpuTempText, TargetNullValue=—}"/>
+                                                   Text="{Binding Live.GpuTempText, FallbackValue=—, TargetNullValue=—}"/>
                                         <TextBlock FontFamily="Consolas" FontSize="10.5" Margin="0,2,0,0"
                                                    Foreground="{DynamicResource MutedInkBrush}"
-                                                   Text="{Binding Live.PrimaryGpu.Name, TargetNullValue=HOTSPOT: 等待讀值,
-                                                          FallbackValue=HOTSPOT: 等待讀值}"/>
+                                                   Text="{Binding Live.PrimaryGpu.Name, TargetNullValue=—, FallbackValue=—}"/>
                                     </StackPanel>
                                     <Border Grid.Row="2" Height="6" Background="{DynamicResource Surface2Brush}"
                                             BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="1">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Live.HasGpuTemp, FallbackValue=False, TargetNullValue=False}" Value="False">
+                                                        <Setter Property="Visibility" Value="Hidden"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
                                         <Border Background="{DynamicResource AccentBrush}" HorizontalAlignment="Left"
-                                                Width="{Binding Live.PrimaryGpu.TempC, Converter={StaticResource PctToWidth}}"/>
+                                                Width="{Binding Live.GpuTempPercent, Converter={StaticResource PctToWidth}}"/>
                                     </Border>
                                 </Grid>
                             </Border>

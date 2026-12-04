@@ -355,10 +355,6 @@ public sealed partial class SensorService : ObservableObject, IDisposable
             b.Row.ActivityHist.Push(act);          // 每秒累積活動時間走勢（未顯示時圖層不重繪）
         }
 
-        OnPropertyChanged(nameof(HasGpu));
-        OnPropertyChanged(nameof(PrimaryGpu));
-        OnPropertyChanged(nameof(GpuLoadText));
-        OnPropertyChanged(nameof(GpuTempText));
     }
 
     /// <summary>同步全刷（Poll + Publish）；供建構時初始化與相容呼叫使用。</summary>
@@ -530,11 +526,18 @@ public sealed partial class SensorService : ObservableObject, IDisposable
         }
     }
 
-    public bool HasGpu => _gpuBinds.Count > 0;
+    public bool HasGpu => !_disposed && _gpuBinds.Count > 0;
     public bool HasDrives => _diskBinds.Count > 0;
-    public GpuRow? PrimaryGpu => Gpus.Count > 0 ? Gpus[0] : null;
-    public string GpuLoadText => PrimaryGpu?.LoadText ?? "—";
-    public string GpuTempText => PrimaryGpu?.TempText ?? "—";
+    // The primary descriptor follows the same cached device as published diagnostics,
+    // even if a presentation consumer reorders or replaces the public row collection.
+    public GpuRow? PrimaryGpu => HasGpu ? _gpuBinds[0].Row : null;
+    public double? GpuLoadValue => CaptureGpuDiagnosticSnapshot().LoadPercent;
+    public bool HasGpuLoad => GpuLoadValue.HasValue;
+    public string GpuLoadText => GpuLoadValue is double load ? $"{load:0} %" : "—";
+    public double? GpuTempValue => CaptureGpuDiagnosticSnapshot().TemperatureC;
+    public bool HasGpuTemp => GpuTempValue.HasValue;
+    public string GpuTempText => GpuTempValue is double temperature ? $"{temperature:0} °C" : "—";
+    public double GpuTempPercent => GpuTempValue is double temperature ? Math.Clamp(temperature, 0, 100) : 0;
 
     // ---- 靜態工具 ---------------------------------------------------------
 

@@ -366,6 +366,15 @@ public sealed partial class SensorService
         OnPropertyChanged(nameof(CpuVoltage));
         OnPropertyChanged(nameof(CpuPowerW));
         OnPropertyChanged(nameof(VrmTempC));
+        OnPropertyChanged(nameof(HasGpu));
+        OnPropertyChanged(nameof(PrimaryGpu));
+        OnPropertyChanged(nameof(GpuLoadValue));
+        OnPropertyChanged(nameof(HasGpuLoad));
+        OnPropertyChanged(nameof(GpuLoadText));
+        OnPropertyChanged(nameof(GpuTempValue));
+        OnPropertyChanged(nameof(HasGpuTemp));
+        OnPropertyChanged(nameof(GpuTempText));
+        OnPropertyChanged(nameof(GpuTempPercent));
         OnPropertyChanged(nameof(MemLoad));
         OnPropertyChanged(nameof(MemLoadValue));
         OnPropertyChanged(nameof(HasMemLoad));
