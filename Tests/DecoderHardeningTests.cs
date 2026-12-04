@@ -331,8 +331,8 @@ public class DecoderHardeningTests
         Assert.Equal("System Guard 安全啟動", PlatformTrustDecoder.ServiceName(3));
         Assert.Equal("SMM 韌體量測", PlatformTrustDecoder.ServiceName(4));
         Assert.Equal("核心模式硬體強制堆疊保護", PlatformTrustDecoder.ServiceName(5));
-        Assert.Equal("Hypervisor 強制分頁轉譯", PlatformTrustDecoder.ServiceName(6));
-        Assert.Equal("核心模式硬體強制堆疊保護（稽核）", PlatformTrustDecoder.ServiceName(7));
+        Assert.Equal("核心模式硬體強制堆疊保護（稽核）", PlatformTrustDecoder.ServiceName(6));
+        Assert.Equal("Hypervisor 強制分頁轉譯", PlatformTrustDecoder.ServiceName(7));
         Assert.Contains("未知代碼 99", PlatformTrustDecoder.ServiceName(99));
 
         Assert.Equal("Hypervisor 支援", PlatformTrustDecoder.PropertyName(1));
@@ -363,7 +363,7 @@ public class DecoderHardeningTests
     {
         Assert.Contains("未知代碼 9", PlatformTrustDecoder.DescribeVbsStatus(9));
         Assert.Equal("無（空清單或僅含 0）", PlatformTrustDecoder.DescribeServices([0, 0]));
-        Assert.Equal("無（空清單或僅含 0）", PlatformTrustDecoder.DescribeServices(null));
+        Assert.Equal("—（讀不到）", PlatformTrustDecoder.DescribeServices(null));
         Assert.Equal("Credential Guard、記憶體完整性（HVCI）", PlatformTrustDecoder.DescribeServices([1, 2]));
         Assert.Equal("—（讀不到或為空）", PlatformTrustDecoder.DescribeProperties(null));
         Assert.Equal("—（讀不到或為空）", PlatformTrustDecoder.DescribeProperties([]));

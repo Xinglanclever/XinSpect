@@ -56,8 +56,8 @@ public static class PlatformTrustDecoder
         3 => "System Guard 安全啟動",
         4 => "SMM 韌體量測",
         5 => "核心模式硬體強制堆疊保護",
-        6 => "Hypervisor 強制分頁轉譯",
-        7 => "核心模式硬體強制堆疊保護（稽核）",
+        6 => "核心模式硬體強制堆疊保護（稽核）",
+        7 => "Hypervisor 強制分頁轉譯",
         _ => $"未知代碼 {code}",
     };
 
@@ -79,7 +79,8 @@ public static class PlatformTrustDecoder
     [SpecRef("Microsoft 文件 Win32_DeviceGuard：SecurityServicesConfigured／Running 陣列的呈現方式（「已設定」≠「執行中」）")]
     public static string DescribeServices(uint[]? codes)
     {
-        var real = (codes ?? []).Where(c => c != 0).ToArray();
+        if (codes is null) return "—（讀不到）";
+        var real = codes.Where(c => c != 0).ToArray();
         return real.Length == 0 ? "無（空清單或僅含 0）" : string.Join("、", real.Select(ServiceName));
     }
 
@@ -111,8 +112,13 @@ public static class PlatformTrustDecoder
     [SpecRef("SYSTEM_CODEINTEGRITY_INFORMATION（NtQuerySystemInformation 103）的 CodeIntegrityOptions 旗標；位元值照 Microsoft 文件與 wdm.h 慣例")]
     public static string DescribeCodeIntegrity(uint options)
     {
-        var on = CodeIntegrityFlags.Where(f => (options & f.Flag) != 0).Select(f => f.Name).ToArray();
-        return on.Length == 0 ? "未啟用（Options 為 0）" : string.Join("、", on);
+        if (options == 0) return "未啟用（Options 為 0）";
+        var on = CodeIntegrityFlags.Where(f => (options & f.Flag) != 0).Select(f => f.Name).ToList();
+        uint known = 0;
+        foreach (var flag in CodeIntegrityFlags) known |= flag.Flag;
+        uint unknown = options & ~known;
+        if (unknown != 0) on.Add($"未識別位元 0x{unknown:X8}");
+        return string.Join("、", on);
     }
 
     /// <summary>CPUID宣告與實測／OS時間源資格分開；null是未取得，不等於bit0。</summary>

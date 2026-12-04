@@ -37,7 +37,7 @@ public class PlatformTrustTests
         // 本機實測 SecurityServicesRunning = [0]：代表沒有任何服務在跑，不是「有一項代碼 0 的服務」。
         Assert.Equal("無（空清單或僅含 0）", PlatformTrustDecoder.DescribeServices([0]));
         Assert.Equal("無（空清單或僅含 0）", PlatformTrustDecoder.DescribeServices([]));
-        Assert.Equal("無（空清單或僅含 0）", PlatformTrustDecoder.DescribeServices(null));
+        Assert.Equal("—（讀不到）", PlatformTrustDecoder.DescribeServices(null));
     }
 
     [Fact]

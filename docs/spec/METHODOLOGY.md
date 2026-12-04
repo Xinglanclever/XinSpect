@@ -662,3 +662,9 @@ CPU卡片維持原64次子葉查詢預算，驗機服務另維持16次；較早�
 正式建構路徑接同一個可注入的有界reader，最大基本葉小於4時不讀；觀察到終止、無支援葉、例外、無效描述元與預算用盡分開顯示。有效的先前列保留為部分證據，卡片緊接表頭顯示狀態；無效列不解成正常幾何，四暫存器另留於狀態。讀取例外只列型別，不回顯任意訊息；不因快取讀錯中斷其後卡片欄位的初始化。
 
 CPUID容量為來源宣告經幾何算式推導，不是實測容量；即使本次看到終止，也只代表本次查詢序列，未固定親和性、未建立跨核心／封裝共享域，不宣稱整機快取總量。AMD專屬葉選擇、完整共享域及其他leaf的建構失敗隔離仍待核；L1含括性的原顯示不變，這次沒有新證據支持把它當bug。
+
+## PlatformTrust欄位有效性（R811）
+
+Win32_DeviceGuard服務／屬性陣列在PlatformTrust入口保留null＝未知、空清單／[0]＝已知無服務。只接受單維整數陣列與uint32範圍，任一負值／缺元素／非整數／越界即整欄未知，不部分刪除或代成零。收到的有效陣列複製後使用，不持有提供者可變buffer。服務碼6為核心堆疊保護稽核、7為Hypervisor-Enforced Paging Translation，依本機Windows隨附MOF／MFL對帳；這是既有CPU讀值資格頁修正，不宣稱新安全能力驗收。
+
+SYSTEM_CODEINTEGRITY_INFORMATION為Length／CodeIntegrityOptions兩個ULONG、8bytes；PlatformTrust先填Length，僅NTSTATUS成功、returnLength恰8且回讀Length恰8才解碼選項，其他情況明列不推測。恰8是目前固定buffer可驗的契約，新版較大結構不當成現版正常資料。既有已知旗標與未識別mask並列，只有原始Options為0才稱未啟用；未知位元不猜語意、不吞成零。查詢例外只顯示型別，不回顯任意私有訊息。BackendEnvironment的另一路讀取、DeviceGuard逐欄scalar型別與生命週期等尚未由本批核實。

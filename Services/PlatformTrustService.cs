@@ -192,18 +192,34 @@ public sealed class PlatformTrustService : ObservableObject
             PlatformTrustDecoder.DescribeInvariantTsc(declaration));
 
     private static TrustRow ReadCodeIntegrity()
+        => ReadCodeIntegrity((cls, buffer, length) =>
+        {
+            int status = NtQuerySystemInformation(cls, buffer, length, out int returned);
+            return (status, returned);
+        });
+
+    internal static TrustRow ReadCodeIntegrity(Func<int, IntPtr, int, (int Status, int Returned)> query)
     {
         IntPtr buffer = Marshal.AllocHGlobal(8);
         try
         {
             Marshal.WriteInt32(buffer, 0, 8);       // SYSTEM_CODEINTEGRITY_INFORMATION.Length 必須先填
             Marshal.WriteInt32(buffer, 4, 0);
-            int rc = NtQuerySystemInformation(SystemCodeIntegrityInformation, buffer, 8, out _);
+            var (rc, returned) = query(SystemCodeIntegrityInformation, buffer, 8);
             if (rc != 0)
                 return new TrustRow("核心程式碼完整性（NtQSI 103）", $"—（NTSTATUS 0x{rc:X8}）", "讀取失敗，不推測狀態。");
+            if (returned != 8)
+                return new TrustRow("核心程式碼完整性（NtQSI 103）", $"—（回傳長度不符：{returned}，預期 8）", "未解碼選項，不推測狀態。");
+            int structureLength = Marshal.ReadInt32(buffer, 0);
+            if (structureLength != 8)
+                return new TrustRow("核心程式碼完整性（NtQSI 103）", $"—（結構長度不符：{structureLength}，預期 8）", "未解碼選項，不推測狀態。");
             uint options = (uint)Marshal.ReadInt32(buffer, 4);
             return new TrustRow("核心程式碼完整性（NtQSI 103）",
                 PlatformTrustDecoder.DescribeCodeIntegrity(options), $"原始 Options＝0x{options:X8}。");
+        }
+        catch (Exception ex)
+        {
+            return new TrustRow("核心程式碼完整性（NtQSI 103）", $"—（讀取失敗：{ex.GetType().Name}）", "讀取失敗，不推測狀態。");
         }
         finally { Marshal.FreeHGlobal(buffer); }
     }
@@ -214,16 +230,28 @@ public sealed class PlatformTrustService : ObservableObject
         catch { return null; }
     }
 
-    private static uint[] ToUIntArray(object? v)
+    internal static uint[]? ToUIntArray(object? v)
     {
-        if (v is null) return [];
-        try
+        if (v is not Array array || array.Rank != 1) return null;
+        var result = new uint[array.Length];
+        int index = 0;
+        foreach (object? item in array)
         {
-            if (v is uint[] u) return u;
-            if (v is int[] i) return i.Select(x => (uint)x).ToArray();
-            if (v is Array a) return a.Cast<object>().Select(Convert.ToUInt32).ToArray();
+            uint? value = item switch
+            {
+                byte n => n,
+                ushort n => n,
+                uint n => n,
+                sbyte n when n >= 0 => (uint)n,
+                short n when n >= 0 => (uint)n,
+                int n when n >= 0 => (uint)n,
+                long n when n is >= 0 and <= uint.MaxValue => (uint)n,
+                ulong n when n <= uint.MaxValue => (uint)n,
+                _ => null
+            };
+            if (value is null) return null;
+            result[index++] = value.Value;
         }
-        catch (Exception ex) { Diag.Swallow("WMI 陣列欄位轉型", ex, "該欄位視為空陣列（如 PCR 演算法清單顯示 —）"); }
-        return [];
+        return result;
     }
 }
