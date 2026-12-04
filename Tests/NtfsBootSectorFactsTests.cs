@@ -387,4 +387,71 @@ public class NtfsBootSectorFactsTests
         Assert.Equal(FactAvailability.Unknown, fact.Availability); Assert.Null(fact.NumericValue);
         Assert.DoesNotContain("（一致）", fact.Value); Assert.Contains("**在卷外**", fact.Value);
     }
+
+    [Theory]
+    [InlineData(512, 128, 65536u)] [InlineData(4096, 128, 524288u)]
+    [InlineData(512, 0xF4, 2097152u)] [InlineData(4096, 0xF7, 2097152u)]
+    [InlineData(512, 0xF8, 131072u)] [InlineData(4096, 0xFC, 65536u)]
+    [InlineData(512, 0xFF, 1024u)] [InlineData(4096, 0xF4, null)]
+    [InlineData(512, 0xF3, null)] [InlineData(512, 0x81, null)]
+    [InlineData(512, 3, null)] [InlineData(512, 0, null)]
+    public void LargeClusterCodesAreDecodedBeforeApplyingTheTwoMiBLimit(int sectorBytes, int code, uint? expectedBytes)
+    {
+        var boot = NtfsBootSectorDecoder.Parse(Sector(bytesPerSector: (ushort)sectorBytes, sectorsPerCluster: (byte)code))!;
+        Assert.Equal(expectedBytes, boot.BytesPerCluster); Assert.Equal(expectedBytes.HasValue, boot.GeometryValid);
+        if (expectedBytes is { } bytes) Assert.Equal(bytes / (uint)sectorBytes, boot.SectorsPerClusterCount);
+    }
+
+    [Theory]
+    [InlineData((sbyte)3, null)] [InlineData((sbyte)7, null)] [InlineData((sbyte)127, null)]
+    [InlineData((sbyte)16, 65536L)] [InlineData((sbyte)32, null)] [InlineData((sbyte)-16, 65536L)]
+    public void RecordAndIndexSizesRequireSupportedPowersOfTwo(sbyte code, long? expected)
+    {
+        var boot = NtfsBootSectorDecoder.Parse(Sector(clustersPerMftRecord: code, clustersPerIndexBuffer: code))!;
+        Assert.Equal(expected, boot.BytesPerMftRecord); Assert.Equal(expected, boot.BytesPerIndexBuffer);
+        var facts = NtfsBootSectorFactsService.Collect(DateTimeOffset.UnixEpoch, Read(Sector(clustersPerMftRecord: code)), null);
+        Assert.Equal(expected.HasValue ? FactAvailability.Present : FactAvailability.Unknown, Bpb(facts).Availability);
+        if (!expected.HasValue) Assert.Null(Bpb(facts).NumericValue);
+    }
+
+    [Theory]
+    [InlineData(512, 0xF4, 4096u)] [InlineData(4096, 0xF7, 512u)] [InlineData(512, 0xF8, 256u)]
+    public void EncodedLargeClusterGeometryReachesBpbAndLayoutUsingDecodedCounts(int sectorBytes, int code, uint sectorsPerCluster)
+    {
+        uint clusterBytes = (uint)sectorBytes * sectorsPerCluster; long clusters = 8_000_000 / sectorsPerCluster;
+        var driver = Driver(bytesPerSector: (uint)sectorBytes, bytesPerCluster: clusterBytes, mftStart: 100, mft2Start: 200)
+            with { TotalClusters = clusters, FreeClusters = 10 };
+        var data = Sector(bytesPerSector: (ushort)sectorBytes, sectorsPerCluster: (byte)code,
+            mftLcn: 100, mftMirrLcn: 200, clustersPerIndexBuffer: -12);
+        var facts = NtfsBootSectorFactsService.Collect(DateTimeOffset.UnixEpoch, Read(data), driver);
+        Assert.All(facts, f => Assert.Equal(FactAvailability.Present, f.Availability));
+        Assert.Contains($"每叢 {sectorsPerCluster} 扇區（號誌 0x{code:X2}）＝{clusterBytes} B", Bpb(facts).Value);
+        Assert.Contains("叢數 " + clusters.ToString("N0"), Layout(facts).Value);
+        Assert.Contains("100／驅動 100（一致）", Layout(facts).Value);
+    }
+
+    [Fact]
+    public void AValidatedNativeMftResultFeedsTheExistingBootComparisonWithoutASecondQuery()
+    {
+        var probe = new FakeVolumeProbe((NtfsVolumeFactsTests.BuildVolumeData(), 0u), (NtfsVolumeDecoderTests.BuildUsn(0), 0u));
+        var native = NtfsVolumeFactsService.Collect(DateTimeOffset.UnixEpoch, probe, out var driver);
+        Assert.Equal(FactAvailability.Present, native.Single(f => f.Key == NtfsVolumeFactsService.MftKey).Availability);
+        Assert.NotNull(driver);
+        var fact = Layout(NtfsBootSectorFactsService.Collect(DateTimeOffset.UnixEpoch,
+            Read(Sector(totalSectors: 8000, mftLcn: 100, mftMirrLcn: 200)), driver));
+        Assert.Equal(FactAvailability.Present, fact.Availability); Assert.Contains("100／驅動 100（一致）", fact.Value);
+    }
+
+    [Fact]
+    public void InvalidNativeMftCountsCannotLeakIntoTheBootSideAsAUsableDriver()
+    {
+        var data = NtfsVolumeFactsTests.BuildVolumeData(); BinaryPrimitives.WriteInt64LittleEndian(data.AsSpan(24), 1001);
+        var probe = new FakeVolumeProbe((data, 0u), (NtfsVolumeDecoderTests.BuildUsn(0), 0u));
+        var native = NtfsVolumeFactsService.Collect(DateTimeOffset.UnixEpoch, probe, out var driver);
+        Assert.Null(driver); Assert.Equal(FactAvailability.ReadError, native.Single(f => f.Key == NtfsVolumeFactsService.MftKey).Availability);
+        var fact = Layout(NtfsBootSectorFactsService.Collect(DateTimeOffset.UnixEpoch,
+            Read(Sector(totalSectors: 8000, mftLcn: 100, mftMirrLcn: 200)), driver));
+        Assert.Equal(FactAvailability.Unknown, fact.Availability); Assert.Null(fact.NumericValue);
+        Assert.Contains("單邊不叫對帳", fact.UnavailableReason); Assert.DoesNotContain("（一致）", fact.Value);
+    }
 }

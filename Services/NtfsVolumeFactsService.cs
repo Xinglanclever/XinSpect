@@ -156,18 +156,20 @@ public static class NtfsVolumeFactsService
     {
         driverSide = null;
         var r = probe.Query(SystemVolumeProbe.FsctlGetNtfsVolumeData, NtfsVolumeDecoder.VolumeDataBytes);
-        if (r.Data is null)
+        if (r.Error != 0 || r.Data is null)
             return [MftUnavailable(at, r.Error, "MFT 卷冊資料讀取失敗")];
 
         var v = NtfsVolumeDecoder.ParseVolumeData(r.Data);
         if (v is null)
             return [MftUnavailable(at, 0, $"輸出僅 {r.Data.Length} 位元組（< {NtfsVolumeDecoder.VolumeDataBytes}）——不猜欄位")];
+        if (NtfsVolumeDecoder.VolumeDataIssue(v) is { } issue)
+            return [MftUnavailable(at, 0, "NTFS卷冊輸出未通過有效性檢查：" + issue)];
         driverSide = v;
 
         long? records = NtfsVolumeDecoder.EstimateRecords(v);
-        double usedPct = v.TotalClusters > 0 ? 100.0 * (v.TotalClusters - v.FreeClusters) / v.TotalClusters : 0;
+        double usedPct = 100.0 * (v.TotalClusters - v.FreeClusters) / v.TotalClusters;
         string value = $"系統碟 {SystemVolumeProbe.SystemDriveText()} MFT 有效長度 {v.MftValidDataLength / 1048576.0:N1} MiB・記錄大小 {v.BytesPerFileRecordSegment} B"
-            + "・記錄數≈" + (records is { } rec ? rec.ToString("N0") + "（長÷大小，估算未逐條解析）" : "無法估算（記錄大小為 0——如實）")
+            + "・記錄數≈" + (records is { } rec ? rec.ToString("N0") + "（長÷大小，估算未逐條解析）" : "無法估算（長度或記錄大小未確認）")
             + $"・叢 總 {v.TotalClusters:N0}／自由 {v.FreeClusters:N0}（已用 {usedPct:F1}%）"
             + $"・扇區 {v.BytesPerSector} B／簇 {v.BytesPerCluster} B・卷序號刻意不列（機器識別資訊）"
             + "・界線：統計是卷冊層事實，記錄數是估算；只掃系統碟（多卷冊屬明示觸發）；MFT 逐條解析屬明示觸發，本版未做";

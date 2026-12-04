@@ -39,17 +39,26 @@ public sealed record NtfsBootSectorInfo(
     public bool OemIdValid => OemId == "NTFS    ";
 
     /// <summary>
-    /// 幾何是否說得通：每扇區位元組是 512/1024/2048/4096（2 的冪），每叢扇區是 1–128（2 的冪）。
+    /// 每叢扇區：1–128 的二位冪直接表示；0xF4–0xFF 表示 2^(256−號誌)。
+    /// 這是欄位解碼，不保證整個幾何可用；每叢大小另守本版2MiB上限。
+    /// </summary>
+    public uint? SectorsPerClusterCount => SectorsPerCluster switch
+    {
+        1 or 2 or 4 or 8 or 16 or 32 or 64 or 128 => SectorsPerCluster,
+        >= 0xF4 => 1u << (256 - SectorsPerCluster),
+        _ => null,
+    };
+
+    /// <summary>
+    /// 幾何是否說得通：每扇區512/1024/2048/4096，叢號誌可解且每叢不超過2MiB。
     /// 說不通就<b>不給</b>每叢位元組，而不是照乘。
     /// </summary>
     public bool GeometryValid =>
         BytesPerSector is 512 or 1024 or 2048 or 4096
-        && SectorsPerCluster != 0
-        && (SectorsPerCluster & (SectorsPerCluster - 1)) == 0
-        && SectorsPerCluster <= 128;
+        && SectorsPerClusterCount is { } sectors && (ulong)BytesPerSector * sectors <= 2 * 1024 * 1024;
 
     /// <summary>每叢位元組＝每扇區位元組×每叢扇區。幾何說不通時回 <c>null</c>。</summary>
-    public uint? BytesPerCluster => GeometryValid ? (uint)BytesPerSector * SectorsPerCluster : null;
+    public uint? BytesPerCluster => GeometryValid ? (uint)BytesPerSector * SectorsPerClusterCount!.Value : null;
 
     /// <summary>
     /// 每筆 MFT 記錄的位元組數。<b>NTFS 的號誌約定</b>：正值＝「幾個叢」，
@@ -62,7 +71,12 @@ public sealed record NtfsBootSectorInfo(
 
     private long? SignedSizeToBytes(sbyte signed)
     {
-        if (signed > 0) return BytesPerCluster is { } cluster ? (long)signed * cluster : null;
+        if (signed > 0)
+        {
+            if ((signed & (signed - 1)) != 0 || BytesPerCluster is not { } cluster) return null;
+            long bytes = (long)signed * cluster;
+            return bytes is >= 512 and <= 65536 ? bytes : null;
+        }
         if (signed == 0) return null;
         int exponent = -signed;
         // 合理範圍 512 B（2^9）到 64 KiB（2^16）；超出範圍當成「欄位不是這個意思」，不硬算。
@@ -89,6 +103,10 @@ public static class NtfsBootSectorDecoder
         + "0x44 i8 每索引緩衝區叢數／0x48 u64 卷序號／0x50 u32 校驗和欄／0x1FE u16 0xAA55 結尾標記；小端序。"
         + "索引欄位交叉核對：Linux NTFS3 fs/ntfs3/ntfs.h 的 NTFS_BOOT（2026-12-02），"
         + "record_size@0x40 後保留 3B、index_size@0x44 後保留 3B、serial_num@0x48。"
+        + "大叢號誌依Linux上游fs/ntfs3/super.c ntfs_init_from_boot（2026-12-04）："
+        + "sectors_per_clusters<=0x80直接取值，>=0xF4取1<<(0x100−值)，仍須二位冪；"
+        + "本版叢上限2MiB依Microsoft Learn NTFS overview（大叢支援仍須OS／實機驗證）。"
+        + "正數record/index叢數須二位冪；本版record/index位元組解碼範圍512–65536，超出不猜。"
         + "界線＝只解 BPB，0x54 起的開機碼不解析；0x50 的校驗規則本版不宣稱（本機五個 NTFS 卷都是 0）")]
     public static NtfsBootSectorInfo? Parse(byte[] sector)
     {

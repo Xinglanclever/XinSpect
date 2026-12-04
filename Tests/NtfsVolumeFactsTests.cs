@@ -150,13 +150,19 @@ public class NtfsVolumeFactsTests
 {
     private static readonly DateTimeOffset At = new(2026, 10, 11, 0, 0, 0, TimeSpan.Zero);
 
-    private static byte[] BuildVolumeData()
+    internal static byte[] BuildVolumeData()
     {
         byte[] b = new byte[96];
+        BinaryPrimitives.WriteUInt64LittleEndian(b.AsSpan(0), 0x1122334455667788);
+        BinaryPrimitives.WriteInt64LittleEndian(b.AsSpan(8), 8000);
         BinaryPrimitives.WriteInt64LittleEndian(b.AsSpan(16, 8), 1000);
         BinaryPrimitives.WriteInt64LittleEndian(b.AsSpan(24, 8), 250);
+        BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan(40), 512);
+        BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan(44), 4096);
         BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan(48, 4), 1024); // BytesPerFileRecordSegment 在位移 48
         BinaryPrimitives.WriteInt64LittleEndian(b.AsSpan(56, 8), 1024 * 50); // MftValidDataLength
+        BinaryPrimitives.WriteInt64LittleEndian(b.AsSpan(64), 100);
+        BinaryPrimitives.WriteInt64LittleEndian(b.AsSpan(72), 200);
         return b;
     }
 
@@ -262,6 +268,85 @@ public class NtfsVolumeFactsTests
         var facts = NtfsVolumeFactsService.Collect(At, probe);
         var usn = facts.Single(f => f.Key == "fs.usn.state");
         Assert.Equal(FactAvailability.InsufficientPrivilege, usn.Availability);
+    }
+
+    [Theory]
+    [InlineData(-1L, 1024u, null)] [InlineData(0L, 1024u, 0L)]
+    [InlineData(1024L, 0u, null)] [InlineData(1024L, 1000u, null)] [InlineData(131072L, 131072u, null)]
+    [InlineData(65536L, 65536u, 1L)] [InlineData(1025L, 1024u, 1L)]
+    public void MftEstimateRejectsNegativeAndUnsupportedInputsButKeepsRealZeroAndFloor(long length, uint recordBytes, long? expected)
+    {
+        var data = NtfsVolumeDecoder.ParseVolumeData(BuildVolumeData())! with { MftValidDataLength = length, BytesPerFileRecordSegment = recordBytes };
+        Assert.Equal(expected, NtfsVolumeDecoder.EstimateRecords(data));
+    }
+
+    [Theory]
+    [InlineData("zero-total")] [InlineData("negative-total")] [InlineData("negative-free")] [InlineData("over-free")]
+    [InlineData("zero-sectors")] [InlineData("negative-sectors")] [InlineData("sector-size")] [InlineData("cluster-size")]
+    [InlineData("zero-cluster")] [InlineData("large-cluster")] [InlineData("zero-record")] [InlineData("record-power")]
+    [InlineData("negative-length")] [InlineData("negative-mft")] [InlineData("negative-mirror")]
+    [InlineData("outside-mft")] [InlineData("outside-mirror")] [InlineData("cluster-count")]
+    public void NativeMftContradictionsAreReadErrorsAndDoNotPublishDriverData(string shape)
+    {
+        byte[] data = BuildVolumeData();
+        void I64(int offset, long value) => BinaryPrimitives.WriteInt64LittleEndian(data.AsSpan(offset), value);
+        void U32(int offset, uint value) => BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(offset), value);
+        switch (shape)
+        {
+            case "zero-total": I64(16, 0); break; case "negative-total": I64(16, -1); break;
+            case "negative-free": I64(24, -1); break; case "over-free": I64(24, 1001); break;
+            case "zero-sectors": I64(8, 0); break; case "negative-sectors": I64(8, -1); break;
+            case "sector-size": U32(40, 1000); break; case "cluster-size": U32(44, 12288); break;
+            case "zero-cluster": U32(44, 0); break; case "large-cluster": U32(44, 4194304); break;
+            case "zero-record": U32(48, 0); break; case "record-power": U32(48, 1000); break;
+            case "negative-length": I64(56, -1); break; case "negative-mft": I64(64, -1); break;
+            case "negative-mirror": I64(72, -1); break; case "outside-mft": I64(64, 1000); break;
+            case "outside-mirror": I64(72, 1000); break; case "cluster-count": I64(16, 1001); break;
+        }
+        var probe = new FakeVolumeProbe((data, 0u), (BuildUsn(), 0u));
+        var fact = NtfsVolumeFactsService.Collect(At, probe, out var driver).Single(f => f.Key == NtfsVolumeFactsService.MftKey);
+        Assert.Null(driver); Assert.Equal(FactAvailability.ReadError, fact.Availability); Assert.Null(fact.NumericValue);
+        Assert.Equal("", fact.Value); Assert.Contains("有效性檢查", fact.UnavailableReason);
+    }
+
+    [Theory]
+    [InlineData(5u, FactAvailability.InsufficientPrivilege)] [InlineData(87u, FactAvailability.ReadError)]
+    public void NativeMftErrorTakesPrecedenceOverAFullBuffer(uint error, FactAvailability expected)
+    {
+        var probe = new FakeVolumeProbe((BuildVolumeData(), error), (BuildUsn(), 0u));
+        var fact = NtfsVolumeFactsService.Collect(At, probe, out var driver).Single(f => f.Key == NtfsVolumeFactsService.MftKey);
+        Assert.Null(driver); Assert.Equal(expected, fact.Availability); Assert.Null(fact.NumericValue); Assert.Equal("", fact.Value);
+    }
+
+    [Fact]
+    public void ZeroMftLengthAndAFullyFreeVolumeRemainKnownZeros()
+    {
+        byte[] data = BuildVolumeData(); BinaryPrimitives.WriteInt64LittleEndian(data.AsSpan(56), 0);
+        BinaryPrimitives.WriteInt64LittleEndian(data.AsSpan(24), 1000);
+        var probe = new FakeVolumeProbe((data, 0u), (BuildUsn(), 0u));
+        var fact = NtfsVolumeFactsService.Collect(At, probe, out var driver).Single(f => f.Key == NtfsVolumeFactsService.MftKey);
+        Assert.NotNull(driver); Assert.Equal(FactAvailability.Present, fact.Availability); Assert.Equal(0d, fact.NumericValue);
+        Assert.Contains("已用 0.0%", fact.Value); Assert.Contains("記錄數≈0", fact.Value);
+    }
+
+    [Theory]
+    [InlineData(4096000L, true)] [InlineData(4096001L, false)]
+    public void NativeMftLengthCannotExceedTheVolumeCapacity(long length, bool accepted)
+    {
+        byte[] data = BuildVolumeData(); BinaryPrimitives.WriteInt64LittleEndian(data.AsSpan(56), length);
+        var probe = new FakeVolumeProbe((data, 0u), (BuildUsn(), 0u));
+        var fact = NtfsVolumeFactsService.Collect(At, probe, out var driver).Single(f => f.Key == NtfsVolumeFactsService.MftKey);
+        Assert.Equal(accepted ? FactAvailability.Present : FactAvailability.ReadError, fact.Availability);
+        Assert.Equal(accepted, driver is not null);
+        if (!accepted) { Assert.Null(fact.NumericValue); Assert.Contains("超過卷冊容量", fact.UnavailableReason); }
+    }
+
+    [Fact]
+    public void NativeMftValidationAvoidsOverflowForLargeSignedLengthsAndCapacities()
+    {
+        var data = NtfsVolumeDecoder.ParseVolumeData(BuildVolumeData())! with
+        { NumberSectors = long.MaxValue, TotalClusters = long.MaxValue / 8, FreeClusters = 0, MftValidDataLength = long.MaxValue, BytesPerFileRecordSegment = 512 };
+        Assert.Null(NtfsVolumeDecoder.VolumeDataIssue(data)); Assert.Equal(long.MaxValue / 512, NtfsVolumeDecoder.EstimateRecords(data));
     }
 }
 

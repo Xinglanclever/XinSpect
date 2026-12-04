@@ -74,11 +74,41 @@ public static class NtfsVolumeDecoder
             bytesPerFr, clustersPerFr, mftLen, mftStart, mft2Start, zoneStart, zoneEnd);
     }
 
-    /// <summary>MFT 記錄數估算（長度÷記錄大小；除零回 null）。估算不是解析——界線在呼叫端值裡講明。</summary>
+    /// <summary>MFT 記錄數估算；負長度或本版無法確認的記錄大小回null，真零長度保留0。</summary>
     [SpecRef("同 NTFS_VOLUME_DATA_BUFFER：MftValidDataLength／BytesPerFileRecordSegment 的商＝記錄數上界估算"
-        + "（winioctl.h 原文欄義；無逐條解析）")]
+        + "（winioctl.h 原文欄義；無逐條解析）；本版只接受非負長度及512–65536-byte二位冪記錄大小")]
     public static long? EstimateRecords(NtfsVolumeData v) =>
-        v.BytesPerFileRecordSegment == 0 ? null : v.MftValidDataLength / v.BytesPerFileRecordSegment;
+        v.MftValidDataLength < 0 || !RecordSizeUsable(v.BytesPerFileRecordSegment)
+            ? null : v.MftValidDataLength / v.BytesPerFileRecordSegment;
+
+    /// <summary>僅驗證本版MFT摘要及BPB核對實際使用的欄位；不宣稱所有native欄位均已驗證。</summary>
+    [SpecRef("Microsoft Learn NTFS_VOLUME_DATA_BUFFER：NumberSectors／TotalClusters／FreeClusters、"
+        + "BytesPerSector／BytesPerCluster／BytesPerFileRecordSegment、MftValidDataLength及MFT起始LCN。"
+        + "本版確認策略：正卷冊範圍、0<=自由叢<=總叢、512/1024/2048/4096-byte扇區、"
+        + "二位冪叢且<=2MiB、512–65536-byte二位冪記錄、非負且在卷內的MFT起點與有效長度；"
+        + "這是矛盾／範圍防護，不是完整NTFS結構或磁碟內容驗證，zone及USN欄位另計")]
+    public static string? VolumeDataIssue(NtfsVolumeData v)
+    {
+        if (v.NumberSectors <= 0 || v.TotalClusters <= 0) return "卷冊扇區或叢總數非正，不能用0冒充有效卷冊";
+        if (v.FreeClusters < 0 || v.FreeClusters > v.TotalClusters) return "自由叢數為負或超過總叢數";
+        if (v.BytesPerSector is not (512 or 1024 or 2048 or 4096)
+            || v.BytesPerCluster < v.BytesPerSector || v.BytesPerCluster > 2 * 1024 * 1024
+            || (v.BytesPerCluster & (v.BytesPerCluster - 1)) != 0)
+            return "扇區／叢幾何不合法或超出本版支援範圍";
+        uint sectorsPerCluster = v.BytesPerCluster / v.BytesPerSector;
+        if (v.TotalClusters > v.NumberSectors / sectorsPerCluster) return "叢總數超過卷冊扇區可容納的範圍";
+        if (!RecordSizeUsable(v.BytesPerFileRecordSegment)) return "MFT記錄大小不是本版支援的512–65536-byte二位冪";
+        if (v.MftValidDataLength < 0) return "MFT有效長度為負";
+        if (v.MftStartLcn < 0 || v.MftStartLcn >= v.TotalClusters
+            || v.Mft2StartLcn < 0 || v.Mft2StartLcn >= v.TotalClusters) return "MFT／MFTMirr起點為負數或在卷外";
+        ulong clusters = (ulong)v.TotalClusters;
+        if (clusters <= ulong.MaxValue / v.BytesPerCluster
+            && (ulong)v.MftValidDataLength > clusters * v.BytesPerCluster) return "MFT有效長度超過卷冊容量";
+        return null;
+    }
+
+    private static bool RecordSizeUsable(uint size) =>
+        size is >= 512 and <= 65536 && (size & (size - 1)) == 0;
 
     /// <summary>SDK USN_JOURNAL_DATA_V0 的完整最小長度；MaxUsn 自 V0 即存在。</summary>
     public const int UsnJournalV0Bytes = 56;

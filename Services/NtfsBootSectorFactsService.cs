@@ -164,18 +164,19 @@ public static class NtfsBootSectorFactsService
     {
         string cluster = b.BytesPerCluster is { } c
             ? $"{c} B"
-            : $"算不出來（每扇區 {b.BytesPerSector} B×每叢 {b.SectorsPerCluster} 扇區不是合法幾何——**不乘**）";
+            : $"算不出來（每扇區 {b.BytesPerSector} B／每叢號誌 0x{b.SectorsPerCluster:X2} 不是合法幾何或超出本版2MiB範圍——**不乘**）";
         long? mftRecord = b.BytesPerMftRecord;
         string mftRecordText = mftRecord is { } mr
             ? $"{mr} B（號誌欄 {b.ClustersPerMftRecord}）"
-            : $"算不出來（號誌欄 {b.ClustersPerMftRecord} 不在 2^9–2^16 也不對應叢大小——**不乘**）";
+            : $"算不出來（號誌欄 {b.ClustersPerMftRecord} 不對應本版512–65536 B二位冪記錄大小——**不乘**）";
         string indexBuffer = b.BytesPerIndexBuffer is { } ib
             ? $"{ib} B（號誌欄 {b.ClustersPerIndexBuffer}）"
             : $"未宣告／算不出來（號誌欄 {b.ClustersPerIndexBuffer}）";
 
         string value =
             $"系統碟 {SystemVolumeProbe.SystemDriveText()} 開機磁區（磁區 0，{NtfsBootSectorDecoder.SectorBytes} 位元組）：OEM `{b.OemId}`"
-            + $"・每扇區 {b.BytesPerSector} B・每叢 {b.SectorsPerCluster} 扇區＝{cluster}"
+            + $"・每扇區 {b.BytesPerSector} B・每叢 {b.SectorsPerClusterCount?.ToString() ?? b.SectorsPerCluster.ToString()} 扇區"
+            + (b.SectorsPerCluster > 128 ? $"（號誌 0x{b.SectorsPerCluster:X2}）" : "") + $"＝{cluster}"
             + $"・保留扇區 {b.ReservedSectors}・媒體描述符 0x{b.MediaDescriptor:X2}"
             + $"・每磁軌 {b.SectorsPerTrack} 扇區／磁頭 {b.Heads}（歷史欄位，不代表現況）"
             + $"・隱藏扇區 {b.HiddenSectors:N0}"
@@ -197,7 +198,7 @@ public static class NtfsBootSectorFactsService
     private static HardwareFact MftLayoutFact(NtfsBootSectorInfo b, NtfsVolumeData? driver, DateTimeOffset at)
     {
         string? issue = BootIssue(b);
-        ulong? totalClusters = b.GeometryValid && b.TotalSectors > 0 ? b.TotalSectors / b.SectorsPerCluster : null;
+        ulong? totalClusters = b.GeometryValid && b.TotalSectors > 0 ? b.TotalSectors / b.SectorsPerClusterCount!.Value : null;
         if (totalClusters is { } clusters && (b.MftLcn >= clusters || b.MftMirrLcn >= clusters))
             issue ??= "開機磁區的 MFT／MFTMirr 起點在卷外，保留原始欄位，不確認其位置";
         issue ??= driver is null ? NoDriverSide : DriverComparisonIssue(b, driver, totalClusters);
@@ -269,6 +270,8 @@ public static class NtfsBootSectorFactsService
     {
         if (b.VolumeSerialNumber != driver.VolumeSerialNumber)
             return "卷序號不一致，可能不是同一卷冊或同一狀態；不跨身份核對起點（序號值不列）";
+        if (NtfsVolumeDecoder.VolumeDataIssue(driver) is { } invalid)
+            return "驅動卷冊資料未通過有效性檢查：" + invalid;
         if (b.BytesPerSector != driver.BytesPerSector || b.BytesPerCluster != driver.BytesPerCluster
             || driver.NumberSectors <= 0 || b.TotalSectors != (ulong)driver.NumberSectors
             || driver.TotalClusters <= 0 || clusters != (ulong)driver.TotalClusters)
