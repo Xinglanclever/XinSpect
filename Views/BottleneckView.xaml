@@ -57,13 +57,13 @@
                     <UniformGrid Columns="4" Margin="0,12,0,0">
                         <StackPanel>
                             <local:OutlineDigits DigitHeight="42" HorizontalAlignment="Left"
-                                                 Text="{Binding Live.CpuLoad, StringFormat={}{0:0}, FallbackValue=--, TargetNullValue=--}"/>
+                                                 Text="{Binding Live.CpuLoadValue, StringFormat={}{0:0}, FallbackValue=--, TargetNullValue=--}"/>
                             <TextBlock Style="{StaticResource FieldLabel}" Text="處理器負載 %" Margin="0,4,0,0"/>
                         </StackPanel>
                         <StackPanel>
                             <local:OutlineDigits DigitHeight="42" HorizontalAlignment="Left"
                                                  Text="{Binding Live.CpuTemp, StringFormat={}{0:0}, FallbackValue=--, TargetNullValue=--}"/>
-                            <TextBlock Style="{StaticResource FieldLabel}" Text="封裝溫度 °C" Margin="0,4,0,0"/>
+                            <TextBlock Style="{StaticResource FieldLabel}" Text="CPU 溫度 °C" Margin="0,4,0,0"/>
                         </StackPanel>
                         <StackPanel>
                             <local:OutlineDigits DigitHeight="42" HorizontalAlignment="Left"
@@ -77,7 +77,7 @@
                         </StackPanel>
                     </UniformGrid>
                     <TextBlock Style="{StaticResource FieldLabel}" Margin="0,10,0,0" TextWrapping="Wrap"
-                               Text="「--」代表這台機器沒有這項讀值（多為缺少驅動權限或平台未暴露該感測），不是 0。"/>
+                               Text="「--」表示目前沒有可用讀值，可能缺感測器、讀取失敗、資料過期或身分未確認；不代表 0。CPU 溫度優先採封裝，缺值時使用可用核心最高溫。"/>
                     <local:CoreColumns Cores="{Binding Live.CpuCores}" Height="128" Margin="0,12,0,0"/>
                     <TextBlock Style="{StaticResource FieldLabel}" Margin="0,6,0,0" TextWrapping="Wrap"
                                Text="逐核液柱：液面高度是該核使用率，顏色是該核溫度（與熱區圖同一套色階），管壁上的細線是最近數秒的高點。灰管＝拿不到那顆核心的溫度。"/>

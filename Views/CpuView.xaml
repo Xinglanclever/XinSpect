@@ -58,7 +58,7 @@
                         <local:SectionHead Text="即時狀態" HelpKey="cpu/即時狀態"/>
                         <local:FieldRow Label="目前最高時脈" Value="{Binding Live.CpuClockText}"/>
                         <local:FieldRow Label="總使用率" Value="{Binding Live.CpuLoadText}"/>
-                        <local:FieldRow Label="封裝溫度" Value="{Binding Live.CpuTempText}"/>
+                        <local:FieldRow Label="CPU 溫度（封裝／核心補位）" Value="{Binding Live.CpuTempText}"/>
                         <local:FieldRow Label="封裝功耗（感測器）" Value="{Binding Live.CpuPackagePowerSensorText}"/>
                         <TextBlock Style="{StaticResource FieldLabel}"
                                    Text="{Binding Live.CpuPowerStateText}" TextWrapping="Wrap"

@@ -355,14 +355,6 @@ public sealed partial class SensorService : ObservableObject, IDisposable
             b.Row.ActivityHist.Push(act);          // 每秒累積活動時間走勢（未顯示時圖層不重繪）
         }
 
-        OnPropertyChanged(nameof(CpuLoad));
-        OnPropertyChanged(nameof(CpuLoadText));
-        OnPropertyChanged(nameof(CpuLoadSeverity));
-        OnPropertyChanged(nameof(CpuTemp));
-        OnPropertyChanged(nameof(CpuTempText));
-        OnPropertyChanged(nameof(CpuTempPercent));
-        OnPropertyChanged(nameof(CpuTempSeverity));
-        OnPropertyChanged(nameof(CpuClockText));
         OnPropertyChanged(nameof(CpuPackagePowerSensorW));
         OnPropertyChanged(nameof(CpuPackagePowerSensorText));
         OnPropertyChanged(nameof(CpuPowerText));
@@ -470,17 +462,23 @@ public sealed partial class SensorService : ObservableObject, IDisposable
 
     // ---- 總覽用純量 -------------------------------------------------------
 
-    public double CpuLoad => Val(_cpuLoad) ?? 0;
-    public string CpuLoadText => $"{CpuLoad:0} %";
-    public Severity CpuLoadSeverity => Health.Load(CpuLoad);
+    // Keep numeric compatibility for older workload consumers; UI uses nullable
+    // observations and explicit availability instead of interpreting absence as idle.
+    public double? CpuLoadValue => CaptureCpuDiagnosticSnapshot().LoadPercent;
+    public bool HasCpuLoad => CpuLoadValue.HasValue;
+    public double CpuLoad => CpuLoadValue ?? 0;
+    public string CpuLoadText => CpuLoadValue is double p ? $"{p:0} %" : "—";
+    public Severity CpuLoadSeverity => CpuLoadValue is double p ? Health.Load(p) : Severity.Neutral;
 
-    public double? CpuTemp => Val(_cpuPkgTemp) ?? _coreTempFallback.Select(Val).Where(v => v.HasValue).DefaultIfEmpty(null).Max();
+    public double? CpuTemp => CaptureCpuDiagnosticSnapshot().TemperatureC;
+    public bool HasCpuTemp => CpuTemp.HasValue;
     public string CpuTempText => CpuTemp is double t ? $"{t:0} °C" : "—";
     public double CpuTempPercent => CpuTemp is double t ? Math.Clamp(t, 0, 100) : 0;
     public Severity CpuTempSeverity => Health.Cpu(CpuTemp);
 
-    public double CpuClock => _cores.Select(c => Val(c.Clk) ?? 0).DefaultIfEmpty(0).Max();
-    public string CpuClockText => CpuClock > 0 ? $"{CpuClock:0} MHz" : "—";
+    public double? CpuClockValue => CaptureCpuDiagnosticSnapshot().ClockMhz;
+    public double CpuClock => CpuClockValue ?? 0;
+    public string CpuClockText => CpuClockValue is double clock ? $"{clock:0} MHz" : "—";
     /// <summary>Current plausible CPU-package sensor reading from LHM; not gated by RAPL validation and not used for validated analyses.</summary>
     public double? CpuPackagePowerSensorW => Val(_cpuPower);
     public string CpuPackagePowerSensorText => FormatCpuPackagePowerSensorText(CpuPackagePowerSensorW, RaplEnergyGate.Verdict);

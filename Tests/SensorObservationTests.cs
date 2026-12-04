@@ -922,7 +922,8 @@ public sealed class SensorObservationTests
         ready.UpdateLhmReadiness(live); Assert.Equal(Severity.Warning, ready.LhmSeverity);
         var published = live.CurrentSensorFrame;
         value = 40; live.Poll();
-        Assert.Equal(40, live.CpuLoad); // the old readiness path sees an unpublished provider value
+        Assert.Null(live.CpuLoadValue); // presentation also waits for publication
+        Assert.Equal("—", live.CpuLoadText);
         int before = reads; ready.UpdateLhmReadiness(live);
         Assert.Same(published, live.CurrentSensorFrame);
         Assert.Equal(Severity.Warning, ready.LhmSeverity); Assert.Equal(before, reads);
@@ -945,7 +946,8 @@ public sealed class SensorObservationTests
         var ready = new DriverReadyService(); ready.UpdateLhmReadiness(live);
         Assert.Equal(Severity.Good, ready.LhmSeverity);
         fail = true; Assert.Throws<InvalidOperationException>(live.Poll); live.PublishSensorObservations();
-        Assert.Equal(40, live.CpuLoad);
+        Assert.Null(live.CpuLoadValue);
+        Assert.Equal("—", live.CpuLoadText);
         int before = reads; ready.UpdateLhmReadiness(live);
         Assert.Equal(Severity.Warning, ready.LhmSeverity); Assert.Equal(before, reads);
         Assert.Equal((0, 1, true), live.CaptureReadinessSnapshot());
@@ -1135,7 +1137,7 @@ public sealed class SensorObservationTests
         provider.SecondClock = null; provider.Live.Refresh(); Assert.Null(provider.Collect().CpuClockMhz);
     }
 
-    private sealed class DiagnosticCpuProvider : IDisposable
+    public sealed class DiagnosticCpuProvider : IDisposable
     {
         public float? Load = 0, Temperature = 40, Clock = 3000, SecondClock = 4000;
         public long Now = Stopwatch.Frequency * 10;
@@ -2895,6 +2897,106 @@ public sealed class SensorObservationTests
         public void Dispose() => Live.Dispose();
     }
 
+    [Fact]
+    public void CpuPresentationUsesPublishedFrameInsteadOfLiveProviderCache()
+    {
+        using var provider = new DiagnosticCpuProvider();
+        provider.Load = 99; provider.Temperature = 90; provider.Clock = 5000; provider.Live.Poll();
+        int reads = provider.ValueReads;
+        Assert.Equal(0, provider.Live.CpuLoadValue); Assert.Equal("0 %", provider.Live.CpuLoadText);
+        Assert.Equal(40, provider.Live.CpuTemp); Assert.Equal("40 °C", provider.Live.CpuTempText);
+        Assert.Equal(3000, provider.Live.CpuClockValue); Assert.Equal("3000 MHz", provider.Live.CpuClockText);
+        Assert.Equal(reads, provider.ValueReads);
+        provider.Live.PublishSensorObservations();
+        Assert.Equal(99, provider.Live.CpuLoadValue); Assert.Equal(90, provider.Live.CpuTemp); Assert.Equal(5000, provider.Live.CpuClockValue);
+        provider.Load = 0; provider.Temperature = null; provider.Clock = null; provider.Live.Refresh();
+        reads = provider.ValueReads;
+        Assert.True(provider.Live.HasCpuLoad); Assert.Equal("0 %", provider.Live.CpuLoadText);
+        Assert.False(provider.Live.HasCpuTemp); Assert.Null(provider.Live.CpuTemp); Assert.Equal("—", provider.Live.CpuTempText);
+        Assert.Null(provider.Live.CpuClockValue); Assert.Equal("—", provider.Live.CpuClockText);
+        Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData("failed")]
+    [InlineData("stale")]
+    [InlineData("future")]
+    [InlineData("disposed")]
+    [InlineData("multiple-devices")]
+    [InlineData("missing-id")]
+    [InlineData("duplicate-id")]
+    [InlineData("ambiguous-role")]
+    public void CpuPresentationRejectsUnavailablePublishedEvidence(string state)
+    {
+        using var provider = new DiagnosticCpuProvider(state);
+        if (state == "failed") { provider.Fail = true; Assert.Throws<InvalidOperationException>(provider.Live.Poll); provider.Live.PublishSensorObservations(); }
+        if (state == "stale") provider.Now += Stopwatch.Frequency * 31;
+        if (state == "future") provider.Now--;
+        if (state == "disposed") provider.Live.Dispose();
+        int reads = provider.ValueReads;
+        Assert.Null(provider.Live.CpuLoadValue); Assert.False(provider.Live.HasCpuLoad); Assert.Equal("—", provider.Live.CpuLoadText);
+        Assert.Equal(Severity.Neutral, provider.Live.CpuLoadSeverity); Assert.Equal(0, provider.Live.CpuLoad);
+        Assert.Null(provider.Live.CpuTemp); Assert.False(provider.Live.HasCpuTemp); Assert.Equal("—", provider.Live.CpuTempText);
+        Assert.Equal(Severity.Neutral, provider.Live.CpuTempSeverity); Assert.Equal(0, provider.Live.CpuTempPercent);
+        Assert.Null(provider.Live.CpuClockValue); Assert.Equal("—", provider.Live.CpuClockText); Assert.Equal(0, provider.Live.CpuClock);
+        Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(50f)]
+    [InlineData(100f)]
+    public void CpuPresentationPreservesRealZeroAndValidLoad(float load)
+    {
+        using var provider = new DiagnosticCpuProvider(); provider.Load = load; provider.Live.Refresh();
+        Assert.True(provider.Live.HasCpuLoad); Assert.Equal((double)load, provider.Live.CpuLoadValue);
+        Assert.Equal($"{load:0} %", provider.Live.CpuLoadText); Assert.Equal(Health.Load(load), provider.Live.CpuLoadSeverity);
+        Assert.True(provider.Live.HasCpuTemp); Assert.Equal(40, provider.Live.CpuTempPercent);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(-1f)]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    [InlineData(float.NegativeInfinity)]
+    [InlineData(101f)]
+    public void CpuPresentationKeepsIndependentFieldsWhenLoadIsInvalid(float? load)
+    {
+        using var provider = new DiagnosticCpuProvider(); provider.Load = load; provider.Live.Refresh();
+        Assert.Null(provider.Live.CpuLoadValue); Assert.False(provider.Live.HasCpuLoad); Assert.Equal("—", provider.Live.CpuLoadText);
+        Assert.Equal(Severity.Neutral, provider.Live.CpuLoadSeverity); Assert.Equal(40, provider.Live.CpuTemp);
+        Assert.Equal(3000, provider.Live.CpuClockValue);
+    }
+
+    [Fact]
+    public void CpuPresentationTemperatureFallbackUsesAbsoluteCoreReadings()
+    {
+        var cpu = TestHardware(new Identifier("intelcpu", "0"), "CPU",
+            [TestSensor("CPU Package", SensorType.Temperature, new Identifier("cpu", "temp", "0"), () => null),
+             TestSensor("CPU Core #1", SensorType.Temperature, new Identifier("cpu", "temp", "1"), () => 50),
+             TestSensor("CPU Core #2 TjMax", SensorType.Temperature, new Identifier("cpu", "temp", "2"), () => 99)],
+            () => { }, HardwareType.Cpu);
+        using var live = new SensorService(TestComputer(cpu), () => { }, () => { });
+        Assert.Equal(50, live.CpuTemp); Assert.Equal("50 °C", live.CpuTempText); Assert.True(live.HasCpuTemp);
+    }
+
+    [Fact]
+    public void CpuPresentationFailureAndElapsedTimeNotifyEveryBoundCpuProperty()
+    {
+        using var provider = new DiagnosticCpuProvider();
+        var notified = new HashSet<string>();
+        provider.Live.PropertyChanged += (_, e) => { if (e.PropertyName is not null) notified.Add(e.PropertyName); };
+        string[] required = ["CpuLoad", "CpuLoadValue", "HasCpuLoad", "CpuLoadText", "CpuLoadSeverity",
+            "CpuTemp", "HasCpuTemp", "CpuTempText", "CpuTempPercent", "CpuTempSeverity", "CpuClock", "CpuClockValue", "CpuClockText"];
+        provider.Fail = true; Assert.Throws<InvalidOperationException>(provider.Live.Poll); provider.Live.PublishSensorObservations();
+        Assert.All(required, name => Assert.Contains(name, notified)); Assert.Equal("—", provider.Live.CpuLoadText);
+        notified.Clear(); provider.Fail = false; provider.Live.Refresh();
+        Assert.All(required, name => Assert.Contains(name, notified)); Assert.Equal("0 %", provider.Live.CpuLoadText);
+        notified.Clear(); provider.Now += Stopwatch.Frequency * 31; provider.Live.PublishSensorObservations();
+        Assert.All(required, name => Assert.Contains(name, notified)); Assert.Equal("—", provider.Live.CpuLoadText);
+    }
+
     private static ISensor TestSensor(string name, SensorType type, Identifier? id, Func<float?> value)
         => Fake<ISensor>((method, _) => method.Name switch
         {
@@ -2940,6 +3042,81 @@ public sealed class SensorObservationTests
 [Collection(WpfCollection.Name)]
 public sealed class MemoryObservationUiTests
 {
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("failed")]
+    [InlineData("stale")]
+    [InlineData("future")]
+    [InlineData("missing-id")]
+    [InlineData("duplicate-id")]
+    [InlineData("multiple-devices")]
+    [InlineData("ambiguous-role")]
+    public void PageCpuBindingsKeepUnavailableStateAndRecoverAtRealZero(string state) => OnSta(() =>
+    {
+        using var provider = new SensorObservationTests.DiagnosticCpuProvider(state);
+        provider.Load = 80; provider.Live.Refresh();
+        var surface = CreateCpuSurface(provider.Live);
+        if (state == "missing") { provider.Load = null; provider.Temperature = null; provider.Clock = null; provider.Live.Refresh(); }
+        if (state == "failed") { provider.Fail = true; Assert.Throws<InvalidOperationException>(provider.Live.Poll); provider.Live.PublishSensorObservations(); }
+        if (state is "stale" or "future") { provider.Now += state == "stale" ? Stopwatch.Frequency * 31 : -1; provider.Live.PublishSensorObservations(); }
+        Arrange(surface); AssertCpu(surface, null, null, null);
+        using var recovered = new SensorObservationTests.DiagnosticCpuProvider();
+        SetContext(surface, recovered.Live); Arrange(surface); AssertCpu(surface, 0, 40, 3000);
+    });
+
+    [Fact]
+    public void PageCpuBindingsWaitForPublicationAndShowMissingWhenServiceAbsent() => OnSta(() =>
+    {
+        using var provider = new SensorObservationTests.DiagnosticCpuProvider(); var surface = CreateCpuSurface(provider.Live);
+        provider.Load = 85; provider.Temperature = 90; provider.Clock = 5000; provider.Live.Poll();
+        Arrange(surface); AssertCpu(surface, 0, 40, 3000);
+        provider.Live.PublishSensorObservations(); Arrange(surface); AssertCpu(surface, 85, 90, 5000);
+        foreach (var root in surface) root.DataContext = new { Live = (SensorService?)null };
+        Arrange(surface); AssertCpu(surface, null, null, null);
+    });
+
+    private static FrameworkElement[] CreateCpuSurface(SensorService live)
+    {
+        var surface = CreateSurface(live).Concat(new FrameworkElement[] { new CpuView(), new BeginnerDashboardView() }).ToArray();
+        SetContext(surface, live); Arrange(surface); return surface;
+    }
+
+    private static void AssertCpu(FrameworkElement[] surface, double? load, double? temperature, double? clock)
+    {
+        AssertCpuGauge(Bound<RadialGauge>(surface[0], RadialGauge.ValueProperty, "Live.CpuLoad"), load);
+        AssertCpuGauge(Bound<RadialGauge>(surface[0], RadialGauge.ValueProperty, "Live.CpuTemp"), temperature);
+        foreach (int i in new[] { 1, 3 })
+        {
+            Assert.Equal(load is double p ? p.ToString("0") : "--", Bound<OutlineDigits>(surface[i], OutlineDigits.TextProperty, "Live.CpuLoadValue").Text);
+            Assert.Equal(temperature is double t ? t.ToString("0") : "--", Bound<OutlineDigits>(surface[i], OutlineDigits.TextProperty, "Live.CpuTemp").Text);
+        }
+        foreach (int i in new[] { 5, 6 })
+        {
+            Assert.Equal(load is double p ? $"{p:0} %" : "—", Bound<FieldRow>(surface[i], FieldRow.ValueProperty, "Live.CpuLoadText").Value);
+            Assert.Equal(temperature is double t ? $"{t:0} °C" : "—", Bound<FieldRow>(surface[i], FieldRow.ValueProperty, "Live.CpuTempText").Value);
+        }
+        Assert.Equal(clock is double mhz ? $"{mhz:0} MHz" : "—", Bound<FieldRow>(surface[5], FieldRow.ValueProperty, "Live.CpuClockText").Value);
+        Assert.Equal(load is double percent ? $"{percent:0} %" : "—", Bound<TextBlock>(surface[2], TextBlock.TextProperty, "Live.CpuLoadText").Text);
+        Assert.Equal(temperature is double degrees ? $"{degrees:0} °C" : "—", Bound<TextBlock>(surface[2], TextBlock.TextProperty, "Live.CpuTempText").Text);
+        var loadBar = Bound<Border>(surface[2], FrameworkElement.WidthProperty, "Live.CpuLoad");
+        var tempBar = Bound<Border>(surface[2], FrameworkElement.WidthProperty, "Live.CpuTempPercent");
+        Assert.Equal(load.HasValue ? Visibility.Visible : Visibility.Hidden, ((Border)loadBar.Parent).Visibility);
+        Assert.Equal(temperature.HasValue ? Visibility.Visible : Visibility.Hidden, ((Border)tempBar.Parent).Visibility);
+    }
+
+    private static void AssertCpuGauge(RadialGauge gauge, double? expected)
+    {
+        Assert.Equal(expected.HasValue, gauge.IsValueAvailable);
+        if (expected is double value)
+        {
+            // Known values animate for620ms. Verify their actual binding target without
+            // treating a particular animation instant as the final displayed number.
+            Assert.Equal(value, gauge.Value);
+            Assert.Equal(Visibility.Visible, ((TextBlock)gauge.FindName("UnitText")).Visibility);
+        }
+        else { AssertGauge(gauge, null); Assert.False(gauge.HasAnimatedProperties); }
+    }
+
     [Theory]
     [InlineData("missing")]
     [InlineData("failed")]

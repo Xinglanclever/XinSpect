@@ -12,9 +12,11 @@
             <Border Style="{StaticResource Card}" Margin="0,0,0,14" DataContext="{Binding Vm}">
                 <UniformGrid Rows="1" Columns="4">
                     <local:RadialGauge Caption="CPU 使用率" Unit="%"
+                                       IsValueAvailable="{Binding Live.HasCpuLoad, FallbackValue=False, TargetNullValue=False}"
                                        Value="{Binding Live.CpuLoad, FallbackValue=0, TargetNullValue=0}"
                                        ArcBrush="{Binding Live.CpuLoadSeverity, Converter={StaticResource SeverityToBrush}}"/>
                     <local:RadialGauge Caption="CPU 溫度" Unit="°C" Max="100"
+                                       IsValueAvailable="{Binding Live.HasCpuTemp, FallbackValue=False, TargetNullValue=False}"
                                        Value="{Binding Live.CpuTemp, FallbackValue=0, TargetNullValue=0}"
                                        ArcBrush="{Binding Live.CpuTempSeverity, Converter={StaticResource SeverityToBrush}}"/>
                     <local:RadialGauge Caption="記憶體使用率" Unit="%"
@@ -35,14 +37,14 @@
                     <UniformGrid Rows="1" Columns="4" Margin="0,12,0,0">
                         <StackPanel>
                             <local:OutlineDigits DigitHeight="48" HorizontalAlignment="Left"
-                                                 Text="{Binding Live.CpuLoad, StringFormat={}{0:0}, FallbackValue=--, TargetNullValue=--}"/>
+                                                 Text="{Binding Live.CpuLoadValue, StringFormat={}{0:0}, FallbackValue=--, TargetNullValue=--}"/>
                             <TextBlock Style="{StaticResource FieldLabel}" Text="CPU 使用率 %" Margin="0,5,0,0"/>
                         </StackPanel>
                         <StackPanel>
                             <local:OutlineDigits DigitHeight="48" HorizontalAlignment="Left"
                                                  Foreground="{Binding Live.CpuTempSeverity, Converter={StaticResource SeverityToBrush}}"
                                                  Text="{Binding Live.CpuTemp, StringFormat={}{0:0}, FallbackValue=--, TargetNullValue=--}"/>
-                            <TextBlock Style="{StaticResource FieldLabel}" Text="封裝溫度 °C" Margin="0,5,0,0"/>
+                            <TextBlock Style="{StaticResource FieldLabel}" Text="CPU 溫度 °C" Margin="0,5,0,0"/>
                         </StackPanel>
                         <StackPanel>
                             <local:OutlineDigits DigitHeight="48" HorizontalAlignment="Left"
@@ -56,7 +58,7 @@
                         </StackPanel>
                     </UniformGrid>
                     <TextBlock Style="{StaticResource FieldLabel}" Margin="0,10,0,0" TextWrapping="Wrap"
-                               Text="「--」代表這台機器沒有這項讀值（多為缺少驅動權限或平台未暴露該感測），不是 0。"/>
+                               Text="「--」表示目前沒有可用讀值，可能缺感測器、讀取失敗、資料過期或身分未確認；不代表 0。CPU 溫度優先採封裝，缺值時使用可用核心最高溫。"/>
                 </StackPanel>
             </Border>
         </DataTemplate>
@@ -243,19 +245,28 @@
                                     <Grid Grid.Row="0">
                                         <TextBlock Text="01 // CPU 溫度" FontFamily="Consolas" FontSize="10.5"
                                                    FontWeight="Bold" Foreground="{DynamicResource SeriousBrush}"/>
-                                        <TextBlock Text="MSR 0x19C" FontFamily="Consolas" FontSize="10.5"
+                                        <TextBlock Text="LHM 上報" FontFamily="Consolas" FontSize="10.5"
                                                    Foreground="{DynamicResource MutedInkBrush}" HorizontalAlignment="Right"/>
                                     </Grid>
                                     <StackPanel Grid.Row="1" VerticalAlignment="Center" Margin="0,4">
                                         <TextBlock FontFamily="Consolas" FontSize="34" FontWeight="Bold"
                                                    Foreground="{DynamicResource PrimaryInkBrush}"
-                                                   Text="{Binding Live.CpuTemp, TargetNullValue=—, StringFormat={}{0:0}°}"/>
+                                                   Text="{Binding Live.CpuTemp, FallbackValue=—, TargetNullValue=—, StringFormat={}{0:0}°}"/>
                                         <TextBlock FontFamily="Consolas" FontSize="10.5" Margin="0,2,0,0"
                                                    Foreground="{DynamicResource MutedInkBrush}"
-                                                   Text="{Binding Live.CpuTempText, TargetNullValue=TJMAX OFFSET: 等待讀值}"/>
+                                                   Text="{Binding Live.CpuTempText, FallbackValue=—, TargetNullValue=—}"/>
                                     </StackPanel>
                                     <Border Grid.Row="2" Height="6" Background="{DynamicResource Surface2Brush}"
                                             BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="1">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Live.HasCpuTemp, FallbackValue=False, TargetNullValue=False}" Value="False">
+                                                        <Setter Property="Visibility" Value="Hidden"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
                                         <Border Width="{Binding Live.CpuTempPercent, Converter={StaticResource PctToWidth}}"
                                                 HorizontalAlignment="Left"
                                                 Background="{Binding Live.CpuTempSeverity, Converter={StaticResource SeverityToBrush}}"/>
@@ -281,7 +292,7 @@
                                     <StackPanel Grid.Row="1" VerticalAlignment="Center" Margin="0,4">
                                         <TextBlock FontFamily="Consolas" FontSize="34" FontWeight="Bold"
                                                    Foreground="{DynamicResource PrimaryInkBrush}"
-                                                   Text="{Binding Live.CpuLoad, StringFormat={}{0:0}%}"/>
+                                                   Text="{Binding Live.CpuLoadText, FallbackValue=—, TargetNullValue=—}"/>
                                         <TextBlock FontFamily="Consolas" FontSize="10.5" Margin="0,2,0,0"
                                                    Foreground="{DynamicResource MutedInkBrush}"
                                                    Text="{Binding Live.CpuClockText, TargetNullValue=CURRENT CLOCK: 等待讀值,
@@ -289,6 +300,15 @@
                                     </StackPanel>
                                     <Border Grid.Row="2" Height="6" Background="{DynamicResource Surface2Brush}"
                                             BorderBrush="{DynamicResource HairlineBrush}" BorderThickness="1">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Live.HasCpuLoad, FallbackValue=False, TargetNullValue=False}" Value="False">
+                                                        <Setter Property="Visibility" Value="Hidden"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
                                         <Border Width="{Binding Live.CpuLoad, Converter={StaticResource PctToWidth}}"
                                                 HorizontalAlignment="Left" Background="{DynamicResource PrimaryInkBrush}"/>
                                     </Border>

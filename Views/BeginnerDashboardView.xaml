@@ -45,7 +45,7 @@
                 <Border Grid.Column="0" Style="{StaticResource Card}">
                     <StackPanel>
                         <local:SectionHead Text="溫度" HelpKey="beginner/溫度"/>
-                        <local:FieldRow Label="CPU 封裝" Value="{Binding Live.CpuTempText}"/>
+                        <local:FieldRow Label="CPU 溫度（封裝／核心補位）" Value="{Binding Live.CpuTempText}"/>
                         <local:FieldRow Label="CPU 使用率" Value="{Binding Live.CpuLoadText}"/>
                         <local:FieldRow Label="GPU" Value="{Binding Live.GpuTempText}"/>
                         <local:FieldRow Label="GPU 使用率" Value="{Binding Live.GpuLoadText}"/>
