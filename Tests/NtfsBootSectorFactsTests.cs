@@ -2,6 +2,8 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 using Xunit;
 
 namespace XinSpect.Tests;
@@ -57,8 +59,8 @@ public class NtfsBootSectorFactsTests
         => new(serial, numberSectors, 1_000_000, 250_000, bytesPerSector, bytesPerCluster, 1024, 0,
             1024 * 50, mftStart, mft2Start, 0x100, 0x200);
 
-    private static BootSectorReadResult Read(byte[]? data, uint error = 0, int bytesRead = 512)
-        => new(data, error, bytesRead);
+    private static BootSectorReadResult Read(byte[]? data, uint error = 0, int bytesRead = 512, int? requestedBytes = null)
+        => new(data, error, bytesRead, requestedBytes ?? data?.Length ?? 512);
 
     private static HardwareFact Bpb(IReadOnlyList<HardwareFact> facts) =>
         facts.Single(f => f.Key == NtfsBootSectorFactsService.BpbKey);
@@ -453,5 +455,149 @@ public class NtfsBootSectorFactsTests
             Read(Sector(totalSectors: 8000, mftLcn: 100, mftMirrLcn: 200)), driver));
         Assert.Equal(FactAvailability.Unknown, fact.Availability); Assert.Null(fact.NumericValue);
         Assert.Contains("單邊不叫對帳", fact.UnavailableReason); Assert.DoesNotContain("（一致）", fact.Value);
+    }
+
+    [Theory]
+    [InlineData(512)] [InlineData(1024)] [InlineData(2048)] [InlineData(4096)]
+    public void NativeBootReadUsesAnAlignedFourKiBPrefixAndPreservesHandleBits(int logicalSectorBytes)
+    {
+        using var rig = new BootProbeRig((ushort)logicalSectorBytes); var result = rig.Probe.Read();
+        Assert.Equal(0u, result.Error); Assert.Equal(4096, result.RequestedBytes); Assert.Equal(4096, result.BytesRead);
+        Assert.Equal(4096, result.Data!.Length); Assert.Equal(rig.Bytes, result.Data);
+        Assert.Equal((nuint)0, (nuint)rig.ReadPointer % 65536); Assert.Equal((nuint)0, (nuint)rig.ReadPointer % (uint)logicalSectorBytes);
+        nuint padding = (nuint)rig.ReadPointer - (nuint)rig.Allocation;
+        Assert.InRange(padding, (nuint)0, (nuint)65535); Assert.True(padding + 4096 <= (nuint)rig.AllocatedBytes);
+        Assert.Equal(69631, rig.AllocatedBytes); Assert.Equal(1, rig.ReadCalls); Assert.Equal(1, rig.FreeCalls);
+        Assert.True(rig.Handle.IsClosed); Assert.Equal(SystemBootSectorProbe.SystemVolume, rig.OpenPath);
+        Assert.Equal(logicalSectorBytes, NtfsBootSectorDecoder.Parse(result.Data)!.BytesPerSector);
+    }
+
+    [Theory]
+    [InlineData(0u)] [InlineData(200u)] [InlineData(512u)] [InlineData(4095u)]
+    public void ShortNativeBootReadNeverTurnsACompleteLookingHeaderIntoSuccess(uint returned)
+    {
+        using var rig = new BootProbeRig { Returned = returned }; var result = rig.Probe.Read();
+        Assert.Null(result.Data); Assert.Equal(0u, result.Error); Assert.Equal((int)returned, result.BytesRead);
+        var facts = NtfsBootSectorFactsService.Collect(DateTimeOffset.UnixEpoch, result, Driver());
+        Assert.All(facts, f =>
+        {
+            Assert.Equal(FactAvailability.ReadError, f.Availability); Assert.Null(f.NumericValue);
+            Assert.Contains("要求 4096", f.UnavailableReason); Assert.Contains("實際拿到 " + returned, f.UnavailableReason);
+        });
+        Assert.Equal(1, rig.FreeCalls); Assert.True(rig.Handle.IsClosed);
+    }
+
+    [Theory]
+    [InlineData(5)] [InlineData(87)] [InlineData(1117)]
+    public void NativeBootFailureKeepsItsErrorBeforeBufferReleaseChangesLastError(int error)
+    {
+        using var rig = new BootProbeRig { Succeed = false, Error = error, ResetErrorOnFree = true };
+        var result = rig.Probe.Read(); Assert.Null(result.Data); Assert.Equal((uint)error, result.Error); Assert.Equal(0, rig.Error);
+        var facts = NtfsBootSectorFactsService.Collect(DateTimeOffset.UnixEpoch, result, Driver());
+        Assert.All(facts, f => Assert.Equal(error == 5 ? FactAvailability.InsufficientPrivilege : FactAvailability.ReadError, f.Availability));
+        Assert.Equal(1, rig.FreeCalls); Assert.True(rig.Handle.IsClosed);
+    }
+
+    [Theory]
+    [InlineData(4097u)] [InlineData(uint.MaxValue)]
+    public void NativeBootOversizedReturnedCountIsRejectedBeforeCopying(uint returned)
+    {
+        using var rig = new BootProbeRig { Returned = returned }; var result = rig.Probe.Read();
+        Assert.Null(result.Data); Assert.Equal(13u, result.Error); Assert.Equal(1, rig.FreeCalls); Assert.True(rig.Handle.IsClosed);
+    }
+
+    [Fact]
+    public void InvalidNativeBootHandleDoesNotAllocateOrRead()
+    {
+        using var rig = new BootProbeRig(invalidHandle: true) { Error = 5 }; var result = rig.Probe.Read();
+        Assert.Null(result.Data); Assert.Equal(5u, result.Error); Assert.Equal(0, rig.AllocateCalls);
+        Assert.Equal(0, rig.ReadCalls); Assert.Equal(0, rig.FreeCalls); Assert.True(rig.Handle.IsClosed);
+    }
+
+    [Fact]
+    public void NativeBootReadExceptionReleasesBufferAndHandleAfterTheReadReturns()
+    {
+        using var rig = new BootProbeRig { ThrowRead = true };
+        Assert.Throws<InvalidOperationException>(() => rig.Probe.Read()); Assert.Equal(1, rig.FreeCalls); Assert.True(rig.Handle.IsClosed);
+    }
+
+    [Fact]
+    public void NativeBootAllocationExceptionStillClosesTheHandle()
+    {
+        using var rig = new BootProbeRig { ThrowAllocate = true };
+        Assert.Throws<OutOfMemoryException>(() => rig.Probe.Read()); Assert.Equal(1, rig.AllocateCalls);
+        Assert.Equal(0, rig.ReadCalls); Assert.Equal(0, rig.FreeCalls); Assert.True(rig.Handle.IsClosed);
+    }
+
+    [Theory]
+    [InlineData(-1)] [InlineData(0)] [InlineData(511)] [InlineData(513)] [InlineData(65537)] [InlineData(int.MaxValue)]
+    public void BootRequestedByteMetadataCannotContradictTheReturnedPrefix(int requested)
+    {
+        var facts = NtfsBootSectorFactsService.Collect(DateTimeOffset.UnixEpoch, Read(Sector(), requestedBytes: requested), Driver());
+        Assert.All(facts, f => { Assert.Equal(FactAvailability.ReadError, f.Availability); Assert.Null(f.NumericValue); Assert.Contains("要求 " + requested, f.UnavailableReason); });
+    }
+
+    [Fact]
+    public void NativeBootFactsDiscloseTheirReadAndParseScopesWithoutClaimingOneSectorOnly()
+    {
+        using var rig = new BootProbeRig(); var fact = Bpb(NtfsBootSectorFactsService.Collect(DateTimeOffset.UnixEpoch, rig.Probe.Read(), Driver()));
+        Assert.Equal(FactAvailability.Present, fact.Availability); Assert.Contains("要求 4096 B／實得 4096 B", fact.Value);
+        Assert.Contains("只解析前512", fact.Value); Assert.Contains("可跨數個邏輯扇區", fact.Value);
+        Assert.DoesNotContain("只讀磁區 0", fact.Value); Assert.Contains("備份開機磁區在卷尾，本版未讀", fact.Value);
+    }
+
+    [Fact]
+    public void InjectedFourKnNativePrefixReachesTheExistingBpbAndDriverLayoutFacts()
+    {
+        using var rig = new BootProbeRig(4096); var driver = Driver(bytesPerSector: 4096, bytesPerCluster: 32768);
+        var facts = NtfsBootSectorFactsService.Collect(DateTimeOffset.UnixEpoch, rig.Probe.Read(), driver);
+        Assert.All(facts, f => Assert.Equal(FactAvailability.Present, f.Availability));
+        Assert.Contains("每扇區 4096 B", Bpb(facts).Value); Assert.Contains("每叢 8 扇區＝32768 B", Bpb(facts).Value);
+        Assert.Contains("786,432／驅動 786,432（一致）", Layout(facts).Value); Assert.Contains("非獨立硬體驗證", Layout(facts).Value);
+    }
+
+    private sealed class BootProbeRig : IDisposable
+    {
+        public readonly SafeFileHandle Handle;
+        public readonly byte[] Bytes = new byte[4096];
+        public readonly SystemBootSectorProbe Probe;
+        public string? OpenPath;
+        public IntPtr Allocation, ReadPointer;
+        public int AllocateCalls, AllocatedBytes, ReadCalls, FreeCalls, Error = 87;
+        public uint Returned = 4096;
+        public bool Succeed = true, ThrowRead, ThrowAllocate, ResetErrorOnFree;
+        private bool _readFinished;
+        public BootProbeRig(ushort logicalSectorBytes = 512, bool invalidHandle = false)
+        {
+            IntPtr bits = invalidHandle ? new IntPtr(-1) : IntPtr.Size == 8 ? new IntPtr(0x1234_5678_8765) : new IntPtr(123);
+            Handle = new SafeFileHandle(bits, ownsHandle: false); Sector(bytesPerSector: logicalSectorBytes).CopyTo(Bytes, 0);
+            Probe = new SystemBootSectorProbe(path => { OpenPath = path; return Handle; },
+                (SafeFileHandle handle, IntPtr buffer, uint requested, out uint returned) =>
+                {
+                    ReadCalls++; ReadPointer = buffer; Assert.False(handle.IsClosed); Assert.Equal(bits, handle.DangerousGetHandle());
+                    Assert.Equal(4096u, requested);
+                    try
+                    {
+                        if (ThrowRead) throw new InvalidOperationException("Injected read failure");
+                        Marshal.Copy(Bytes, 0, buffer, Bytes.Length); returned = Returned; return Succeed;
+                    }
+                    finally { _readFinished = true; }
+                }, () => Error,
+                bytes =>
+                {
+                    AllocateCalls++; AllocatedBytes = bytes;
+                    if (ThrowAllocate) throw new OutOfMemoryException("Injected allocation failure");
+                    return Allocation = Marshal.AllocHGlobal(bytes);
+                }, allocation =>
+                {
+                    Assert.True(_readFinished); Assert.Equal(Allocation, allocation); Assert.Equal(0, FreeCalls);
+                    Marshal.FreeHGlobal(allocation); FreeCalls++; if (ResetErrorOnFree) Error = 0;
+                });
+        }
+        public void Dispose()
+        {
+            if (Allocation != IntPtr.Zero && FreeCalls == 0) Marshal.FreeHGlobal(Allocation);
+            Handle.Dispose();
+        }
     }
 }

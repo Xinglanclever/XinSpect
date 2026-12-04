@@ -1,5 +1,5 @@
-using System.ComponentModel;
 using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 
 namespace XinSpect;
 
@@ -8,10 +8,11 @@ namespace XinSpect;
 /// 0 且 <c>BytesRead</c> 小於 512 則是<b>短讀</b>——兩者要分開講，因為「打不開」與「讀不滿」
 /// 的處置完全不同。
 /// </summary>
-public sealed record BootSectorReadResult(byte[]? Data, uint Error, int BytesRead = 0);
+public sealed record BootSectorReadResult(byte[]? Data, uint Error, int BytesRead = 0,
+    int RequestedBytes = NtfsBootSectorDecoder.SectorBytes);
 
 /// <summary>
-/// 系統卷冊開機磁區的注入式讀取接縫：生產路徑唯讀開啟 <c>\\.\C:</c> 後讀位移 0 的 512 位元組，
+/// 系統卷冊開機欄位的注入接縫：生產唯讀開啟系統卷冊，讀卷首4KiB並只解前512B，
 /// 測試餵合成位元組，不碰磁碟。
 /// </summary>
 public interface IBootSectorProbe
@@ -20,7 +21,7 @@ public interface IBootSectorProbe
 }
 
 /// <summary>
-/// 生產通路：唯讀開啟 <c>\\.\C:</c>，從位移 0 讀一個磁區，用完即關。
+/// 生產通路：從系統卷冊位移0唯讀4KiB，以64KiB對齊緩衝供512–4096-byte邏輯扇區。
 /// </summary>
 /// <remarks>
 /// 與 <see cref="SystemVolumeProbe"/> 一樣只碰系統碟（多卷冊屬明示觸發），
@@ -32,6 +33,27 @@ public sealed class SystemBootSectorProbe : IBootSectorProbe
     private const uint GenericRead = 0x80000000;
     private const uint ShareReadWrite = 0x00000003;
     private const uint OpenExisting = 3;
+    private const uint NoBuffering = 0x20000000;
+    internal const int NativeReadBytes = 4096;
+    internal const int BufferAlignment = 65536;
+    private readonly Func<string, SafeFileHandle> _open;
+    private readonly NativeBootRead _read;
+    private readonly Func<int> _lastError;
+    private readonly Func<int, IntPtr> _allocate;
+    private readonly Action<IntPtr> _free;
+    internal delegate bool NativeBootRead(SafeFileHandle handle, IntPtr buffer, uint requested, out uint read);
+
+    public SystemBootSectorProbe() : this(
+        path => CreateFileW(path, GenericRead, ShareReadWrite, IntPtr.Zero, OpenExisting, NoBuffering, IntPtr.Zero),
+        (SafeFileHandle handle, IntPtr buffer, uint requested, out uint read) =>
+            ReadFile(handle, buffer, requested, out read, IntPtr.Zero), Marshal.GetLastWin32Error) { }
+
+    internal SystemBootSectorProbe(Func<string, SafeFileHandle> open, NativeBootRead read, Func<int> lastError,
+        Func<int, IntPtr>? allocate = null, Action<IntPtr>? free = null)
+    {
+        _open = open; _read = read; _lastError = lastError;
+        _allocate = allocate ?? Marshal.AllocHGlobal; _free = free ?? Marshal.FreeHGlobal;
+    }
 
     /// <summary>
     /// 查詢目標：與 <see cref="SystemVolumeProbe.SystemVolume"/> <b>同一個裝置</b>——
@@ -44,35 +66,35 @@ public sealed class SystemBootSectorProbe : IBootSectorProbe
     public static string SystemVolume => SystemVolumeProbe.SystemVolume;
 
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "CreateFileW")]
-    private static extern IntPtr CreateFileW(string name, uint access, uint share, IntPtr security,
+    private static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security,
         uint disposition, uint flags, IntPtr template);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool ReadFile(IntPtr handle, byte[] buffer, uint bytesToRead,
+    private static extern bool ReadFile(SafeFileHandle handle, IntPtr buffer, uint bytesToRead,
         out uint bytesRead, IntPtr overlapped);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool CloseHandle(IntPtr handle);
 
     public BootSectorReadResult Read()
     {
-        IntPtr handle = CreateFileW(SystemVolume, GenericRead, ShareReadWrite, IntPtr.Zero, OpenExisting, 0, IntPtr.Zero);
-        if (handle == new IntPtr(-1))
-            return new BootSectorReadResult(null, (uint)new Win32Exception(Marshal.GetLastWin32Error()).NativeErrorCode);
+        using var handle = _open(SystemVolume);
+        if (handle.IsInvalid) return new BootSectorReadResult(null, (uint)_lastError(), 0, NativeReadBytes);
+        // One bounded synchronous call. Overallocate once to align without relying on GC placement.
+        IntPtr allocation = _allocate(NativeReadBytes + BufferAlignment - 1);
         try
         {
-            var buffer = new byte[NtfsBootSectorDecoder.SectorBytes];
-            if (!ReadFile(handle, buffer, (uint)buffer.Length, out uint read, IntPtr.Zero))
-                return new BootSectorReadResult(null, (uint)new Win32Exception(Marshal.GetLastWin32Error()).NativeErrorCode);
-            return read == buffer.Length
-                ? new BootSectorReadResult(buffer, 0, (int)read)
-                : new BootSectorReadResult(null, 0, (int)read);
+            nuint mask = BufferAlignment - 1;
+            IntPtr aligned = (IntPtr)(((nuint)allocation + mask) & ~mask);
+            if (!_read(handle, aligned, NativeReadBytes, out uint read))
+                return new BootSectorReadResult(null, (uint)_lastError(), 0, NativeReadBytes);
+            if (read > NativeReadBytes) return new BootSectorReadResult(null, 13, 0, NativeReadBytes);
+            if (read != NativeReadBytes) return new BootSectorReadResult(null, 0, (int)read, NativeReadBytes);
+            var buffer = new byte[NativeReadBytes];
+            Marshal.Copy(aligned, buffer, 0, buffer.Length);
+            return new BootSectorReadResult(buffer, 0, (int)read, NativeReadBytes);
         }
         finally
         {
-            CloseHandle(handle);
+            _free(allocation);
         }
     }
 }
@@ -88,9 +110,9 @@ public sealed class SystemBootSectorProbe : IBootSectorProbe
 /// 兩者是同一件事的兩個來源，於是「一致」才有意義、「不一致」才抓得到。
 /// </para>
 /// <para>
-/// <b>界線（寫在值裡，不是寫在這裡就算）：</b>只讀磁區 0——<b>備份開機磁區在卷尾，本版未讀</b>，
+/// <b>界線（寫在值裡，不是寫在這裡就算）：</b>唯讀卷首4KiB，只解前512B；<b>備份開機磁區在卷尾，本版未讀</b>，
 /// 所以本服務只能說「開機磁區這樣說」，不能說「兩個開機磁區一致」；
-/// 只讀 BPB，<b>不讀 MFT 內容</b>（那是逐條解析，屬明示觸發）；
+/// 只解析已知 BPB，<b>不解析 MFT 內容</b>（前綴其他位元組不解碼，逐條解析屬明示觸發）；
 /// <b>卷序號刻意不列</b>（與 <c>fs.mft.stat</c> 同一條界線：機器識別資訊）——
 /// 但仍會拿它跟驅動端比對，只印「一致／不一致」不印值。
 /// </para>
@@ -101,7 +123,7 @@ public static class NtfsBootSectorFactsService
     public const string BpbKey = "fs.ntfs.bpb";
     public const string MftLayoutKey = "fs.ntfs.mft.layout";
 
-    private const string Source = "系統卷冊開機磁區（磁區 0，唯讀）＋NTFS BPB 解碼";
+    private const string Source = "系統卷冊起點唯讀前綴＋NTFS BPB 前512B解碼";
 
     /// <summary>沒有驅動端資料可比對時，MFT 位置那把鍵的理由。</summary>
     private const string NoDriverSide = "驅動端 FSCTL_GET_NTFS_VOLUME_DATA 這一輪讀不到，"
@@ -122,22 +144,23 @@ public static class NtfsBootSectorFactsService
                     Unreadable(MftLayoutKey, "NTFS MFT／MFTMirr 起點", at, read.Error),
                 ]
                 : [
-                    ShortRead(BpbKey, "NTFS 開機磁區 BPB", at, read.BytesRead),
-                    ShortRead(MftLayoutKey, "NTFS MFT／MFTMirr 起點", at, read.BytesRead),
+                    ShortRead(BpbKey, "NTFS 開機磁區 BPB", at, read.BytesRead, read.RequestedBytes),
+                    ShortRead(MftLayoutKey, "NTFS MFT／MFTMirr 起點", at, read.BytesRead, read.RequestedBytes),
                 ];
         }
         // The native byte count, not the allocated array length, defines the returned evidence.
-        if (read.BytesRead < 0 || read.BytesRead > read.Data.Length)
+        if (read.RequestedBytes < NtfsBootSectorDecoder.SectorBytes || read.RequestedBytes > 65536
+            || read.BytesRead < 0 || read.BytesRead > read.Data.Length || read.BytesRead > read.RequestedBytes)
             return
             [
-                InvalidCount(BpbKey, "NTFS 開機磁區 BPB", at, read.BytesRead, read.Data.Length),
-                InvalidCount(MftLayoutKey, "NTFS MFT／MFTMirr 起點", at, read.BytesRead, read.Data.Length),
+                InvalidCount(BpbKey, "NTFS 開機磁區 BPB", at, read.BytesRead, read.Data.Length, read.RequestedBytes),
+                InvalidCount(MftLayoutKey, "NTFS MFT／MFTMirr 起點", at, read.BytesRead, read.Data.Length, read.RequestedBytes),
             ];
-        if (read.BytesRead < NtfsBootSectorDecoder.SectorBytes)
+        if (read.BytesRead < read.RequestedBytes)
             return
             [
-                ShortRead(BpbKey, "NTFS 開機磁區 BPB", at, read.BytesRead),
-                ShortRead(MftLayoutKey, "NTFS MFT／MFTMirr 起點", at, read.BytesRead),
+                ShortRead(BpbKey, "NTFS 開機磁區 BPB", at, read.BytesRead, read.RequestedBytes),
+                ShortRead(MftLayoutKey, "NTFS MFT／MFTMirr 起點", at, read.BytesRead, read.RequestedBytes),
             ];
 
         var info = NtfsBootSectorDecoder.Parse(read.Data);
@@ -155,12 +178,12 @@ public static class NtfsBootSectorFactsService
                 NotNtfs(MftLayoutKey, "NTFS MFT／MFTMirr 起點", at, info.OemId),
             ];
 
-        return [BpbFact(info, at), MftLayoutFact(info, driverSide, at)];
+        return [BpbFact(info, at, read), MftLayoutFact(info, driverSide, at)];
     }
 
     // ── FS-0001：BPB 逐欄 ────────────────────────────────────────────────
 
-    private static HardwareFact BpbFact(NtfsBootSectorInfo b, DateTimeOffset at)
+    private static HardwareFact BpbFact(NtfsBootSectorInfo b, DateTimeOffset at, BootSectorReadResult read)
     {
         string cluster = b.BytesPerCluster is { } c
             ? $"{c} B"
@@ -174,7 +197,7 @@ public static class NtfsBootSectorFactsService
             : $"未宣告／算不出來（號誌欄 {b.ClustersPerIndexBuffer}）";
 
         string value =
-            $"系統碟 {SystemVolumeProbe.SystemDriveText()} 開機磁區（磁區 0，{NtfsBootSectorDecoder.SectorBytes} 位元組）：OEM `{b.OemId}`"
+            $"系統碟 {SystemVolumeProbe.SystemDriveText()} 開機欄位（只解析前{NtfsBootSectorDecoder.SectorBytes}位元組；本次要求 {read.RequestedBytes} B／實得 {read.BytesRead} B）：OEM `{b.OemId}`"
             + $"・每扇區 {b.BytesPerSector} B・每叢 {b.SectorsPerClusterCount?.ToString() ?? b.SectorsPerCluster.ToString()} 扇區"
             + (b.SectorsPerCluster > 128 ? $"（號誌 0x{b.SectorsPerCluster:X2}）" : "") + $"＝{cluster}"
             + $"・保留扇區 {b.ReservedSectors}・媒體描述符 0x{b.MediaDescriptor:X2}"
@@ -183,7 +206,7 @@ public static class NtfsBootSectorFactsService
             + $"・總扇區 {b.TotalSectors:N0}"
             + $"・每 MFT 記錄 {mftRecordText}・每索引緩衝區 {indexBuffer}"
             + $"・結尾標記 {(b.EndMarkerValid ? "0xAA55（在）" : "**不是 0xAA55**——原始欄位未確認，不當作正常量測")}"
-            + "・界線：只讀磁區 0（**備份開機磁區在卷尾，本版未讀**，所以這裡不能說「兩個開機磁區一致」）"
+            + "・界線：唯讀卷首前綴（可跨數個邏輯扇區），只解析前512B（**備份開機磁區在卷尾，本版未讀**，不能說「兩個開機磁區一致」）"
             + "・0x50 的校驗和欄本版**不宣稱**它是哪一種校驗，也不以未核校驗替內容背書"
             + "・卷序號刻意不列（機器識別資訊，與 fs.mft.stat 同一條界線）";
 
@@ -244,7 +267,7 @@ public static class NtfsBootSectorFactsService
             + $"・卷內自洽：{bounds}"
             + "・界線：LCN 是叢號不是位元組位移（換算需乘每叢位元組，兩者都列在 fs.ntfs.bpb）；"
             + "兩個來源一致不代表 MFT 內容正確——那只證明「開機磁區與驅動對同一組起點有共識」，"
-            + "內容正確性要靠逐條解析（屬明示觸發，本版未做）";
+            + "內容正確性要靠逐條解析（屬明示觸發，本版未做）；兩邊都經Windows卷冊通路，非獨立硬體驗證";
 
         if (!comparable)
             return new HardwareFact(MftLayoutKey, Category, "NTFS MFT／MFTMirr 起點", value, "LCN",
@@ -296,15 +319,15 @@ public static class NtfsBootSectorFactsService
             $"只讀到 {bytes} 位元組（< {NtfsBootSectorDecoder.SectorBytes}）——不猜欄位。"
             + "短讀在正常碟上不該發生，出現時先懷疑讀取路徑而不是卷冊");
 
-    private static HardwareFact ShortRead(string key, string name, DateTimeOffset at, int bytes) =>
+    private static HardwareFact ShortRead(string key, string name, DateTimeOffset at, int bytes, int requested) =>
         new(key, Category, name, "", "", Source, FactTrustLevel.Unknown, false, at, null,
             FactAvailability.ReadError,
-            $"短讀：要求 {NtfsBootSectorDecoder.SectorBytes} 位元組、實際拿到 {bytes} 位元組（Win32 沒報錯）——"
+            $"短讀：要求 {requested} 位元組、實際拿到 {bytes} 位元組（Win32 沒報錯）——"
             + "「打不開」與「讀不滿」是兩件事，這裡是後者；不拿不足的位元組去猜欄位");
 
-    private static HardwareFact InvalidCount(string key, string name, DateTimeOffset at, int bytes, int allocated) =>
+    private static HardwareFact InvalidCount(string key, string name, DateTimeOffset at, int bytes, int allocated, int requested) =>
         new(key, Category, name, "", "", Source, FactTrustLevel.Unknown, false, at, null,
-            FactAvailability.ReadError, $"回傳長度 {bytes} 與緩衝長度 {allocated} 矛盾——不猜欄位");
+            FactAvailability.ReadError, $"回傳長度 {bytes}、要求 {requested} 與緩衝長度 {allocated} 矛盾或超出本版預算——不猜欄位");
 
     private static HardwareFact NotNtfs(string key, string name, DateTimeOffset at, string oemId) =>
         new(key, Category, name, "", "", Source, FactTrustLevel.Unknown, false, at, null,
