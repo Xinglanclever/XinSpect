@@ -1911,6 +1911,7 @@ public sealed class SensorObservationTests
     public sealed class DiagnosticGpuProvider : IDisposable
     {
         public float? Load = 0, Temperature = 40, Used = 4096, Total = 8192, Power = 75;
+        public float? CoreClock = 1800, MemoryClock = 7000, Fan = 0, HotSpot = 60, VramTemperature = 65;
         public long Now = Stopwatch.Frequency * 10;
         public bool Fail;
         public int ValueReads;
@@ -1927,7 +1928,12 @@ public sealed class SensorObservationTests
              Sensor("GPU Core", SensorType.Temperature, 0, () => device == 0 ? Temperature : 90, device),
              Sensor("GPU Memory Used", SensorType.SmallData, 0, () => device == 0 ? Used : 7000, device),
              Sensor("GPU Memory Total", SensorType.SmallData, 1, () => device == 0 ? Total : 8192, device),
-             Sensor("GPU Package", SensorType.Power, 0, () => device == 0 ? Power : 150, device)];
+             Sensor("GPU Package", SensorType.Power, 0, () => device == 0 ? Power : 150, device),
+             Sensor("GPU Core", SensorType.Clock, 0, () => device == 0 ? CoreClock : 2000, device),
+             Sensor("GPU Memory", SensorType.Clock, 1, () => device == 0 ? MemoryClock : 8000, device),
+             Sensor("GPU Fan", SensorType.Control, 0, () => device == 0 ? Fan : 80, device),
+             Sensor("GPU Hot Spot", SensorType.Temperature, 1, () => device == 0 ? HotSpot : 100, device),
+             Sensor("GPU Memory", SensorType.Temperature, 2, () => device == 0 ? VramTemperature : 95, device)];
             void Update() { if (Fail) throw new InvalidOperationException("Injected GPU poll failure"); }
             var sensors = Sensors(0).ToList();
             if (variant == "duplicate-id") sensors.AddRange(sensors.ToArray());
@@ -1935,7 +1941,10 @@ public sealed class SensorObservationTests
             {
                 Sensor("GPU Core", SensorType.Load, 5, () => Load), Sensor("GPU Core", SensorType.Temperature, 5, () => Temperature),
                 Sensor("GPU Memory Used", SensorType.SmallData, 5, () => Used), Sensor("GPU Memory Total", SensorType.SmallData, 6, () => Total),
-                Sensor("GPU Package", SensorType.Power, 5, () => Power)
+                Sensor("GPU Package", SensorType.Power, 5, () => Power),
+                Sensor("GPU Core", SensorType.Clock, 5, () => CoreClock), Sensor("GPU Memory", SensorType.Clock, 6, () => MemoryClock),
+                Sensor("GPU Fan", SensorType.Control, 5, () => Fan), Sensor("GPU Hot Spot", SensorType.Temperature, 6, () => HotSpot),
+                Sensor("GPU Memory", SensorType.Temperature, 7, () => VramTemperature)
             });
             var devices = new List<IHardware>();
             if (variant != "no-gpu") devices.Add(TestHardware(new Identifier("gpu", "0"), "GPU", sensors.ToArray(), Update));
@@ -3225,6 +3234,139 @@ public sealed class SensorObservationTests
         Assert.All(required, name => Assert.Contains(name, notified)); Assert.Equal("—", provider.Live.GpuLoadText);
     }
 
+    [Fact]
+    public void GpuRowsAndAiUsePublishedEvidenceWithoutReadingPendingProviderCaches()
+    {
+        using var provider = new DiagnosticGpuProvider(); var row = provider.Live.PrimaryGpu!;
+        row.LoadPercent = 99; row.TempC = 99; row.CoreClockMHz = 9999; row.VramUsedMB = 9999;
+        provider.Load = 75; provider.Temperature = 80; provider.CoreClock = 2400; provider.Used = 6000; provider.Live.Poll();
+        int reads = provider.ValueReads;
+        Assert.Equal(0, row.LoadValue); Assert.Equal(40, row.TempC); Assert.Equal(1800, row.CoreClockMHz);
+        Assert.Equal(4096, row.VramUsedMB); Assert.Equal(0, row.FanPercent); Assert.Equal("0 %", row.FanText);
+        Assert.Equal("60 °C", row.HotSpotText); Assert.Equal("65 °C", row.VramTempText);
+        Assert.Contains("核心 1800 MHz", AiSnapshotBuilder.BuildGpuSummary(provider.Live));
+        Assert.Contains("4096 / 8192 MB", AiSnapshotBuilder.BuildGpuSummary(provider.Live));
+        Assert.Equal(reads, provider.ValueReads);
+        provider.Live.PublishSensorObservations();
+        Assert.Equal(75, row.LoadValue); Assert.Equal(80, row.TempC); Assert.Equal(2400, row.CoreClockMHz);
+        Assert.Contains("6000 / 8192 MB", AiSnapshotBuilder.BuildGpuSummary(provider.Live)); Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData("missing")] [InlineData("failed")] [InlineData("stale")] [InlineData("future")]
+    [InlineData("disposed")] [InlineData("missing-id")] [InlineData("duplicate-id")] [InlineData("ambiguous-role")]
+    public void GpuRowsRejectUnavailableEvidenceAcrossAllDisplayFields(string state)
+    {
+        using var provider = new DiagnosticGpuProvider(state); var row = provider.Live.PrimaryGpu!;
+        if (state == "missing")
+        {
+            provider.Load = provider.Temperature = provider.CoreClock = provider.MemoryClock = provider.Fan = provider.Power
+                = provider.Used = provider.Total = provider.HotSpot = provider.VramTemperature = null; provider.Live.Refresh();
+        }
+        if (state == "failed") { provider.Fail = true; Assert.Throws<InvalidOperationException>(provider.Live.Poll); provider.Live.PublishSensorObservations(); }
+        if (state is "stale" or "future") provider.Now += state == "stale" ? Stopwatch.Frequency * 31 : -1;
+        if (state == "disposed") provider.Live.Dispose();
+        int reads = provider.ValueReads;
+        Assert.Null(row.LoadValue); Assert.False(row.HasLoad); Assert.Null(row.TempC); Assert.Null(row.HotSpotC); Assert.Null(row.VramTempC);
+        Assert.All(new[] { row.LoadText, row.TempText, row.HotSpotText, row.VramTempText, row.CoreClockText,
+            row.MemClockText, row.FanText, row.PowerText, row.VramText }, text => Assert.Equal("—", text));
+        if (state == "disposed") Assert.Empty(AiSnapshotBuilder.BuildGpuSummary(provider.Live));
+        else Assert.Equal("顯示卡：GPU　負載 —　溫度 —　核心 —　顯示記憶體 —", AiSnapshotBuilder.BuildGpuSummary(provider.Live));
+        Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData("load")] [InlineData("core")] [InlineData("memory")] [InlineData("fan")]
+    [InlineData("power")] [InlineData("hotspot")] [InlineData("vramtemp")]
+    public void GpuRowsRejectInvalidFieldsWithoutDiscardingIndependentTemperature(string field)
+    {
+        using var provider = new DiagnosticGpuProvider();
+        switch (field)
+        {
+            case "load": provider.Load = 101; break; case "core": provider.CoreClock = float.NaN; break;
+            case "memory": provider.MemoryClock = float.PositiveInfinity; break; case "fan": provider.Fan = -1; break;
+            case "power": provider.Power = 0; break; case "hotspot": provider.HotSpot = 255; break;
+            case "vramtemp": provider.VramTemperature = -273; break;
+        }
+        provider.Live.Refresh(); var row = provider.Live.PrimaryGpu!;
+        string actual = field switch { "load" => row.LoadText, "core" => row.CoreClockText, "memory" => row.MemClockText,
+            "fan" => row.FanText, "power" => row.PowerText, "hotspot" => row.HotSpotText, _ => row.VramTempText };
+        Assert.Equal("—", actual); Assert.Equal("40 °C", row.TempText); Assert.Equal("4096 / 8192 MB", row.VramText);
+    }
+
+    [Theory]
+    [InlineData(0f)] [InlineData(100f)]
+    public void GpuRowsKeepRealZeroLoadAndFanAndEmptyVram(float load)
+    {
+        using var provider = new DiagnosticGpuProvider(); provider.Load = load; provider.Fan = 0; provider.Used = 0; provider.Live.Refresh();
+        var row = provider.Live.PrimaryGpu!; Assert.True(row.HasLoad); Assert.Equal((double)load, row.LoadValue);
+        Assert.Equal($"{load:0} %", row.LoadText); Assert.Equal("0 %", row.FanText); Assert.Equal("0 / 8192 MB", row.VramText);
+        Assert.Contains("0 / 8192 MB", AiSnapshotBuilder.BuildGpuSummary(provider.Live));
+    }
+
+    [Theory]
+    [InlineData(null, 8192f, "— / 8192 MB（已用未知）")]
+    [InlineData(0f, null, "0 MB（總量未知）")]
+    [InlineData(4096f, null, "4096 MB（總量未知）")]
+    [InlineData(4096f, 0f, "4096 MB（總量未知）")]
+    [InlineData(9000f, 8192f, "— / 8192 MB（已用未知）")]
+    [InlineData(null, null, "—")]
+    public void GpuRowsDoNotInventTheMissingSideOfVram(float? used, float? total, string expected)
+    {
+        using var provider = new DiagnosticGpuProvider(); provider.Used = used; provider.Total = total; provider.Live.Refresh();
+        Assert.Equal(expected, provider.Live.PrimaryGpu!.VramText);
+        Assert.Contains("顯示記憶體 " + expected, AiSnapshotBuilder.BuildGpuSummary(provider.Live));
+    }
+
+    [Fact]
+    public void GpuRowsNotifyFailedAndExpiredObservationsThenRecoverWithoutRebuilding()
+    {
+        using var provider = new DiagnosticGpuProvider(); var row = provider.Live.PrimaryGpu!; var names = new HashSet<string>();
+        row.PropertyChanged += (_, e) => { if (e.PropertyName is not null) names.Add(e.PropertyName); };
+        string[] required = ["HasLoad", "LoadValue", "LoadText", "TempText", "HotSpotText", "VramTempText",
+            "CoreClockText", "MemClockText", "FanText", "PowerText", "VramText", "TempSeverity"];
+        provider.Fail = true; Assert.Throws<InvalidOperationException>(provider.Live.Poll); provider.Live.PublishSensorObservations();
+        Assert.All(required, name => Assert.Contains(name, names)); Assert.False(row.HasLoad);
+        names.Clear(); provider.Fail = false; provider.Live.Refresh();
+        Assert.All(required, name => Assert.Contains(name, names)); Assert.Equal("0 %", row.LoadText);
+        names.Clear(); provider.Now += Stopwatch.Frequency * 31; provider.Live.PublishSensorObservations();
+        Assert.All(required, name => Assert.Contains(name, names)); Assert.Equal("—", row.LoadText);
+    }
+
+    [Fact]
+    public void GpuRowsKeepPerDeviceIdentityWhenPublicRowsMoveAndMissingPrimaryCannotUseSecondCard()
+    {
+        using var provider = new DiagnosticGpuProvider("two-devices"); var primary = provider.Live.Gpus[0]; var second = provider.Live.Gpus[1];
+        provider.Live.Gpus.Move(1, 0); provider.Live.Refresh();
+        Assert.Equal("0 %", primary.LoadText); Assert.Equal("99 %", second.LoadText); Assert.Equal("2000 MHz", second.CoreClockText);
+        provider.Live.Gpus.Clear(); provider.Live.Gpus.Add(new GpuRow("Replacement") { LoadPercent = 50 });
+        provider.Load = null; provider.Temperature = null; provider.Live.Refresh();
+        Assert.Equal("—", primary.LoadText); Assert.Equal("99 %", second.LoadText);
+        Assert.Contains("顯示卡：GPU　負載 —　溫度 —", AiSnapshotBuilder.BuildGpuSummary(provider.Live));
+        Assert.DoesNotContain("Replacement", AiSnapshotBuilder.BuildGpuSummary(provider.Live));
+    }
+
+    [Fact]
+    public void ReentrantGpuRowPublicationCannotOverwriteNewerRowsWithOlderCachedValues()
+    {
+        using var provider = new DiagnosticGpuProvider("two-devices"); var row = provider.Live.Gpus[0]; bool reentered = false;
+        row.PropertyChanged += (_, _) =>
+        {
+            if (reentered) return; reentered = true; provider.Load = 75; provider.Temperature = 80; provider.Live.Refresh();
+        };
+        provider.Load = 25; provider.Live.Refresh();
+        Assert.True(reentered); Assert.Equal("75 %", row.LoadText); Assert.Equal("80 °C", row.TempText);
+        Assert.Equal("99 %", provider.Live.Gpus[1].LoadText);
+        Assert.Contains("負載 75 %　溫度 80 °C", AiSnapshotBuilder.BuildGpuSummary(provider.Live));
+    }
+
+    [Fact]
+    public void AiGpuSummaryDoesNotInventAGpuWhenServiceOrInventoryIsAbsent()
+    {
+        Assert.Empty(AiSnapshotBuilder.BuildGpuSummary(null));
+        using var provider = new DiagnosticGpuProvider("no-gpu"); Assert.Empty(AiSnapshotBuilder.BuildGpuSummary(provider.Live));
+    }
+
     private static ISensor TestSensor(string name, SensorType type, Identifier? id, Func<float?> value)
         => Fake<ISensor>((method, _) => method.Name switch
         {
@@ -3270,6 +3412,32 @@ public sealed class SensorObservationTests
 [Collection(WpfCollection.Name)]
 public sealed class MemoryObservationUiTests
 {
+    [Theory]
+    [InlineData("missing")] [InlineData("failed")] [InlineData("stale")] [InlineData("future")] [InlineData("ambiguous-role")]
+    public void ActualGpuItemTemplateHidesMissingLoadAndRestoresRealIdle(string state) => OnSta(() =>
+    {
+        using var provider = new SensorObservationTests.DiagnosticGpuProvider(state);
+        var page = new GpuView { Language = XmlLanguage.GetLanguage("en-US"), DataContext = new MemoryContext(provider.Live) };
+        Arrange([page]);
+        var items = Bound<ItemsControl>(page, ItemsControl.ItemsSourceProperty, "Live.Gpus");
+        var root = (FrameworkElement)items.ItemTemplate.LoadContent(); root.Language = XmlLanguage.GetLanguage("en-US");
+        root.DataContext = provider.Live.Gpus[0];
+        if (state == "missing") { provider.Load = null; provider.Temperature = null; provider.Live.Refresh(); }
+        if (state == "failed") { provider.Fail = true; Assert.Throws<InvalidOperationException>(provider.Live.Poll); provider.Live.PublishSensorObservations(); }
+        if (state is "stale" or "future") { provider.Now += state == "stale" ? Stopwatch.Frequency * 31 : -1; provider.Live.PublishSensorObservations(); }
+        Arrange([root]);
+        var bar = Bound<ProgressBar>(root, RangeBase.ValueProperty, "LoadValue");
+        Assert.Equal(Visibility.Hidden, bar.Visibility);
+        Assert.Equal("—", Bound<FieldRow>(root, FieldRow.ValueProperty, "LoadText").Value);
+        Assert.Equal("—", Bound<FieldRow>(root, FieldRow.ValueProperty, "TempText").Value);
+        using var recovered = new SensorObservationTests.DiagnosticGpuProvider(); root.DataContext = recovered.Live.Gpus[0]; Arrange([root]);
+        Assert.Equal(Visibility.Visible, bar.Visibility); Assert.Equal(0, bar.Value);
+        Assert.Equal("0 %", Bound<FieldRow>(root, FieldRow.ValueProperty, "LoadText").Value);
+        Assert.Equal("0 %", Bound<FieldRow>(root, FieldRow.ValueProperty, "FanText").Value);
+        Assert.Equal("1800 MHz", Bound<FieldRow>(root, FieldRow.ValueProperty, "CoreClockText").Value);
+        Assert.Equal("4096 / 8192 MB", Bound<FieldRow>(root, FieldRow.ValueProperty, "VramText").Value);
+    });
+
     [Theory]
     [InlineData("missing")]
     [InlineData("failed")]

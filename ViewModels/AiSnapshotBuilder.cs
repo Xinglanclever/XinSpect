@@ -42,10 +42,7 @@ internal static class AiSnapshotBuilder
             sb.AppendLine($"記憶體時序：{vm.Timings.Status}");
 
         // ── 顯示卡 ──────────────────────────────────────────────
-        var gpu = live?.PrimaryGpu;
-        if (gpu is not null)
-            sb.AppendLine($"顯示卡：{gpu.Name}　負載 {gpu.LoadText}　溫度 {gpu.TempText}"
-                        + $"　核心 {gpu.CoreClockText}　顯示記憶體 {gpu.VramText}");
+        if (BuildGpuSummary(live) is { Length: > 0 } gpuSummary) sb.AppendLine(gpuSummary);
 
         if (vm.CudaVersion != "****")
             sb.AppendLine($"CUDA：{vm.CudaVersion}");
@@ -62,5 +59,13 @@ internal static class AiSnapshotBuilder
         sb.AppendLine($"健康總評：{vm.Health.ScoreText}　{vm.Health.Summary}");
 
         return sb.ToString().TrimEnd();
+    }
+
+    internal static string BuildGpuSummary(SensorService? live)
+    {
+        if (live?.PrimaryGpu is not { } gpu) return "";
+        var observation = gpu.CaptureObservation();
+        return $"顯示卡：{gpu.Name}　負載 {observation.LoadText}　溫度 {observation.TempText}"
+            + $"　核心 {observation.CoreClockText}　顯示記憶體 {observation.VramText}";
     }
 }

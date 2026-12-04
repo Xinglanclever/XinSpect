@@ -76,7 +76,18 @@
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Grid.Column="0" Style="{StaticResource FieldLabel}" Text="使用率"
                                                VerticalAlignment="Center"/>
-                                    <ProgressBar Grid.Column="1" Style="{StaticResource LoadBar}" Value="{Binding LoadPercent, Mode=OneWay}"/>
+                                    <ProgressBar Grid.Column="1"
+                                                 Value="{Binding LoadValue, Mode=OneWay, TargetNullValue=0, FallbackValue=0}">
+                                        <ProgressBar.Style>
+                                            <Style TargetType="ProgressBar" BasedOn="{StaticResource LoadBar}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding HasLoad, FallbackValue=False, TargetNullValue=False}" Value="False">
+                                                        <Setter Property="Visibility" Value="Hidden"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </ProgressBar.Style>
+                                    </ProgressBar>
                                 </Grid>
                             </StackPanel>
                         </Border>

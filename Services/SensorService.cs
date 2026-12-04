@@ -241,6 +241,8 @@ public sealed partial class SensorService : ObservableObject, IDisposable
             VramUsed = First(hw, SensorType.SmallData, "GPU Memory Used", "D3D Dedicated Memory Used"),
             VramTotal = First(hw, SensorType.SmallData, "GPU Memory Total"),
         };
+        int index = _gpuBinds.Count;
+        b.Row.BindPublished(() => CapturePublishedGpuRow(index));
         _gpuBinds.Add(b);
         Gpus.Add(b.Row);
     }
@@ -324,20 +326,6 @@ public sealed partial class SensorService : ObservableObject, IDisposable
             b.Row.ClockMHz = Val(b.Clk) ?? 0;
             b.Row.LoadPercent = Val(b.Load) ?? 0;
             b.Row.TempC = Val(b.Temp);
-        }
-
-        foreach (var b in _gpuBinds)
-        {
-            b.Row.TempC = Val(b.Temp);
-            b.Row.HotSpotC = Val(b.HotSpot);
-            b.Row.VramTempC = Val(b.VramTemp);
-            b.Row.LoadPercent = Val(b.Load) ?? 0;
-            b.Row.CoreClockMHz = Val(b.CoreClk) ?? 0;
-            b.Row.MemClockMHz = Val(b.MemClk) ?? 0;
-            b.Row.FanPercent = Val(b.Fan) ?? 0;
-            b.Row.PowerW = Val(b.Power) ?? 0;
-            b.Row.VramUsedMB = Val(b.VramUsed) ?? 0;
-            b.Row.VramTotalMB = Val(b.VramTotal) ?? 0;
         }
 
         // 系統風扇：即時輸出%與轉速（僅「系統風扇控制」分頁可見時才更新，省去無謂開銷）

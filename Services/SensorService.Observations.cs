@@ -16,6 +16,34 @@ public sealed partial class SensorService
     private int _memoryDeviceCount;
     private int _cpuDeviceCount;
     private int _motherboardDeviceCount;
+    private sealed record GpuPresentationFrame(SensorFrame Source, GpuRowObservation[] Rows);
+    private GpuPresentationFrame _gpuPresentationFrame = new(SensorFrame.Empty, []);
+
+    private GpuRowObservation CapturePublishedGpuRow(int index)
+    {
+        var published = Volatile.Read(ref _gpuPresentationFrame);
+        if (_disposed || !ReferenceEquals(published.Source, CurrentSensorFrame)
+            || !published.Source.IsFresh(_timestamp(), TimeSpan.FromSeconds(30))
+            || index < 0 || index >= published.Rows.Length) return default;
+        return published.Rows[index];
+    }
+
+    private GpuRowObservation CaptureGpuRow(SensorFrame frame, GpuBind gpu)
+    {
+        if (_disposed || !frame.IsFresh(_timestamp(), TimeSpan.FromSeconds(30))) return default;
+        double? Value(ISensor? sensor, string unit) => PublishedDiagnosticReading(frame, sensor, unit)?.Value;
+        double? load = Value(gpu.Load, "%"), fan = Value(gpu.Fan, "%");
+        double? core = Value(gpu.CoreClk, "MHz"), memory = Value(gpu.MemClk, "MHz");
+        double? power = Value(gpu.Power, "W"), used = Value(gpu.VramUsed, "MB"), total = Value(gpu.VramTotal, "MB");
+        if (used is not >= 0) used = null;
+        if (total is not > 0) total = null;
+        if (used.HasValue && total.HasValue && used.Value > total.Value) used = null;
+        return new(load is >= 0 and <= 100 ? load : null, PublishedTemperature(frame, gpu.Temp),
+            PublishedTemperature(frame, gpu.HotSpot), PublishedTemperature(frame, gpu.VramTemp),
+            core is > 0 and <= SensorSanity.MaxClockMHz ? core : null,
+            memory is > 0 and <= SensorSanity.MaxClockMHz ? memory : null,
+            fan is >= 0 and <= 100 ? fan : null, power is > 0 and <= SensorSanity.MaxPowerW ? power : null, used, total);
+    }
 
     public SensorFrame CurrentSensorFrame => Volatile.Read(ref _currentSensorFrame);
 
@@ -327,7 +355,10 @@ public sealed partial class SensorService
         lock (_pollLock) frame = _pendingSensorFrame;
         bool changed = frame.Sequence != CurrentSensorFrame.Sequence;
         _sensorStatistics.Add(frame, _timestamp(), TimeSpan.FromSeconds(30));
+        // Freeze every GPU before any property callback can poll or publish again.
+        var gpuRows = _gpuBinds.Select(gpu => CaptureGpuRow(frame, gpu)).ToArray();
         Volatile.Write(ref _currentSensorFrame, frame);
+        Volatile.Write(ref _gpuPresentationFrame, new GpuPresentationFrame(frame, gpuRows));
         if (changed || DetailedSensorsVisible)
         {
             // Rebuild keeps the same bounded row order. An ambiguous Id is never a
@@ -344,6 +375,7 @@ public sealed partial class SensorService
         }
         // The failed-poll path publishes observations without the broader Publish().
         // Notify even for the same sequence: elapsed monotonic time can invalidate its values.
+        foreach (var gpu in _gpuBinds) gpu.Row.NotifyPublishedObservation();
         OnPropertyChanged(nameof(CpuLoad));
         OnPropertyChanged(nameof(CpuLoadValue));
         OnPropertyChanged(nameof(HasCpuLoad));

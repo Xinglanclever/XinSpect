@@ -254,34 +254,68 @@ public sealed class CoreRow : ObservableObject, ICoreHeatCell
     // 要改名就一次改兩個地方，契約測試會擋（Tests/CoreHeatmapTests）。
 }
 
-/// <summary>顯示卡即時列。</summary>
+internal readonly record struct GpuRowObservation(double? LoadPercent, double? TemperatureC, double? HotSpotC,
+    double? VramTemperatureC, double? CoreClockMhz, double? MemoryClockMhz, double? FanPercent,
+    double? PowerW, double? UsedMb, double? TotalMb)
+{
+    internal string LoadText => LoadPercent is double value ? $"{value:0} %" : "—";
+    internal string TempText => TemperatureC is double value ? $"{value:0} °C" : "—";
+    internal string HotSpotText => HotSpotC is double value ? $"{value:0} °C" : "—";
+    internal string VramTempText => VramTemperatureC is double value ? $"{value:0} °C" : "—";
+    internal string CoreClockText => CoreClockMhz is double value ? $"{value:0} MHz" : "—";
+    internal string MemClockText => MemoryClockMhz is double value ? $"{value:0} MHz" : "—";
+    internal string FanText => FanPercent is double value ? $"{value:0} %" : "—";
+    internal string PowerText => PowerW is double value ? $"{value:0.#} W" : "—";
+    internal string VramText => UsedMb is double used && TotalMb is double total ? $"{used:0} / {total:0} MB"
+        : UsedMb is double knownUsed ? $"{knownUsed:0} MB（總量未知）"
+        : TotalMb is double knownTotal ? $"— / {knownTotal:0} MB（已用未知）" : "—";
+}
+
+/// <summary>顯示卡即時列。服務綁定列的讀值取自發布觀測；手工建立的列保留相容設定介面。</summary>
 public sealed class GpuRow : ObservableObject
 {
     public GpuRow(string name) => Name = name;
     public string Name { get; }
     public string VendorText { get; set; } = "—";
+    private Func<GpuRowObservation>? _published;
+    internal void BindPublished(Func<GpuRowObservation> capture) => _published = capture;
+    internal GpuRowObservation CaptureObservation() => _published is not null ? _published()
+        : new(_load, _temp, _hotSpot, _vramTemp, _coreClock > 0 ? _coreClock : null,
+            _memClock > 0 ? _memClock : null, _fan > 0 ? _fan : null, _power > 0 ? _power : null,
+            _vramUsed > 0 || _vramTotal > 0 ? _vramUsed : null, _vramTotal > 0 ? _vramTotal : null);
+    public double? LoadValue => CaptureObservation().LoadPercent;
+    public bool HasLoad => LoadValue.HasValue;
+    internal void NotifyPublishedObservation()
+    {
+        foreach (string name in new[] { nameof(CoreClockMHz), nameof(MemClockMHz), nameof(LoadPercent),
+            nameof(LoadValue), nameof(HasLoad), nameof(TempC), nameof(HotSpotC), nameof(VramTempC),
+            nameof(FanPercent), nameof(VramUsedMB), nameof(VramTotalMB), nameof(PowerW),
+            nameof(CoreClockText), nameof(MemClockText), nameof(LoadText), nameof(TempText),
+            nameof(HotSpotText), nameof(VramTempText), nameof(FanText), nameof(PowerText),
+            nameof(VramText), nameof(TempSeverity) }) OnPropertyChanged(name);
+    }
 
-    private double _coreClock; public double CoreClockMHz { get => _coreClock; set { if (SetProperty(ref _coreClock, value)) OnPropertyChanged(nameof(CoreClockText)); } }
-    private double _memClock;  public double MemClockMHz  { get => _memClock;  set { if (SetProperty(ref _memClock, value)) OnPropertyChanged(nameof(MemClockText)); } }
-    private double _load;      public double LoadPercent  { get => _load;      set { if (SetProperty(ref _load, value)) OnPropertyChanged(nameof(LoadText)); } }
-    private double? _temp;     public double? TempC       { get => _temp;      set { if (SetProperty(ref _temp, value)) { OnPropertyChanged(nameof(TempText)); OnPropertyChanged(nameof(TempSeverity)); } } }
-    private double? _hotSpot;  public double? HotSpotC    { get => _hotSpot;   set { if (SetProperty(ref _hotSpot, value)) OnPropertyChanged(nameof(HotSpotText)); } }
-    private double? _vramTemp; public double? VramTempC   { get => _vramTemp;  set { if (SetProperty(ref _vramTemp, value)) OnPropertyChanged(nameof(VramTempText)); } }
-    private double _fan;       public double FanPercent   { get => _fan;       set { if (SetProperty(ref _fan, value)) OnPropertyChanged(nameof(FanText)); } }
-    private double _vramUsed;  public double VramUsedMB   { get => _vramUsed;  set { if (SetProperty(ref _vramUsed, value)) OnPropertyChanged(nameof(VramText)); } }
-    private double _vramTotal; public double VramTotalMB  { get => _vramTotal; set { if (SetProperty(ref _vramTotal, value)) OnPropertyChanged(nameof(VramText)); } }
-    private double _power;     public double PowerW       { get => _power;     set { if (SetProperty(ref _power, value)) OnPropertyChanged(nameof(PowerText)); } }
+    private double _coreClock; public double CoreClockMHz { get => _published is null ? _coreClock : CaptureObservation().CoreClockMhz ?? 0; set { if (SetProperty(ref _coreClock, value)) OnPropertyChanged(nameof(CoreClockText)); } }
+    private double _memClock;  public double MemClockMHz  { get => _published is null ? _memClock : CaptureObservation().MemoryClockMhz ?? 0;  set { if (SetProperty(ref _memClock, value)) OnPropertyChanged(nameof(MemClockText)); } }
+    private double _load;      public double LoadPercent  { get => _published is null ? _load : CaptureObservation().LoadPercent ?? 0;      set { if (SetProperty(ref _load, value)) { OnPropertyChanged(nameof(LoadText)); OnPropertyChanged(nameof(LoadValue)); OnPropertyChanged(nameof(HasLoad)); } } }
+    private double? _temp;     public double? TempC       { get => _published is null ? _temp : CaptureObservation().TemperatureC;      set { if (SetProperty(ref _temp, value)) { OnPropertyChanged(nameof(TempText)); OnPropertyChanged(nameof(TempSeverity)); } } }
+    private double? _hotSpot;  public double? HotSpotC    { get => _published is null ? _hotSpot : CaptureObservation().HotSpotC;   set { if (SetProperty(ref _hotSpot, value)) OnPropertyChanged(nameof(HotSpotText)); } }
+    private double? _vramTemp; public double? VramTempC   { get => _published is null ? _vramTemp : CaptureObservation().VramTemperatureC;  set { if (SetProperty(ref _vramTemp, value)) OnPropertyChanged(nameof(VramTempText)); } }
+    private double _fan;       public double FanPercent   { get => _published is null ? _fan : CaptureObservation().FanPercent ?? 0;       set { if (SetProperty(ref _fan, value)) OnPropertyChanged(nameof(FanText)); } }
+    private double _vramUsed;  public double VramUsedMB   { get => _published is null ? _vramUsed : CaptureObservation().UsedMb ?? 0;  set { if (SetProperty(ref _vramUsed, value)) OnPropertyChanged(nameof(VramText)); } }
+    private double _vramTotal; public double VramTotalMB  { get => _published is null ? _vramTotal : CaptureObservation().TotalMb ?? 0; set { if (SetProperty(ref _vramTotal, value)) OnPropertyChanged(nameof(VramText)); } }
+    private double _power;     public double PowerW       { get => _published is null ? _power : CaptureObservation().PowerW ?? 0;     set { if (SetProperty(ref _power, value)) OnPropertyChanged(nameof(PowerText)); } }
 
-    public string CoreClockText => _coreClock > 0 ? $"{_coreClock:0} MHz" : "—";
-    public string MemClockText  => _memClock > 0 ? $"{_memClock:0} MHz" : "—";
-    public string LoadText => $"{_load:0} %";
-    public string TempText => _temp.HasValue ? $"{_temp:0} °C" : "—";
-    public string HotSpotText => _hotSpot.HasValue ? $"{_hotSpot:0} °C" : "—";
-    public string VramTempText => _vramTemp.HasValue ? $"{_vramTemp:0} °C" : "—";
-    public string FanText  => _fan > 0 ? $"{_fan:0} %" : "—";
-    public string PowerText => _power > 0 ? $"{_power:0.#} W" : "—";
-    public string VramText => _vramTotal > 0 ? $"{_vramUsed:0} / {_vramTotal:0} MB" : (_vramUsed > 0 ? $"{_vramUsed:0} MB" : "—");
-    public Severity TempSeverity => Health.Gpu(_temp);
+    public string CoreClockText => CaptureObservation().CoreClockText;
+    public string MemClockText => CaptureObservation().MemClockText;
+    public string LoadText => CaptureObservation().LoadText;
+    public string TempText => CaptureObservation().TempText;
+    public string HotSpotText => CaptureObservation().HotSpotText;
+    public string VramTempText => CaptureObservation().VramTempText;
+    public string FanText => CaptureObservation().FanText;
+    public string PowerText => CaptureObservation().PowerText;
+    public string VramText => CaptureObservation().VramText;
+    public Severity TempSeverity => Health.Gpu(CaptureObservation().TemperatureC);
     public Brand Brand => Brands.Resolve(Name, VendorText);
 }
 
