@@ -9,13 +9,14 @@ namespace XinSpect;
 /// <summary>風扇曲線上的一個控制點（溫度 → 輸出百分比）。</summary>
 public sealed class FanCurvePoint : ObservableObject
 {
-    private double _temp;
+    private double _temp = FanCurve.TempMin;
     /// <summary>觸發溫度（°C），夾在 <see cref="FanCurve.TempMin"/>–<see cref="FanCurve.TempMax"/>。</summary>
     public double TempC
     {
         get => _temp;
         set
         {
+            if (!double.IsFinite(value)) return;
             if (SetProperty(ref _temp, Math.Clamp(Math.Round(value), FanCurve.TempMin, FanCurve.TempMax)))
                 OnPropertyChanged(nameof(Label));
         }
@@ -28,6 +29,7 @@ public sealed class FanCurvePoint : ObservableObject
         get => _pct;
         set
         {
+            if (!double.IsFinite(value)) return;
             if (SetProperty(ref _pct, Math.Clamp(Math.Round(value), 0, 100)))
                 OnPropertyChanged(nameof(Label));
         }
@@ -36,7 +38,12 @@ public sealed class FanCurvePoint : ObservableObject
     public string Label => $"{_temp:0} °C → {_pct:0} %";
 
     public FanCurvePoint() { }
-    public FanCurvePoint(double tempC, double percent) { TempC = tempC; Percent = percent; }
+    public FanCurvePoint(double tempC, double percent)
+    {
+        if (!double.IsFinite(tempC)) throw new ArgumentOutOfRangeException(nameof(tempC));
+        if (!double.IsFinite(percent)) throw new ArgumentOutOfRangeException(nameof(percent));
+        TempC = tempC; Percent = percent;
+    }
 }
 
 /// <summary>曲線的溫度來源。</summary>
@@ -81,6 +88,7 @@ public sealed class FanCurve : ObservableObject
         get => _src;
         set
         {
+            if (value is not (FanCurveSource.Cpu or FanCurveSource.Gpu or FanCurveSource.Hotter)) return;
             if (SetProperty(ref _src, value))
             {
                 OnPropertyChanged(nameof(SourceIndex));
@@ -124,7 +132,7 @@ public sealed class FanCurve : ObservableObject
     public double Hysteresis
     {
         get => _hys;
-        set => SetProperty(ref _hys, Math.Clamp(Math.Round(value), 0, 15));
+        set { if (double.IsFinite(value)) SetProperty(ref _hys, Math.Clamp(Math.Round(value), 0, 15)); }
     }
 
     /// <summary>控制點；以溫度遞增排列，至少兩點。</summary>
@@ -174,6 +182,7 @@ public sealed class FanCurve : ObservableObject
     /// </summary>
     public double Evaluate(double tempC)
     {
+        if (!double.IsFinite(tempC)) return double.NaN;
         if (Points.Count == 0) return 0;
         if (Points.Count == 1) return Points[0].Percent;
 
@@ -199,8 +208,11 @@ public sealed class FanCurve : ObservableObject
     /// <summary>以一組 (溫度, 輸出) 取代全部控制點。</summary>
     public void SetPoints(IEnumerable<(double T, double P)> pts)
     {
+        var values = pts.ToArray();
+        if (values.Length == 0 || values.Any(x => !double.IsFinite(x.T) || !double.IsFinite(x.P)))
+            throw new ArgumentException("曲線控制點必須非空且包含有限數值。", nameof(pts));
         Points.Clear();
-        foreach (var (t, p) in pts.OrderBy(x => x.T)) Points.Add(new FanCurvePoint(t, p));
+        foreach (var (t, p) in values.OrderBy(x => x.T)) Points.Add(new FanCurvePoint(t, p));
         if (Points.Count < 2) Points.Add(new FanCurvePoint(TempMax, 100));
     }
 
@@ -384,7 +396,21 @@ public sealed class FanCurveService : ObservableObject
             active++;
 
             double target = c.Evaluate(temp);
+            if (!double.IsFinite(target))
+            {
+                RestoreOnce(fan, "曲線輸出無效");
+                writeFailures++;
+                continue;
+            }
             if (!_allowStop) target = Math.Max(target, 20);
+            // Check metadata even when hysteresis would suppress the next write.
+            if (!fan.TryGetManualRange(_allowStop ? 0 : 20, out double min, out double max))
+            {
+                RestoreOnce(fan, "控制器輸出範圍或最低限制無效");
+                writeFailures++;
+                continue;
+            }
+            target = Math.Clamp(target, min, max);
 
             bool first = !_applied.TryGetValue(c.Key, out double prev);
             if (!first)
@@ -398,9 +424,10 @@ public sealed class FanCurveService : ObservableObject
             bool alreadyOwned = !_owned.Add(fan);
             try
             {
-                if (!fan.ApplyManual(Math.Clamp(target, fan.MinValue, fan.MaxValue)))
+                if (!fan.ApplyManual(target, _allowStop ? 0 : 20))
                 {
                     if (!alreadyOwned) _owned.Remove(fan);
+                    else RestoreOnce(fan, "手動輸出已拒絕");
                     writeFailures++;
                     continue;
                 }
@@ -578,10 +605,13 @@ public sealed class FanCurveService : ObservableObject
 
     private static void Restore(FanCurve c, Row r)
     {
-        c.Enabled = r.On;
+        bool valid = r.Src is >= 0 and <= 2 && double.IsFinite(r.Hys)
+            && r.T is { Length: >= 2 } && r.P is { Length: >= 2 }
+            && r.T.Length == r.P.Length && r.T.All(double.IsFinite) && r.P.All(double.IsFinite);
+        c.Enabled = valid && r.On;
         c.SourceIndex = Math.Clamp(r.Src, 0, 2);
         c.Hysteresis = r.Hys;
-        if (r.T is { Length: >= 2 } t && r.P is { Length: >= 2 } p)
+        if (valid && r.T is { } t && r.P is { } p)
             c.SetPoints(t.Zip(p).Select(z => (z.First, z.Second)));
         else
             c.LoadPreset(1);

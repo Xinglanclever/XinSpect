@@ -51,16 +51,26 @@ public sealed class FanControlRow : ObservableObject
     public double SetPoint
     {
         get => _setPoint;
-        set => SetProperty(ref _setPoint, System.Math.Clamp(value, 0, 100));
+        set { if (double.IsFinite(value)) SetProperty(ref _setPoint, System.Math.Clamp(value, 0, 100)); }
     }
 
     private bool _manual;
-    public bool IsManual
+    public bool IsManual => _manual;
+    private bool _controlModeKnown;
+    /// <summary>是否有成功送出的模式指令；不是風扇或 BIOS 的獨立回讀確認。</summary>
+    public bool IsControlModeKnown
     {
-        get => _manual;
-        private set { if (SetProperty(ref _manual, value)) OnPropertyChanged(nameof(ModeText)); }
+        get => _controlModeKnown;
+        private set { if (SetProperty(ref _controlModeKnown, value)) OnPropertyChanged(nameof(ModeText)); }
     }
-    public string ModeText => _manual ? "手動" : "自動（BIOS）";
+    public string ModeText => !_controlModeKnown ? "控制模式未確認" : _manual ? "手動" : "自動（BIOS）";
+
+    private string _controlError = "";
+    public string ControlError
+    {
+        get => _controlError;
+        private set => SetProperty(ref _controlError, value);
+    }
 
     /// <summary>每秒由 SensorService.Publish 呼叫，更新目前輸出%與轉速。</summary>
     internal void Tick()
@@ -72,20 +82,77 @@ public sealed class FanControlRow : ObservableObject
         OnPropertyChanged(nameof(RpmText));
     }
 
-    /// <summary>套用手動轉速（%）；value 由呼叫端夾在安全下限與 100 之間。真實寫入硬體。</summary>
-    public bool ApplyManual(double value)
+    /// <summary>套用有限的手動百分比，另驗證控制器範圍；拒絕時不寫硬體。</summary>
+    public bool ApplyManual(double value) => ApplyManual(value, minimumOutput: 0);
+
+    internal bool ApplyManual(double value, double minimumOutput)
     {
         if (!WriteGate.TryAuthorizeHardwareWrite($"風扇 {Location}/{Name}", nameof(FanControlRow), $"手動輸出 {value:0}%"))
+        {
+            ControlError = "高風險硬體寫入未啟用，手動輸出未執行";
             return false;
-        _control.SetSoftware((float)System.Math.Clamp(value, 0, 100));
-        IsManual = true;
+        }
+        if (!double.IsFinite(value))
+            return RejectControl("手動輸出必須是有限的百分比，未執行");
+        if (!TryGetManualRange(minimumOutput, out double min, out double max)) return false;
+        if (!WriteGate.TryAuthorizeHardwareWrite($"風扇 {Location}/{Name}", nameof(FanControlRow), $"手動輸出 {value:0}%"))
+        {
+            ControlError = "高風險硬體寫入已撤回，手動輸出未執行";
+            return false;
+        }
+        try { _control.SetSoftware((float)System.Math.Clamp(value, min, max)); }
+        catch (Exception ex)
+        {
+            IsControlModeKnown = false;
+            ControlError = $"手動輸出失敗（{ex.GetType().Name}），硬體狀態未確認";
+            throw;
+        }
+        SetControlMode(manual: true);
         return true;
+    }
+
+    private void SetControlMode(bool manual)
+    {
+        bool knownChanged = !_controlModeKnown, modeChanged = _manual != manual;
+        // Publish all fields before callbacks; a restorative callback must not be overwritten.
+        _controlModeKnown = true;
+        _manual = manual;
+        ControlError = "";
+        if (knownChanged) OnPropertyChanged(nameof(IsControlModeKnown));
+        if (modeChanged) OnPropertyChanged(nameof(IsManual));
+        if (knownChanged || modeChanged) OnPropertyChanged(nameof(ModeText));
+    }
+
+    internal bool TryGetManualRange(double minimumOutput, out double min, out double max)
+    {
+        min = max = 0;
+        if (!double.IsFinite(minimumOutput) || minimumOutput < 0 || minimumOutput > 100)
+            return RejectControl("最低輸出限制必須是有限的百分比，未執行");
+        try { min = MinValue; max = MaxValue; }
+        catch (Exception ex) { return RejectControl($"控制器輸出範圍讀取失敗（{ex.GetType().Name}），未執行"); }
+        if (!double.IsFinite(min) || !double.IsFinite(max) || min < 0 || max > 100 || min > max)
+            return RejectControl("控制器輸出範圍無效，未執行");
+        min = System.Math.Max(min, minimumOutput);
+        return min <= max || RejectControl("控制器無法滿足最低輸出限制，未執行");
+    }
+
+    private bool RejectControl(string reason)
+    {
+        ControlError = reason;
+        WriteGate.Record($"風扇 {Location}/{Name}", nameof(FanControlRow), reason, succeeded: false);
+        return false;
     }
 
     /// <summary>還原為 BIOS／自動控制。</summary>
     public void RestoreAuto()
     {
-        _control.SetDefault();
-        IsManual = false;
+        try { _control.SetDefault(); }
+        catch (Exception ex)
+        {
+            IsControlModeKnown = false;
+            ControlError = $"自動還原失敗（{ex.GetType().Name}），硬體狀態未確認";
+            throw;
+        }
+        SetControlMode(manual: false);
     }
 }

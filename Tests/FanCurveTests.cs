@@ -170,6 +170,180 @@ public sealed class FanCurveControlRecoveryTests
         Assert.True(rig.Fan.IsManual);
     }
 
+    [Theory]
+    [InlineData(double.NaN)] [InlineData(double.PositiveInfinity)] [InlineData(double.NegativeInfinity)]
+    public void NonFiniteCurveEditsCannotReplaceValidConfiguration(double invalid)
+    {
+        var point = new FanCurvePoint(60, 55); var curve = new FanCurve(); curve.LoadPreset(1); int changed = 0;
+        curve.Changed += () => changed++;
+        point.TempC = invalid; point.Percent = invalid; curve.Hysteresis = invalid;
+        Assert.Equal(60, point.TempC); Assert.Equal(55, point.Percent); Assert.Equal(3, curve.Hysteresis); Assert.Equal(0, changed);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new FanCurvePoint(invalid, 50));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new FanCurvePoint(50, invalid));
+        Assert.True(double.IsNaN(curve.Evaluate(invalid)));
+        Assert.Equal(FanCurve.TempMin, new FanCurvePoint().TempC);
+    }
+
+    [Theory]
+    [InlineData("temperature")] [InlineData("percent")] [InlineData("empty")]
+    public void InvalidPointReplacementLeavesThePreviousCurveIntact(string mode)
+    {
+        var curve = new FanCurve(); curve.LoadPreset(1); var original = curve.Points.ToArray(); int changed = 0;
+        curve.Changed += () => changed++;
+        (double T, double P)[] bad = mode == "empty" ? []
+            : mode == "temperature" ? [(30, 20), (double.NaN, 100)] : [(30, 20), (90, double.PositiveInfinity)];
+        Assert.Throws<ArgumentException>(() => curve.SetPoints(bad));
+        Assert.Equal(original, curve.Points.ToArray()); Assert.Equal(0, changed);
+    }
+
+    [Theory]
+    [InlineData(-1)] [InlineData(3)] [InlineData(int.MaxValue)]
+    public void InvalidSourceEnumCannotBreakTheSourceLabel(int invalid)
+    {
+        var curve = new FanCurve { Source = FanCurveSource.Gpu }; curve.Source = (FanCurveSource)invalid;
+        Assert.Equal(FanCurveSource.Gpu, curve.Source); Assert.Equal(FanCurve.SourceNames[1], curve.SourceText);
+    }
+
+    [Theory]
+    [InlineData(double.NaN)] [InlineData(double.PositiveInfinity)] [InlineData(double.NegativeInfinity)]
+    public void NonFiniteManualRequestsNeverReachTheControl(double invalid)
+    {
+        using var rig = new Fixture(); rig.Fan.SetPoint = 66; rig.Fan.SetPoint = invalid;
+        Assert.Equal(66, rig.Fan.SetPoint); Assert.False(rig.Fan.ApplyManual(invalid)); Assert.Empty(rig.Control.Software);
+        Assert.False(rig.Fan.IsControlModeKnown); Assert.Contains("未確認", rig.Fan.ModeText);
+        Assert.Contains("有限", rig.Fan.ControlError); Assert.False(Assert.Single(WriteGate.Session).Succeeded);
+    }
+
+    [Theory]
+    [InlineData(float.NaN, 100f)] [InlineData(0f, float.NaN)]
+    [InlineData(float.PositiveInfinity, 100f)] [InlineData(0f, float.PositiveInfinity)]
+    [InlineData(float.NegativeInfinity, 100f)] [InlineData(-1f, 100f)]
+    [InlineData(0f, 101f)] [InlineData(80f, 20f)]
+    public void InvalidNativeRangesRejectManualWritesWithoutInventingAControlMode(float min, float max)
+    {
+        using var rig = new Fixture(); rig.Control.Minimum = min; rig.Control.Maximum = max;
+        Assert.False(rig.Fan.ApplyManual(50)); Assert.Empty(rig.Control.Software); Assert.Equal(0, rig.Control.DefaultCalls);
+        Assert.Contains("範圍無效", rig.Fan.ControlError); Assert.False(rig.Fan.IsControlModeKnown);
+    }
+
+    [Fact]
+    public void ThrowingNativeRangeGetterIsARejectionBeforeAnyOutputWrite()
+    {
+        using var rig = new Fixture(); rig.Control.FailRange = true;
+        Assert.False(rig.Fan.ApplyManual(50)); Assert.Empty(rig.Control.Software);
+        Assert.Contains("範圍讀取失敗", rig.Fan.ControlError); Assert.Equal(0, rig.Control.DefaultCalls);
+    }
+
+    [Fact]
+    public void RevocationDuringRangeReadRejectsTheNativeWriteAtItsBoundary()
+    {
+        using var rig = new Fixture(); rig.Control.AfterRange = () => rig.Settings.AdvancedDiagnosticsEnabled = false;
+        Assert.False(rig.Fan.ApplyManual(50)); Assert.Empty(rig.Control.Software); Assert.Equal(0, rig.Control.DefaultCalls);
+        Assert.Contains("已撤回", rig.Fan.ControlError); Assert.False(HardwareOperationGate.CanWriteHardware);
+    }
+
+    [Theory]
+    [InlineData(30f, 80f, -10d, 30f)] [InlineData(30f, 80f, 1000d, 80f)]
+    [InlineData(50f, 50f, 0d, 50f)] [InlineData(0f, 100f, 0d, 0f)]
+    public void FiniteRequestsRespectTheControllersInclusiveRange(float min, float max, double requested, float expected)
+    {
+        using var rig = new Fixture(); rig.Control.Minimum = min; rig.Control.Maximum = max;
+        Assert.True(rig.Fan.ApplyManual(requested)); Assert.Equal(expected, Assert.Single(rig.Control.Software));
+        Assert.True(rig.Fan.IsControlModeKnown); Assert.True(rig.Fan.IsManual); Assert.Empty(rig.Fan.ControlError);
+    }
+
+    [Theory]
+    [InlineData("nan")] [InlineData("floor")] [InlineData("inverted")] [InlineData("throw")]
+    public void InvalidatedControllerRangeRestoresOwnedFanEvenWhenTheTargetIsUnchanged(string mode)
+    {
+        using var rig = new Fixture(); rig.Service.Tick(rig.Provider.Live);
+        switch (mode)
+        {
+            case "nan": rig.Control.Minimum = float.NaN; break;
+            case "floor": rig.Control.Maximum = 10; break;
+            case "inverted": rig.Control.Minimum = 80; rig.Control.Maximum = 30; break;
+            case "throw": rig.Control.FailRange = true; break;
+        }
+        rig.Service.Tick(rig.Provider.Live);
+        Assert.Single(rig.Control.Software); Assert.Equal(1, rig.Control.DefaultCalls); Assert.False(rig.Fan.IsManual);
+        Assert.Contains("手動輸出失敗", rig.Service.StatusText);
+        rig.Control.Minimum = 0; rig.Control.Maximum = 100; rig.Control.FailRange = false;
+        rig.Service.Tick(rig.Provider.Live); Assert.True(rig.Fan.IsManual); Assert.Equal(2, rig.Control.Software.Count);
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void MinimumOutputCannotBeClampedBelowTwentyWithoutExplicitStopPermission(bool allowStop)
+    {
+        using var rig = new Fixture(); rig.Control.Maximum = 10; rig.Curve.SetPoints([(20, 0), (100, 0)]);
+        rig.Service.AllowStop = allowStop; rig.Service.Tick(rig.Provider.Live);
+        if (allowStop) Assert.Equal(0f, Assert.Single(rig.Control.Software));
+        else { Assert.Empty(rig.Control.Software); Assert.Contains("最低輸出", rig.Fan.ControlError); }
+    }
+
+    [Theory]
+    [InlineData("software")] [InlineData("default")]
+    public void NativeCommandFailureMarksTheModeUnknownUntilAnotherCommandSucceeds(string operation)
+    {
+        using var rig = new Fixture(); Assert.True(rig.Fan.ApplyManual(55));
+        if (operation == "software")
+        {
+            rig.Control.FailSoftware = true; Assert.Throws<IOException>(() => rig.Fan.ApplyManual(60));
+        }
+        else
+        {
+            rig.Control.FailDefault = true; Assert.Throws<IOException>(rig.Fan.RestoreAuto);
+        }
+        Assert.False(rig.Fan.IsControlModeKnown); Assert.Contains("未確認", rig.Fan.ModeText); Assert.Contains("IOException", rig.Fan.ControlError);
+        rig.Control.FailSoftware = false; rig.Control.FailDefault = false; rig.Fan.RestoreAuto();
+        Assert.True(rig.Fan.IsControlModeKnown); Assert.False(rig.Fan.IsManual); Assert.Empty(rig.Fan.ControlError);
+    }
+
+    [Theory]
+    [InlineData("source")] [InlineData("mismatch")] [InlineData("short")] [InlineData("missing")]
+    public void InvalidPersistedCurveCannotSilentlyEnableAFallbackOutput(string mode)
+    {
+        using var rig = new Fixture();
+        var payload = new { AllowStop = true, Curves = new[] { new { Key = rig.Curve.Key, On = true,
+            Src = mode == "source" ? 99 : 1, Hys = 3,
+            T = mode == "missing" ? null : mode == "short" ? new double[] { 30 } : [30, 90],
+            P = mode == "mismatch" ? new double[] { 20, 50, 100 } : new double[] { 20, 100 } } } };
+        File.WriteAllText(Path.Combine(rig.Folder, "fancurves.json"), JsonSerializer.Serialize(payload));
+        var restored = new FanCurveService(rig.Folder); restored.Attach([rig.Fan]); restored.Tick(rig.Provider.Live);
+        Assert.False(Assert.Single(restored.Curves).Enabled); Assert.Empty(rig.Control.Software); Assert.Equal(0, rig.Control.DefaultCalls);
+    }
+
+    [Fact]
+    public void ClampedCurveTargetsAreCachedWithoutRepeatedUnchangedWrites()
+    {
+        using var rig = new Fixture(); rig.Control.Minimum = 60; rig.Control.Maximum = 80; rig.Curve.Hysteresis = 0;
+        rig.Service.Tick(rig.Provider.Live); rig.Service.Tick(rig.Provider.Live);
+        Assert.Equal(60f, Assert.Single(rig.Control.Software));
+    }
+
+    [Fact]
+    public void ModeKnownNotificationCannotOverwriteAnInnerSuccessfulRestore()
+    {
+        using var rig = new Fixture(); bool restored = false;
+        rig.Fan.PropertyChanged += (_, e) =>
+        {
+            if (restored || e.PropertyName != nameof(FanControlRow.IsControlModeKnown) || !rig.Fan.IsManual) return;
+            restored = true; rig.Service.DisableAll();
+        };
+        rig.Service.Tick(rig.Provider.Live); Assert.True(restored); Assert.False(rig.Fan.IsManual);
+        Assert.True(rig.Fan.IsControlModeKnown); Assert.Single(rig.Control.Software); Assert.Equal(1, rig.Control.DefaultCalls);
+        rig.Service.Tick(rig.Provider.Live); Assert.Equal(1, rig.Control.DefaultCalls); Assert.False(rig.Fan.IsManual);
+    }
+
+    [Theory]
+    [InlineData(FanCurveSource.Cpu, false)] [InlineData(FanCurveSource.Hotter, true)]
+    public void SourceSelectionRetainsOnlyTheExplicitHotterSingleSourceFallback(FanCurveSource source, bool writes)
+    {
+        using var rig = new Fixture(); rig.Curve.Source = source; rig.Service.Tick(rig.Provider.Live);
+        Assert.Equal(writes ? 1 : 0, rig.Control.Software.Count);
+        if (!writes) Assert.True(double.IsNaN(rig.Curve.LiveTempC));
+    }
+
     private sealed class Fixture : IDisposable
     {
         private readonly string _folder = Path.Combine(Path.GetTempPath(), "XinSpectFakeFan_" + Guid.NewGuid().ToString("N"));
@@ -178,6 +352,7 @@ public sealed class FanCurveControlRecoveryTests
         public readonly FanCurveService Service;
         public readonly FanControlRow Fan;
         public readonly FanProxy Control;
+        public string Folder => _folder;
         public FanCurve Curve => Assert.Single(Service.Curves);
         public Fixture()
         {
@@ -200,13 +375,17 @@ public sealed class FanCurveControlRecoveryTests
     {
         public readonly List<float> Software = [];
         public int DefaultCalls;
-        public bool FailDefault, FailSoftware;
+        public bool FailDefault, FailSoftware, FailRange;
+        public float Minimum = 0, Maximum = 100;
+        public Action? AfterRange;
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
             switch (method!.Name)
             {
                 case "get_Name": return "Injected fan"; case "get_SensorType": return SensorType.Control;
-                case "get_Value": return (float?)50; case "get_MinSoftwareValue": return 0f; case "get_MaxSoftwareValue": return 100f;
+                case "get_Value": return (float?)50;
+                case "get_MinSoftwareValue": if (FailRange) throw new IOException("Injected range read failure"); return Minimum;
+                case "get_MaxSoftwareValue": if (FailRange) throw new IOException("Injected range read failure"); AfterRange?.Invoke(); return Maximum;
                 case "SetSoftware": Software.Add((float)args![0]!); if (FailSoftware) throw new IOException("Injected partial manual failure"); return null;
                 case "SetDefault": DefaultCalls++; if (FailDefault) throw new IOException("Injected default failure"); return null;
                 default: return method.ReturnType == typeof(void) || !method.ReturnType.IsValueType ? null : Activator.CreateInstance(method.ReturnType);
