@@ -1,5 +1,8 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Management;
+using System.Runtime.InteropServices;
+using System.Security;
 
 namespace XinSpect;
 
@@ -8,6 +11,14 @@ namespace XinSpect;
 /// </summary>
 public sealed class SataAnalysisService : ObservableObject
 {
+    private readonly Func<Task<SataScanResult>> _scan;
+    private int _refreshing;
+    internal const int MaximumRowsPerSource = 4096;
+    internal static readonly TimeSpan SourceBudget = TimeSpan.FromSeconds(5);
+
+    public SataAnalysisService() : this(() => Task.Run(ScanAll)) { }
+    internal SataAnalysisService(Func<Task<SataScanResult>> scan) => _scan = scan ?? throw new ArgumentNullException(nameof(scan));
+
     public ObservableCollection<SataControllerRow> Controllers { get; } = [];
     public ObservableCollection<SataDriveRow> Drives { get; } = [];
 
@@ -21,33 +32,38 @@ public sealed class SataAnalysisService : ObservableObject
     private string _summary = "—";
     public string Summary { get => _summary; private set => SetProperty(ref _summary, value); }
 
-    public void Refresh()
-    {
-        if (_loading) return;
-        _ = RefreshAsync();
-    }
+    public void Refresh() => _ = RefreshAsync();
 
-    private async Task RefreshAsync()
+    internal async Task RefreshAsync()
     {
-        IsLoading = true;
-        Status = "查詢 SATA 控制器與磁碟中…";
-        Controllers.Clear();
-        Drives.Clear();
-        Summary = "—";
+        // Acquire before notifications: a bound callback may try to refresh again.
+        if (Interlocked.CompareExchange(ref _refreshing, 1, 0) != 0) return;
         try
         {
-            var (summary, ctrls, drives) = await Task.Run(ScanAll);
-            foreach (var c in ctrls) Controllers.Add(c);
-            foreach (var d in drives) Drives.Add(d);
-            Summary = summary;
-            Status = "盤點完成；連線與能力仍未確認。";
+            IsLoading = true;
+            Controllers.Clear();
+            Drives.Clear();
+            Summary = "—";
+            Status = "查詢 SATA 控制器與磁碟中…同步 WMI 可能阻塞；沒有硬取消保證。";
+            var result = await _scan();
+            foreach (var c in result.Controllers) Controllers.Add(c);
+            foreach (var d in result.Drives) Drives.Add(d);
+            Summary = result.Summary;
+            Status = result.Status;
         }
         catch (Exception ex)
         {
-            Summary = "無法讀取：" + ex.Message;
-            Status = "讀取失敗。";
+            Controllers.Clear();
+            Drives.Clear();
+            var failure = FailedStage("SATA 掃描", 0, ex);
+            Summary = "本次盤點無法完成；未保留上次結果，也不能據此判定沒有 SATA 硬體。";
+            Status = failure.Text;
         }
-        finally { IsLoading = false; }
+        finally
+        {
+            try { IsLoading = false; }
+            finally { Interlocked.Exchange(ref _refreshing, 0); }
+        }
     }
 
     // ── 速度參考（靜態資料） ──
@@ -59,73 +75,71 @@ public sealed class SataAnalysisService : ObservableObject
     ];
 
     // ── 掃描邏輯 ──
-    private static (string Summary, List<SataControllerRow> Ctrls, List<SataDriveRow> Drives) ScanAll()
+    private static SataScanResult ScanAll() => ScanAll(ReadControllers, ReadSataDiskNames, ReadDrives);
+
+    // The production path and injected regressions use the same independent stages.
+    internal static SataScanResult ScanAll(Action<Action<SataControllerRow>> readControllers,
+        Action<Action<string>> readSataNames, Action<IReadOnlySet<string>, Action<SataDriveRow>> readDrives)
     {
-        var ctrls  = new List<SataControllerRow>();
-        var drives = new List<SataDriveRow>();
+        List<SataControllerRow> controllers = [];
+        List<string> names = [];
+        List<SataDriveRow> drives = [];
+        var controllerStage = ReadStage("Win32_PnPEntity", readControllers, controllers);
+        var storageStage = ReadStage("MSFT_PhysicalDisk", readSataNames, names);
+        var sataNames = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
+        var diskStage = ReadStage<SataDriveRow>("Win32_DiskDrive", observe => readDrives(sataNames, observe), drives);
+        return new(controllers.ToArray(), drives.ToArray(), [controllerStage, storageStage, diskStage]);
+    }
 
-        // 1) AHCI / SATA 控制器。
-        //    Win32_IDEController 是舊類別，Win10 以後幾乎恆為空（本機實測 0 筆）。
-        //    PnP 類別也不只一種：本機的「Standard SATA AHCI Controller」是 HDC，
-        //    某些平台掛在 SCSIAdapter 下——兩個都查才不會漏。
-        using (var s = new ManagementObjectSearcher("root\\CIMV2",
+    private static SataScanStage ReadStage<T>(string source, Action<Action<T>> read, List<T> observed)
+    {
+        try
+        {
+            read(observed.Add);
+            return new(source, FactAvailability.Present, observed.Count, "本次列舉完成");
+        }
+        catch (Exception ex) { return FailedStage(source, observed.Count, ex); }
+    }
+
+    private static SataScanStage FailedStage(string source, int observed, Exception error)
+    {
+        bool denied = error is UnauthorizedAccessException or SecurityException
+            || error is ManagementException { ErrorCode: ManagementStatus.AccessDenied }
+            || error is COMException { HResult: unchecked((int)0x80070005) };
+        return error is SataEnumerationLimitException limit
+            ? new(source, FactAvailability.Unknown, observed, limit.RowLimit ? "達本次4096列合作式上限；範圍不完整" : "達本次5秒合作式預算；範圍不完整")
+            : new(source, denied ? FactAvailability.InsufficientPrivilege : FactAvailability.ReadError, observed,
+                denied ? "存取被拒；範圍不完整" : error is TimeoutException ? "查詢回報逾時；範圍不完整" : "讀取或清理失敗；範圍不完整");
+    }
+
+    private static void ReadControllers(Action<SataControllerRow> observe)
+    {
+        ReadWmi("root\\CIMV2",
             "SELECT Name, Manufacturer, PNPDeviceID, Status FROM Win32_PnPEntity " +
-            "WHERE PNPClass='HDC' OR PNPClass='SCSIAdapter'"))
+            "WHERE PNPClass='HDC' OR PNPClass='SCSIAdapter'", o =>
         {
-            foreach (ManagementObject o in s.Get())
-            {
-                using (o)
-                {
-                    var name = (o["Name"] as string)?.Trim() ?? "";
-                    if (name.Length == 0) continue;
+            var name = (o["Name"] as string)?.Trim() ?? "";
+            if (name.Length == 0 || !(name.Contains("AHCI", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("SATA", StringComparison.OrdinalIgnoreCase))) return;
+            observe(ProjectController(name, (o["Manufacturer"] as string)?.Trim() ?? "",
+                (o["PNPDeviceID"] as string) ?? "", (o["Status"] as string) ?? ""));
+        });
+    }
 
-                    bool isAhci = name.Contains("AHCI", StringComparison.OrdinalIgnoreCase)
-                               || name.Contains("SATA", StringComparison.OrdinalIgnoreCase);
-                    // NVMe 控制器同樣掛在 SCSIAdapter 下，這一頁只談 SATA/AHCI
-                    if (!isAhci) continue;
-
-                    var pnp = (o["PNPDeviceID"] as string) ?? "";
-                    ctrls.Add(ProjectController(name, (o["Manufacturer"] as string)?.Trim() ?? "",
-                        pnp, (o["Status"] as string) ?? ""));
-                }
-            }
-        }
-
-        // 2) SATA 磁碟：先用 MSFT_PhysicalDisk 的 BusType 標出哪些是 SATA（11），
-        //    再與 Win32_DiskDrive 對應。舊寫法用 InterfaceType='IDE' 篩選，
-        //    SATA 碟在 AHCI 模式下多回報為 SCSI，NVMe 更是另一種，會整個漏掉。
-        var sataNames = ReadSataDiskNames();
-
-        using (var s = new ManagementObjectSearcher("root\\CIMV2",
-            "SELECT Model, SerialNumber, FirmwareRevision, Size, MediaType, PNPDeviceID, InterfaceType FROM Win32_DiskDrive"))
+    private static void ReadDrives(IReadOnlySet<string> sataNames, Action<SataDriveRow> observe)
+    {
+        ReadWmi("root\\CIMV2",
+            "SELECT Model, SerialNumber, FirmwareRevision, Size, MediaType, PNPDeviceID, InterfaceType FROM Win32_DiskDrive", o =>
         {
-            foreach (ManagementObject o in s.Get())
-            {
-                using (o)
-                {
-                    var model = (o["Model"] as string)?.Trim() ?? "(未知)";
-                    var iface = (o["InterfaceType"] as string)?.Trim() ?? "";
-
-                    // 只留 SATA 碟：介面是 IDE/SATA，或 MSFT_PhysicalDisk 標為 SATA 者
-                    bool isSata = iface.Equals("IDE", StringComparison.OrdinalIgnoreCase)
-                               || iface.Equals("SATA", StringComparison.OrdinalIgnoreCase)
-                               || sataNames.Contains(model);
-                    if (!isSata) continue;
-
-                    long size = Convert.ToInt64(o["Size"] ?? 0);
-                    drives.Add(ProjectDrive(model, (o["SerialNumber"] as string)?.Trim() ?? "",
-                        (o["FirmwareRevision"] as string)?.Trim() ?? "", size,
-                        (o["MediaType"] as string) ?? "", (o["PNPDeviceID"] as string) ?? "",
-                        iface, sataNames.Contains(model)));
-                }
-            }
-        }
-
-
-
-        string summary = $"本次範圍：{ctrls.Count} 個控制器名稱候選、{drives.Count} 個磁碟候選；"
-            + "WMI 名稱／介面盤點不證明實際 AHCI 模式、SATA 世代、協商速度或 NCQ 能力。";
-        return (summary, ctrls, drives);
+            var model = (o["Model"] as string)?.Trim() ?? "(未知)";
+            var iface = (o["InterfaceType"] as string)?.Trim() ?? "";
+            bool match = sataNames.Contains(model);
+            if (!(iface.Equals("IDE", StringComparison.OrdinalIgnoreCase)
+                || iface.Equals("SATA", StringComparison.OrdinalIgnoreCase) || match)) return;
+            observe(ProjectDrive(model, (o["SerialNumber"] as string)?.Trim() ?? "",
+                (o["FirmwareRevision"] as string)?.Trim() ?? "", Convert.ToInt64(o["Size"] ?? 0),
+                (o["MediaType"] as string) ?? "", (o["PNPDeviceID"] as string) ?? "", iface, match));
+        });
     }
 
     /// <summary>
@@ -133,27 +147,43 @@ public sealed class SataAnalysisService : ObservableObject
     /// Win32_DiskDrive 的 InterfaceType 在 AHCI 模式下對 SATA 碟多半回報 SCSI，
     /// 同型號不保證同一實體；跨提供者的名稱命中只作盤點線索，不填鏈路或能力值。
     /// </summary>
-    private static HashSet<string> ReadSataDiskNames()
+    private static void ReadSataDiskNames(Action<string> observe)
     {
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        try
+        ReadWmi(@"\\localhost\ROOT\Microsoft\Windows\Storage",
+            "SELECT FriendlyName, BusType FROM MSFT_PhysicalDisk", o =>
         {
-            var scope = new ManagementScope(@"\\localhost\ROOT\Microsoft\Windows\Storage");
-            scope.Connect();
-            using var s = new ManagementObjectSearcher(scope,
-                new ObjectQuery("SELECT FriendlyName, BusType FROM MSFT_PhysicalDisk"));
-            foreach (ManagementObject o in s.Get())
+            if (Convert.ToUInt16(o["BusType"] ?? 0) != 11) return;
+            var friendly = (o["FriendlyName"] as string)?.Trim();
+            if (!string.IsNullOrEmpty(friendly)) observe(friendly);
+        });
+    }
+
+    private static void ReadWmi(string scope, string query, Action<ManagementObject> visit)
+    {
+        using var searcher = new ManagementObjectSearcher(scope, query,
+            new System.Management.EnumerationOptions { Timeout = SourceBudget, Rewindable = false, BlockSize = 1 });
+        var clock = Stopwatch.StartNew();
+        using var rows = searcher.Get();
+        CheckEnumerationBudget(0, clock.Elapsed);
+        int seen = 0;
+        foreach (ManagementObject row in rows)
+        {
+            using (row)
             {
-                using (o)
-                {
-                    if (Convert.ToUInt16(o["BusType"] ?? 0) != 11) continue;
-                    var friendly = (o["FriendlyName"] as string)?.Trim();
-                    if (!string.IsNullOrEmpty(friendly)) names.Add(friendly);
-                }
+                CheckEnumerationBudget(seen, clock.Elapsed);
+                seen++;
+                visit(row);
             }
         }
-        catch (Exception ex) { Diag.Swallow("SataAnalysis.Registry", ex, "SATA 登錄值讀不到"); }
-        return names;
+        // The enumerator may have fetched the next row before the budget check; no fields are visited.
+        // Natural completion after4096 processed rows remains a completed query.
+        if (clock.Elapsed >= SourceBudget) throw new SataEnumerationLimitException(false);
+    }
+
+    internal static void CheckEnumerationBudget(int rowsRead, TimeSpan elapsed)
+    {
+        if (rowsRead >= MaximumRowsPerSource) throw new SataEnumerationLimitException(true);
+        if (elapsed >= SourceBudget) throw new SataEnumerationLimitException(false);
     }
 
     // These projections are used by ScanAll; injected tests never instantiate a WMI object.
@@ -226,3 +256,26 @@ public sealed class SataDriveRow
 }
 
 public sealed record SataSpeedRef(string Generation, string RawBandwidth, string TheoreticalMax, string PracticalMax);
+
+internal sealed class SataEnumerationLimitException(bool rowLimit) : Exception
+{
+    internal bool RowLimit { get; } = rowLimit;
+}
+
+internal sealed record SataScanStage(string Source, FactAvailability Availability, int ObservedCount, string Detail)
+{
+    internal bool Complete => Availability == FactAvailability.Present;
+    internal string Text => $"{Source}：{Detail}（本次已觀察候選 {ObservedCount} 筆）";
+}
+
+internal sealed record SataScanResult(IReadOnlyList<SataControllerRow> Controllers,
+    IReadOnlyList<SataDriveRow> Drives, IReadOnlyList<SataScanStage> Stages)
+{
+    internal bool Complete => Stages.Count == 3 && Stages.All(s => s.Complete);
+    internal string Summary => $"本次已觀察：{Controllers.Count} 個控制器名稱候選、{Drives.Count} 個磁碟候選；"
+        + $"來源列舉 {Stages.Count(s => s.Complete)}/3 完成。未列出不代表沒有 SATA 硬體；"
+        + "WMI 名稱／介面盤點不證明實際 AHCI 模式、SATA 世代、協商速度或 NCQ 能力。";
+    internal string Status => (Complete ? "本次查詢完成；僅涵蓋既有候選範圍。" : "盤點不完整；只保留本次已觀察候選。")
+        + string.Join("；", Stages.Select(s => s.Text))
+        + "。來源更新時間未知；各來源依序讀取，未保證同拍。同步 WMI 可能阻塞，合作式預算不等於硬取消。";
+}

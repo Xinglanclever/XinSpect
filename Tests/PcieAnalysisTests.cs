@@ -171,9 +171,199 @@ public sealed class SataAnalysisTruthTests
     }
 }
 
+public sealed class SataAnalysisScanTests
+{
+    private static SataControllerRow Controller(string name = "current controller") =>
+        SataAnalysisService.ProjectController(name, "fixture", "", "OK");
+    private static SataDriveRow Drive(string model = "current drive") =>
+        SataAnalysisService.ProjectDrive(model, "", "", 0, "", "", "SCSI", true);
+
+    [Theory]
+    [InlineData(0, false)] [InlineData(1, false)] [InlineData(2, false)]
+    [InlineData(0, true)] [InlineData(1, true)] [InlineData(2, true)]
+    public void FailedStageRetainsObservedPrefixAndOtherSourcesStillRun(int failedStage, bool denied)
+    {
+        List<int> calls = [];
+        void Finish(int stage)
+        {
+            calls.Add(stage);
+            if (stage == failedStage)
+            {
+                if (denied) throw new UnauthorizedAccessException("private-path-secret");
+                throw new InvalidOperationException("private-path-secret");
+            }
+        }
+        var controller = Controller(); var drive = Drive();
+        var result = SataAnalysisService.ScanAll(
+            add => { add(controller); Finish(0); },
+            add => { add("CURRENT DRIVE"); Finish(1); },
+            (names, add) => { Assert.True(names.Contains("current drive")); add(drive); Finish(2); });
+        Assert.Equal(new[] { 0, 1, 2 }, calls);
+        Assert.Same(controller, Assert.Single(result.Controllers)); Assert.Same(drive, Assert.Single(result.Drives));
+        Assert.Equal(3, result.Stages.Count); Assert.False(result.Complete);
+        for (int i = 0; i < 3; i++)
+        {
+            Assert.Equal(1, result.Stages[i].ObservedCount);
+            Assert.Equal(i == failedStage ? denied ? FactAvailability.InsufficientPrivilege : FactAvailability.ReadError : FactAvailability.Present,
+                result.Stages[i].Availability);
+        }
+        Assert.Contains("2/3", result.Summary); Assert.Contains("盤點不完整", result.Status);
+        Assert.DoesNotContain("本次查詢完成", result.Status); Assert.DoesNotContain("private-path-secret", result.Status + result.Summary);
+        Assert.Contains(result.Stages[failedStage].Source, result.Status);
+    }
+
+    [Theory]
+    [InlineData(0)] [InlineData(1)] [InlineData(2)]
+    public void FailureBeforeFirstRowCannotMasqueradeAsCompletedEmptySource(int failedStage)
+    {
+        void Fail(int stage) { if (stage == failedStage) throw new InvalidOperationException("secret"); }
+        var result = SataAnalysisService.ScanAll(
+            add => { Fail(0); add(Controller()); }, add => { Fail(1); add("current drive"); },
+            (_, add) => { Fail(2); add(Drive()); });
+        Assert.Equal(FactAvailability.ReadError, result.Stages[failedStage].Availability);
+        Assert.Equal(0, result.Stages[failedStage].ObservedCount); Assert.False(result.Complete);
+        Assert.Equal(failedStage == 0 ? 0 : 1, result.Controllers.Count);
+        Assert.Equal(failedStage == 2 ? 0 : 1, result.Drives.Count);
+        Assert.Contains("未列出不代表沒有 SATA 硬體", result.Summary);
+    }
+
+    [Theory]
+    [InlineData(unchecked((int)0x80070005), FactAvailability.InsufficientPrivilege)]
+    [InlineData(unchecked((int)0x80004005), FactAvailability.ReadError)]
+    public void ComFailureKeepsPermissionSemanticsWithoutPublishingExceptionMessage(int code, FactAvailability expected)
+    {
+        var result = SataAnalysisService.ScanAll(_ => { },
+            _ => throw new System.Runtime.InteropServices.COMException("private endpoint", code), (_, _) => { });
+        Assert.Equal(expected, result.Stages[1].Availability);
+        Assert.Contains("MSFT_PhysicalDisk", result.Status); Assert.DoesNotContain("private endpoint", result.Status);
+        Assert.False(result.Complete);
+    }
+
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public void CooperativeBudgetPreservesPrefixAndDoesNotClaimHardCancellation(bool rowLimit)
+    {
+        bool diskStageRan = false;
+        var result = SataAnalysisService.ScanAll(_ => { }, add =>
+        {
+            add("current drive");
+            SataAnalysisService.CheckEnumerationBudget(rowLimit ? SataAnalysisService.MaximumRowsPerSource : 0,
+                rowLimit ? TimeSpan.Zero : SataAnalysisService.SourceBudget);
+        }, (names, add) => { diskStageRan = true; Assert.Contains("current drive", names); add(Drive()); });
+        Assert.True(diskStageRan); Assert.Single(result.Drives);
+        Assert.Equal(FactAvailability.Unknown, result.Stages[1].Availability);
+        Assert.Equal(1, result.Stages[1].ObservedCount); Assert.False(result.Complete);
+        Assert.Contains(rowLimit ? "4096" : "5秒", result.Stages[1].Detail);
+        Assert.Contains("合作式預算不等於硬取消", result.Status);
+    }
+
+    [Fact]
+    public void ProviderTimeoutIsReadFailureAndOtherStagesAreStillObserved()
+    {
+        var result = SataAnalysisService.ScanAll(_ => throw new TimeoutException("private timeout context"),
+            add => add("current drive"), (_, add) => add(Drive()));
+        Assert.Equal(FactAvailability.ReadError, result.Stages[0].Availability);
+        Assert.Contains("逾時", result.Stages[0].Detail); Assert.Single(result.Drives);
+        Assert.False(result.Complete); Assert.DoesNotContain("private timeout context", result.Status);
+    }
+
+    [Fact]
+    public void CompletedEmptyQueriesOnlyDescribeTheirObservedScope()
+    {
+        SataAnalysisService.CheckEnumerationBudget(SataAnalysisService.MaximumRowsPerSource - 1,
+            SataAnalysisService.SourceBudget - TimeSpan.FromTicks(1));
+        var result = SataAnalysisService.ScanAll(_ => { }, _ => { }, (_, _) => { });
+        Assert.True(result.Complete); Assert.Empty(result.Controllers); Assert.Empty(result.Drives);
+        Assert.All(result.Stages, s => { Assert.Equal(FactAvailability.Present, s.Availability); Assert.Equal(0, s.ObservedCount); });
+        Assert.Contains("3/3", result.Summary); Assert.Contains("未列出不代表沒有 SATA 硬體", result.Summary);
+        Assert.Contains("來源更新時間未知", result.Status); Assert.Contains("未保證同拍", result.Status);
+    }
+
+    [Fact]
+    public async Task RefreshClearsStaleRowsAndRejectsConcurrentScanUntilCurrentPartialResultPublishes()
+    {
+        var pending = new TaskCompletionSource<SataScanResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0;
+        var service = new SataAnalysisService(() => { calls++; return pending.Task; });
+        service.Controllers.Add(Controller("stale")); service.Drives.Add(Drive("stale"));
+        var running = service.RefreshAsync();
+        Assert.True(service.IsLoading); Assert.False(service.CanRefresh);
+        Assert.Empty(service.Controllers); Assert.Empty(service.Drives); Assert.Equal("—", service.Summary);
+        await service.RefreshAsync(); Assert.Equal(1, calls);
+        var result = SataAnalysisService.ScanAll(add => add(Controller()), _ => throw new UnauthorizedAccessException(),
+            (_, add) => add(Drive()));
+        pending.SetResult(result); await running.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.False(service.IsLoading); Assert.True(service.CanRefresh); Assert.Equal(1, calls);
+        Assert.Equal("current controller", Assert.Single(service.Controllers).Name);
+        Assert.Equal("current drive", Assert.Single(service.Drives).Model);
+        Assert.Equal(result.Summary, service.Summary); Assert.Equal(result.Status, service.Status);
+    }
+
+    [Fact]
+    public async Task FailedRefreshClearsPreviousSuccessAndAllowsExplicitRetryWithoutPrivateExceptionText()
+    {
+        int calls = 0;
+        var success = SataAnalysisService.ScanAll(add => add(Controller()), _ => { }, (_, add) => add(Drive()));
+        var service = new SataAnalysisService(() => ++calls == 2
+            ? Task.FromException<SataScanResult>(new InvalidOperationException("private serial and path")) : Task.FromResult(success));
+        await service.RefreshAsync(); Assert.Single(service.Controllers); Assert.Single(service.Drives);
+        await service.RefreshAsync(); Assert.Empty(service.Controllers); Assert.Empty(service.Drives);
+        Assert.DoesNotContain("private serial and path", service.Status + service.Summary);
+        Assert.Contains("盤點無法完成", service.Summary); Assert.True(service.CanRefresh); Assert.False(service.IsLoading);
+        await service.RefreshAsync(); Assert.Equal(3, calls); Assert.Single(service.Controllers); Assert.Single(service.Drives);
+    }
+
+    [Fact]
+    public async Task PropertyNotificationsCannotReenterTheScanBeforeGateIsAcquiredOrReleased()
+    {
+        int calls = 0; int enabledChanges = 0;
+        var result = SataAnalysisService.ScanAll(_ => { }, _ => { }, (_, _) => { });
+        var service = new SataAnalysisService(() => { calls++; return Task.FromResult(result); });
+        service.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(service.CanRefresh)) enabledChanges++;
+            if (e.PropertyName == nameof(service.IsLoading)) service.Refresh();
+        };
+        await service.RefreshAsync();
+        Assert.Equal(1, calls); Assert.Equal(2, enabledChanges); Assert.True(service.CanRefresh); Assert.False(service.IsLoading);
+    }
+}
+
 [Collection(WpfCollection.Name)]
 public sealed class SataAnalysisUiTests
 {
+    [Fact]
+    public void ActualSataSummaryBindingsShowPartialSourceFailureWithoutStartingNativeScan()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                WpfEnv.Ensure();
+                var result = SataAnalysisService.ScanAll(_ => { }, _ => throw new UnauthorizedAccessException("private value"), (_, _) => { });
+                int scans = 0;
+                var service = new SataAnalysisService(() => { scans++; return Task.FromResult(result); });
+                var view = new SataAnalysisView { DataContext = new { SataAnalysis = service } };
+                service.RefreshAsync().GetAwaiter().GetResult();
+                view.Measure(new Size(1280, 800)); view.Arrange(new Rect(0, 0, 1280, 800)); view.UpdateLayout();
+                view.Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.DataBind, new Action(() => { }));
+                foreach (var (path, expected) in new[] { ("SataAnalysis.Status", result.Status), ("SataAnalysis.Summary", result.Summary) })
+                {
+                    var text = Assert.Single(Descendants<TextBlock>(view), t => BindingOperations.GetBinding(t, TextBlock.TextProperty)?.Path.Path == path);
+                    text.GetBindingExpression(TextBlock.TextProperty)!.UpdateTarget();
+                    Assert.Equal(expected, text.Text); Assert.Equal(TextWrapping.Wrap, text.TextWrapping);
+                }
+                Assert.Equal(1, scans); Assert.Contains("MSFT_PhysicalDisk", service.Status);
+                Assert.Contains("盤點不完整", service.Status); Assert.DoesNotContain("private value", service.Status);
+            }
+            catch (Exception error) { failure = error; }
+        });
+        thread.SetApartmentState(ApartmentState.STA); thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(45)), "Injected WPF status binding check did not finish");
+        if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+    }
+
     [Fact]
     public void ActualSataTemplatesBindUnknownCapabilitiesAndInlineEvidence()
     {
