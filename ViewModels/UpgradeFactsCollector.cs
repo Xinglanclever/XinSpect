@@ -13,9 +13,11 @@ internal static class UpgradeFactsCollector
     public static UpgradeFacts Collect(MainViewModel vm)
     {
         var f = new UpgradeFacts();
-        Memory(vm, f);
-        Compute(vm, f);
-        Storage(vm, f);
+        var live = vm.Live;
+        var frame = live?.CurrentSensorFrame;
+        Memory(vm, f, live, frame);
+        Compute(vm, f, live, frame);
+        Storage(vm, f, live, frame);
         Platform(vm, f);
         History(vm, f);
         return f;
@@ -27,13 +29,12 @@ internal static class UpgradeFactsCollector
 
     // ── 記憶體 ──────────────────────────────────────────────────────────────
 
-    private static void Memory(MainViewModel vm, UpgradeFacts f)
+    private static void Memory(MainViewModel vm, UpgradeFacts f, SensorService? live, SensorFrame? frame)
     {
         var mods = vm.Modules;
         f.MemModules = mods.Count;
-        f.MemTotalGb = mods.Sum(m => m.CapacityGB);
         // 沒有 SMBIOS 模組表（虛擬機或權限不足）時，退回感測引擎回報的實體總量
-        if (f.MemTotalGb <= 0 && vm.Live is { MemTotalGB: > 0 } live) f.MemTotalGb = live.MemTotalGB;
+        f.MemTotalGb = MemoryCapacity(mods.Sum(m => m.CapacityGB), live, frame);
         f.MemChannelsText = Clean(vm.Timings.ChannelsText);
         f.MemSpeedMhz = mods.Count > 0 ? mods.Max(m => m.ConfiguredSpeedMHz) : 0;
         f.MemRatedMhz = mods.Count > 0 ? mods.Max(m => m.RatedSpeedMHz) : 0;
@@ -41,46 +42,53 @@ internal static class UpgradeFactsCollector
 
     // ── 處理器與顯示卡 ──────────────────────────────────────────────────────
 
-    private static void Compute(MainViewModel vm, UpgradeFacts f)
+    internal static double MemoryCapacity(double moduleTotalGb, SensorService? live, SensorFrame? frame = null)
+        => moduleTotalGb > 0 ? moduleTotalGb : live?.CaptureMemorySnapshot(frame).TotalGb ?? 0;
+
+    private static void Compute(MainViewModel vm, UpgradeFacts f, SensorService? live, SensorFrame? frame)
     {
         f.CpuName = Clean(vm.Cpu.Name);
         f.CpuCores = vm.Cpu.Cores;
         f.CpuThreads = vm.Cpu.Threads;
 
-        var g = vm.Live?.PrimaryGpu;
-        f.HasGpu = g is not null;
-        f.GpuName = Clean(g?.Name);
-        f.GpuVramGb = g is { VramTotalMB: > 0 } ? g.VramTotalMB / 1024.0 : 0;
-        f.HasDiscreteGpu = HasDiscrete(vm);
+        CollectLiveGpu(live, f, frame);
+    }
+
+    internal static void CollectLiveGpu(SensorService? live, UpgradeFacts facts, SensorFrame? frame = null)
+    {
+        var names = live?.CaptureGpuInventoryNames() ?? [];
+        facts.HasGpu = names.Length > 0;
+        facts.GpuName = Clean(names.FirstOrDefault());
+        // Capacity is an independent positive total, not a requirement for a valid used/total pair.
+        facts.GpuVramGb = live?.CaptureGpuDiagnosticSnapshot(frame).TotalMb / 1024.0 ?? 0;
+        facts.HasDiscreteGpu = HasDiscrete(names);
     }
 
     /// <summary>
     /// 是否有獨立顯示卡。判不出來時一律回傳 true——寧可少給一條建議，
     /// 也不要對已經有獨顯的機器喊「加一張獨立顯示卡」。
     /// </summary>
-    private static bool HasDiscrete(MainViewModel vm)
+    private static bool HasDiscrete(string[] names)
     {
-        var gpus = vm.Live?.Gpus;
-        if (gpus is null || gpus.Count == 0) return true;   // 沒讀到顯示卡就不下判斷
+        if (names.Length == 0) return true;   // 沒讀到顯示卡就不下判斷
 
         string[] discrete = ["geforce", "rtx", "gtx", "quadro", "tesla", "titan",
                              "radeon rx", "radeon pro", "firepro", "instinct", "arc a", "arc b"];
         string[] integrated = ["uhd graphics", "hd graphics", "iris", "vega graphics",
                                "radeon graphics", "basic display", "basic render"];
 
-        foreach (var g in gpus)
+        foreach (string name in names)
         {
-            string n = g.Name.ToLowerInvariant();
+            string n = name.ToLowerInvariant();
             if (discrete.Any(n.Contains)) return true;
-            // 名稱看不出來但有大容量專屬顯示記憶體，視為獨顯
-            if (!integrated.Any(n.Contains) && g.VramTotalMB >= 3072) return true;
         }
-        return gpus.All(g => integrated.Any(g.Name.ToLowerInvariant().Contains)) ? false : true;
+        // An unrecognised name already returns true conservatively, irrespective of VRAM size.
+        return !names.All(name => integrated.Any(name.ToLowerInvariant().Contains));
     }
 
     // ── 儲存 ────────────────────────────────────────────────────────────────
 
-    private static void Storage(MainViewModel vm, UpgradeFacts f)
+    private static void Storage(MainViewModel vm, UpgradeFacts f, SensorService? live, SensorFrame? frame)
     {
         var disks = vm.PhysicalDisks;
         f.DiskCount = disks.Count;
@@ -99,7 +107,7 @@ internal static class UpgradeFactsCollector
 
         f.SystemFreePercent = c is { TotalBytes: > 0 } ? 100.0 * c.FreeBytes / c.TotalBytes : -1;
 
-        CollectLiveStorage(vm.Live, f);
+        CollectLiveStorage(live, f, frame);
 
         var bad = disks.FirstOrDefault(d => d.HealthSeverity >= Severity.Warning);
         if (bad is not null)

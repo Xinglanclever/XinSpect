@@ -14,4 +14,4 @@ Bottleneck Live與其他觀測共用caller frame；Upgrade的磁碟壽命／溫�
 
 乾淨來源8291 Fact（含7 Property）＋1235 Theory＝9526方法，經反射文件守門確認；主樹含原native候選27方法，來源統計為8306＋1247＝9553，未宣稱主樹本輪完整測試。739服務／1910 C#／867頂層測試檔不變，均非功能完成率。
 
-集中建置／回歸尚待執行，不預填成功；最近完整full仍R432–441的12094。長期v2仍零缺值編碼、UI／超頻raw scalar及SMART身分／時效完整矩陣未修；原native／MemoryCleanView像素失敗、R364 blocked、DWPD deferred保留。intake在WORK/next-defects/storage-life-observations/v1/。
+集中clean-target01已實跑825/825、0失敗／略過，測試／CLI建置exit0，新增35個展開案例；50列定輸入零漂移，fresh scanner119身份與ledger一致、零增刪、ledger未寫，兩官方generator checks0。證據WORK/evidence/storage-life-observations-clean-target01/及同名qualification。這是當時定向回歸，不含full、硬體或像素驗收；最近完整full仍12094。長期v2仍零缺值編碼、UI／超頻raw scalar及SMART身分／時效完整矩陣未修；原native／MemoryCleanView像素失敗、R364 blocked、DWPD deferred保留。intake在WORK/next-defects/storage-life-observations/v1/。

@@ -1548,6 +1548,161 @@ public sealed class SensorObservationTests
         MetricsPump.PushPublishedHistories(live, h[0], h[1], h[2], h[3], h[4], h[5], h[6]); return h;
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0f)]
+    [InlineData(8192f)]
+    [InlineData(16384f)]
+    [InlineData(float.NaN)]
+    [InlineData(-1f)]
+    public void UpgradeCapacityUsesTheIndependentPublishedTotalWithoutInventingUsedCapacity(float? used)
+    {
+        using var provider = new DiagnosticGpuProvider(); provider.Used = used; provider.Live.Refresh();
+        provider.Live.PrimaryGpu!.VramTotalMB = 1024; int reads = provider.ValueReads;
+        var facts = new UpgradeFacts(); UpgradeFactsCollector.CollectLiveGpu(provider.Live, facts);
+        Assert.Equal(8, facts.GpuVramGb); Assert.True(facts.HasGpu); Assert.Equal("GPU", facts.GpuName);
+        Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0f)]
+    [InlineData(-1f)]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    [InlineData(float.NegativeInfinity)]
+    public void UpgradeCannotReuseMutableOrPreviousVramWhenThePublishedTotalIsUnavailable(float? total)
+    {
+        using var provider = new DiagnosticGpuProvider();
+        var facts = new UpgradeFacts(); UpgradeFactsCollector.CollectLiveGpu(provider.Live, facts);
+        Assert.Equal(8, facts.GpuVramGb);
+        provider.Total = total; provider.Live.Refresh(); provider.Live.PrimaryGpu!.VramTotalMB = 4096;
+        UpgradeFactsCollector.CollectLiveGpu(provider.Live, facts); Assert.Equal(0, facts.GpuVramGb);
+        facts.HistoryMinutes = 60; facts.GpuLoadP95 = 99;
+        Assert.DoesNotContain(UpgradeAdvisor.Analyze(facts).Items, i => i.Title.Contains("顯示記憶體偏小"));
+    }
+
+    [Theory]
+    [InlineData("failed")]
+    [InlineData("stale")]
+    [InlineData("future")]
+    [InlineData("disposed")]
+    [InlineData("missing-id")]
+    [InlineData("duplicate-id")]
+    [InlineData("ambiguous-role")]
+    [InlineData("no-gpu")]
+    public void UpgradeCapacityRejectsUnusableEvidenceButKeepsInventorySeparate(string state)
+    {
+        using var provider = new DiagnosticGpuProvider(state);
+        if (state == "failed") { provider.Fail = true; Assert.Throws<InvalidOperationException>(provider.Live.Poll); provider.Live.PublishSensorObservations(); }
+        if (state == "stale") provider.Now += Stopwatch.Frequency * 31;
+        if (state == "future") provider.Now--;
+        if (state == "disposed") provider.Live.Dispose();
+        var facts = new UpgradeFacts { GpuVramGb = 4 }; UpgradeFactsCollector.CollectLiveGpu(provider.Live, facts);
+        Assert.Equal(0, facts.GpuVramGb); Assert.Equal(state is not ("disposed" or "no-gpu"), facts.HasGpu);
+        Assert.True(facts.HasDiscreteGpu);
+        UpgradeFactsCollector.CollectLiveGpu(null, facts);
+        Assert.Equal(0, facts.GpuVramGb); Assert.False(facts.HasGpu); Assert.Empty(facts.GpuName); Assert.True(facts.HasDiscreteGpu);
+    }
+
+    [Fact]
+    public void UpgradeKeepsTheCachedPrimaryDeviceWhenPublicGpuRowsMoveOrDisappear()
+    {
+        using var provider = new DiagnosticGpuProvider("two-devices");
+        provider.Total = null; provider.Live.Refresh(); var facts = new UpgradeFacts();
+        provider.Live.Gpus.Move(1, 0);
+        UpgradeFactsCollector.CollectLiveGpu(provider.Live, facts);
+        Assert.True(facts.HasGpu); Assert.Equal("GPU", facts.GpuName); Assert.Equal(0, facts.GpuVramGb);
+        provider.Live.Gpus.Clear(); provider.Live.Gpus.Add(new GpuRow("Intel UHD Graphics") { VramTotalMB = 4096 });
+        UpgradeFactsCollector.CollectLiveGpu(provider.Live, facts);
+        Assert.True(facts.HasGpu); Assert.Equal("GPU", facts.GpuName); Assert.True(facts.HasDiscreteGpu); Assert.Equal(0, facts.GpuVramGb);
+        string[] inventory = provider.Live.CaptureGpuInventoryNames(); inventory[0] = "Changed";
+        Assert.Equal(new[] { "GPU", "GPU two" }, provider.Live.CaptureGpuInventoryNames());
+    }
+
+    [Fact]
+    public void UpgradeVramUsesPublishedAndCallerFramesWithoutReReadingTheProvider()
+    {
+        using var provider = new DiagnosticGpuProvider(); var original = provider.Live.CurrentSensorFrame;
+        provider.Total = 4096; provider.Live.PrimaryGpu!.VramTotalMB = 1024; provider.Live.Poll();
+        int reads = provider.ValueReads; var facts = new UpgradeFacts();
+        UpgradeFactsCollector.CollectLiveGpu(provider.Live, facts); Assert.Equal(8, facts.GpuVramGb);
+        provider.Live.PublishSensorObservations();
+        UpgradeFactsCollector.CollectLiveGpu(provider.Live, facts); Assert.Equal(4, facts.GpuVramGb);
+        UpgradeFactsCollector.CollectLiveGpu(provider.Live, facts, original); Assert.Equal(8, facts.GpuVramGb);
+        provider.Now = original.CapturedTimestamp + Stopwatch.Frequency * 30;
+        UpgradeFactsCollector.CollectLiveGpu(provider.Live, facts, original); Assert.Equal(8, facts.GpuVramGb);
+        provider.Now++; UpgradeFactsCollector.CollectLiveGpu(provider.Live, facts, original); Assert.Equal(0, facts.GpuVramGb);
+        Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData("Intel UHD Graphics", false)]
+    [InlineData("Intel Iris Xe", false)]
+    [InlineData("AMD Radeon Graphics", false)]
+    [InlineData("NVIDIA GeForce RTX 4090", true)]
+    [InlineData("AMD Radeon RX 7900", true)]
+    [InlineData("Intel Arc B580", true)]
+    [InlineData("Unknown adapter", true)]
+    [InlineData("—", true)]
+    public void UpgradePreservesTheConservativeInventoryNameHeuristicWithoutTrustingRowCapacity(string name, bool discrete)
+    {
+        var hardware = TestHardware(new Identifier("gpu", "0"), name, [], () => { });
+        using var live = new SensorService(TestComputer(hardware), () => { }, () => { });
+        live.Gpus.Clear(); live.Gpus.Add(new GpuRow("Opposite presentation label") { VramTotalMB = 32768 });
+        var facts = new UpgradeFacts(); UpgradeFactsCollector.CollectLiveGpu(live, facts);
+        Assert.True(facts.HasGpu); Assert.Equal(discrete, facts.HasDiscreteGpu); Assert.Equal(0, facts.GpuVramGb);
+        Assert.Equal(name == "—" ? "" : name, facts.GpuName);
+    }
+
+    [Theory]
+    [InlineData("load", 32.0)]
+    [InlineData("used", 0.0)]
+    [InlineData("available", 0.0)]
+    [InlineData("failed", 0.0)]
+    [InlineData("stale", 0.0)]
+    [InlineData("future", 0.0)]
+    [InlineData("disposed", 0.0)]
+    [InlineData("two-devices", 0.0)]
+    [InlineData("virtual-only", 0.0)]
+    public void UpgradePhysicalCapacityFallbackRequiresOneUsablePublishedPair(string state, double expected)
+    {
+        using var provider = new DiagnosticMemoryProvider(omit: state, secondDevice: state == "two-devices", virtualOnly: state == "virtual-only");
+        if (state == "failed") { provider.Fail = true; Assert.Throws<InvalidOperationException>(provider.Live.Poll); provider.Live.PublishSensorObservations(); }
+        if (state == "stale") provider.Now += Stopwatch.Frequency * 31;
+        if (state == "future") provider.Now--;
+        if (state == "disposed") provider.Live.Dispose();
+        int reads = provider.ValueReads;
+        Assert.Equal(expected, UpgradeFactsCollector.MemoryCapacity(0, provider.Live));
+        Assert.Equal(64, UpgradeFactsCollector.MemoryCapacity(64, provider.Live));
+        Assert.Equal(0, UpgradeFactsCollector.MemoryCapacity(0, null)); Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData(0f, 32f, 32.0)]
+    [InlineData(32f, 0f, 32.0)]
+    [InlineData(0f, 0f, 0.0)]
+    [InlineData(null, 32f, 0.0)]
+    [InlineData(float.NaN, 32f, 0.0)]
+    [InlineData(8f, float.PositiveInfinity, 0.0)]
+    public void UpgradeMemoryFallbackPreservesRealZeroComponentsAndRejectsInvalidOnes(float? used, float? available, double total)
+    {
+        using var provider = new DiagnosticMemoryProvider(); provider.Used = used; provider.Available = available; provider.Live.Refresh();
+        Assert.Equal(total, UpgradeFactsCollector.MemoryCapacity(0, provider.Live));
+    }
+
+    [Fact]
+    public void UpgradeMemoryFallbackUsesTheSameCallerFrameAsOtherLiveCollectors()
+    {
+        using var provider = new DiagnosticMemoryProvider(); var frame = provider.Live.CurrentSensorFrame;
+        provider.Used = 16; provider.Available = 48; provider.Live.Poll(); int reads = provider.ValueReads;
+        Assert.Equal(32, UpgradeFactsCollector.MemoryCapacity(0, provider.Live));
+        provider.Live.PublishSensorObservations();
+        Assert.Equal(64, UpgradeFactsCollector.MemoryCapacity(0, provider.Live));
+        Assert.Equal(32, UpgradeFactsCollector.MemoryCapacity(0, provider.Live, frame));
+        Assert.Equal(reads, provider.ValueReads);
+    }
+
     private sealed class DiagnosticGpuProvider : IDisposable
     {
         public float? Load = 0, Temperature = 40, Used = 4096, Total = 8192, Power = 75;

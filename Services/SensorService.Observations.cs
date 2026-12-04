@@ -105,6 +105,11 @@ public sealed partial class SensorService
             voltage is > 0 and <= SensorSanity.MaxVoltageV ? voltage : null);
     }
 
+    // Inventory names belong to cached bindings, not the mutable public presentation list.
+    // These are provider inventory labels, not proof of current readings or discrete hardware.
+    internal string[] CaptureGpuInventoryNames()
+        => _disposed ? [] : _gpuBinds.Select(b => b.Row.Name).ToArray();
+
     internal (double? LoadPercent, double? TemperatureC, double? UsedMb, double? TotalMb, double? PowerW)
         CaptureGpuDiagnosticSnapshot(SensorFrame? snapshot = null)
     {
