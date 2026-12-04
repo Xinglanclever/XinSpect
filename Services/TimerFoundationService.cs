@@ -13,9 +13,8 @@ public sealed class TimerFoundationRow
 }
 
 /// <summary>
-/// 計時器地基：所有量測的精度來源。QPC 到底走 TSC 還是被「優化教學」用 useplatformclock
-/// 強制降級到 HPET；系統計時器解析度被誰拉高；Invariant TSC 支援與否。
-/// 這些決定了本程式所有延遲／頻率量測的可信度上限——誠實的工具必須先交代地基。
+/// 計時器資訊：QPC 計數頻率、既有登錄值、系統計時器解析度與 Invariant TSC 宣告。
+/// 登錄值未核對 BCD，不能辨識實際 QPC 時間源或認證量測精度。
 /// </summary>
 public sealed class TimerFoundationService : ObservableObject
 {
@@ -64,13 +63,7 @@ public sealed class TimerFoundationService : ObservableObject
 
     private List<TimerFoundationRow> Collect()
     {
-        var rows = new List<TimerFoundationRow>();
-
-        // QPC 頻率與來源判定
-        QueryPerformanceFrequency(out long freq);
-        var (source, sourceNote) = QpcSource();
-        rows.Add(new TimerFoundationRow("QPC 頻率", $"{freq:N0} Hz", ""));
-        rows.Add(new TimerFoundationRow("QPC 時間源", source, sourceNote));
+        var rows = ReadQpcRows(QueryQpcFrequency, ReadRegistryValue);
 
         // 計時器解析度（NtQueryTimerResolution，單位 100 ns）
         rows.Add(ReadTimerResolutionRow(QueryTimerResolution));
@@ -86,24 +79,69 @@ public sealed class TimerFoundationService : ObservableObject
         => new("Invariant TSC", PlatformTrustDecoder.DescribeInvariantTsc(
             FinalInventoryFactsService.ReadInvariantTsc(read)), "");
 
-    private (string Source, string Note) QpcSource()
+    // QPF reports counts/second, not necessarily the underlying oscillator's rate.
+    // Microsoft: QueryPerformanceFrequency; Acquiring high-resolution time stamps.
+    internal static List<TimerFoundationRow> ReadQpcRows(
+        Func<(bool Success, long Frequency)> queryFrequency,
+        Func<string, object?> readRegistry)
     {
-        // useplatformclock=1 強制 HPET、useplatformtick=1 強制 PM timer——「優化教學」常見的降級設定
-        bool platformClock = ReadRegDword(@"SYSTEM\CurrentControlSet\Control\Session Manager\kernel", "useplatformclock") == 1;
-        bool platformTick = ReadRegDword(@"SYSTEM\CurrentControlSet\Control\Session Manager\kernel", "useplatformtick") == 1;
-        if (platformClock) return ("被強制降級（HPET）", "⚠ useplatformclock 已設為 1：QPC 走 HPET，延遲量測精度打折。這多半來自「優化教學」，建議移除。");
-        if (platformTick) return ("被強制降級（PM timer）", "⚠ useplatformtick 已設為 1：QPC 走 ACPI PM timer，精度較差。");
-        return ("預設（TSC 或系統最佳選擇）", "");
+        var rows = new List<TimerFoundationRow> { ReadQpcFrequencyRow(queryFrequency) };
+        string clock = ReadRegistrySetting("useplatformclock", readRegistry);
+        string tick = ReadRegistrySetting("useplatformtick", readRegistry);
+        rows.Add(new TimerFoundationRow("QPC 時間源", "未核實",
+            "Windows 選擇 QPC 時間源；本頁未讀取 BCD 或辨識實際硬體，不能由設定值判定時間源或量測精度。\n" +
+            $"登錄值（未核對 BCD）：useplatformclock={clock}；useplatformtick={tick}。"));
+        return rows;
     }
 
-    private static int ReadRegDword(string path, string name)
+    private static TimerFoundationRow ReadQpcFrequencyRow(Func<(bool Success, long Frequency)> query)
+    {
+        const string key = "QPC 頻率";
+        try
+        {
+            var (success, frequency) = query();
+            if (!success)
+                return new(key, "—", "QueryPerformanceFrequency 未成功；未取得可用頻率。");
+            if (frequency <= 0)
+                return new(key, "—", "QueryPerformanceFrequency 回應含非正頻率；未發布讀值。");
+            return new(key, $"{frequency:N0} Hz",
+                "QueryPerformanceFrequency 回報的計數頻率；不是硬體時鐘頻率或量測精度的認證。");
+        }
+        catch (Exception error)
+        {
+            return new(key, "—", IsAccessDenied(error)
+                ? "QPC 頻率查詢遭拒絕存取；未取得可用讀值。"
+                : "QPC 頻率查詢失敗；未取得可用讀值。");
+        }
+    }
+
+    private static string ReadRegistrySetting(string name, Func<string, object?> read)
     {
         try
         {
-            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(path);
-            return key?.GetValue(name) is int v ? v : 0;
+            return read(name) switch
+            {
+                null => "未找到此登錄值",
+                int raw => $"DWORD 0x{unchecked((uint)raw):X8} ({unchecked((uint)raw)})",
+                _ => "非 DWORD（未解讀）",
+            };
         }
-        catch { return 0; }
+        catch (Exception error)
+        {
+            return IsAccessDenied(error) ? "登錄值讀取遭拒絕" : "登錄值讀取失敗";
+        }
+    }
+
+    private static object? ReadRegistryValue(string name)
+    {
+        using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Session Manager\kernel");
+        return key?.GetValue(name, null, Microsoft.Win32.RegistryValueOptions.DoNotExpandEnvironmentNames);
+    }
+
+    private static (bool Success, long Frequency) QueryQpcFrequency()
+    {
+        bool success = QueryPerformanceFrequency(out long frequency);
+        return (success, frequency);
     }
 
     internal static TimerFoundationRow ReadTimerResolutionRow(
@@ -123,13 +161,15 @@ public sealed class TimerFoundationService : ObservableObject
         }
         catch (Exception error)
         {
-            bool denied = error is UnauthorizedAccessException or System.Security.SecurityException
-                || error is System.ComponentModel.Win32Exception { NativeErrorCode: 5 }
-                || unchecked((uint)error.HResult) == 0x80070005u;
-            return new TimerFoundationRow(key, "—", denied
+            return new TimerFoundationRow(key, "—", IsAccessDenied(error)
                 ? "計時器解析度查詢遭拒絕存取；未取得可用讀值" : "計時器解析度查詢失敗；未取得可用讀值");
         }
     }
+
+    private static bool IsAccessDenied(Exception error)
+        => error is UnauthorizedAccessException or System.Security.SecurityException
+            || error is System.ComponentModel.Win32Exception { NativeErrorCode: 5 }
+            || unchecked((uint)error.HResult) == 0x80070005u;
 
     private static (uint Status, uint Current, uint Min, uint Max) QueryTimerResolution()
     {

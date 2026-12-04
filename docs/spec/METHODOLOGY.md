@@ -608,3 +608,11 @@ Intel319433-063 Table1-3／PDF49／印刷1-35只定義80000007h EDX8的Invariant
 CPUdecoder、PlatformTrust的該列／結尾及TimerFoundation的該列共用PlatformTrustDecoder.DescribeInvariantTsc(bool?)：true是CPUID自述且精度未驗，false是未宣告且不裁決QPC，null是未取得可用宣告，不把缺葉或讀錯當位0。Timer／Trust使用既有FinalInventoryFactsService的最大擴充葉守門nullable reader，無新硬體種類／重試；原bool helper維持相容，未取得仍false但內部畫面已改用nullable。
 
 本批沒有測漂移、睡眠、跨核時鐘或校準頻率，ordinal182／233不能因宣告文字修正算三源量證據完成。TimerFoundation的registry→QPC實際來源推論與PlatformTrust其他hypervisor／MSR原生結論尚未在本批修復，不能把共用TSC文字修正解讀成整頁可信度認證。
+
+## QPC 計數頻率與設定證據（R805）
+
+TimerFoundation 的正式 Collect 使用 ReadQpcRows，保留 QueryPerformanceFrequency 成功且正值的計數頻率；失敗、非正值或讀取例外顯示不可用，沒有替代頻率。這是 Windows 回報的 counts/second，不一定是底層硬體振盪器頻率，也不是量測精度認證。Windows XP 以後有效 API 參數預期成功；失敗分支是防禦性驗證，不宣稱已在真機觀察到 API 契約失效。
+
+既有 kernel 登錄路徑的 useplatformclock／useplatformtick 各讀一次；缺值、非 DWORD、拒絕與讀取失敗分開，真正的 DWORD 0 保留，帶符號 int 以原 32 位元無符號值顯示。這兩個登錄值沒有核對 BCD 或生效的開機設定，不能認定實際 QPC 時間源。Microsoft BCDEdit /set 文件的 useplatformclock 要求平台計數器，沒有指定一定為 HPET；useplatformtick 禁止合成計時器，沒有指定 PM timer，更不能由它判定 QPC 硬體。兩選項均列為除錯用途，本頁不據此給調校／移除建議。
+
+來源列一律明示實際來源未核實；設定與 QPC 頻率都不能認證精度、跨核同步或所有量測適用性。未新增 BCD 查詢、registry／BCD 寫入、頻率校準或硬體命令。原 TimerFoundationRow／公開 API、QPC 列鍵及其他計時器／CPUID 讀取種類保留；頁面摘要與英文同步移除已能辨識硬體、要求來源或精度的過度宣稱。固定 ordinal232／233 仍缺實測 TSC 交叉、漂移與睡眠證據，不計新增 U 完成。

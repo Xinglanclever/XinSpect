@@ -873,11 +873,11 @@
   },
   {
     "File": "Services/TimerFoundationService.cs",
-    "Member": "TimerFoundationService.ReadRegDword",
+    "Member": "TimerFoundationService.ReadRegistrySetting",
     "Rule": "constant-reader-branch",
-    "Fingerprint": "c826575060930f1cd8f01408ff0ce9d72458b47e062bd7415eb9eea28b0030f1",
-    "Status": "pending-review",
-    "Reason": "R389 擴充掃描命中 Read 成員回傳 ternary／switch expression 的非 null/default 常數分支；尚未核實可達性、來源與六態，不是已確認缺陷、完成能力或核准豁免。"
+    "Fingerprint": "5257417c018fdedda4d1dd0812cfa0585ad5f8cf83e50309944f5b2c0b570f7a",
+    "Status": "by-design",
+    "Reason": "R805 單人覆核：ReadRegistrySetting 的常數分支只描述缺登錄值、非 DWORD、拒絕或讀錯；實際 DWORD 保留原 32 位元，不把任何錯誤變成正常零。正式 Collect 經 ReadQpcRows 接線，來源一律未核實。29 項注入及既有原碼負控制分帳；不是 BCD／時間源或硬體認證。"
   },
   {
     "File": "Services/TrustOpsFactsService.cs",

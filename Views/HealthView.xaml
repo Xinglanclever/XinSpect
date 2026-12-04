@@ -277,7 +277,7 @@
                 <StackPanel>
                     <local:SectionHead Text="計時器地基" HelpKey="health/計時器地基"/>
                     <TextBlock Style="{StaticResource Subtitle}" Margin="0,2,0,10" TextWrapping="Wrap"
-                               Text="所有量測的精度來源：QPC 走 TSC 還是被 useplatformclock 降級到 HPET、系統計時器解析度被誰拉高、Invariant TSC 支援與否。誠實的工具必須先交代地基。"/>
+                               Text="顯示 QPC 計數頻率、登錄值、系統計時器解析度與 Invariant TSC 宣告；實際時間源、解析度要求來源與量測精度尚未驗證。"/>
                     <ItemsControl ItemsSource="{Binding TimerFoundation.Rows}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
