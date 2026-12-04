@@ -16,8 +16,8 @@ namespace XinSpect;
 /// </para>
 /// <para>
 /// 誠實界線：①這是用一般記憶體存取寫出來的測試，不是硬體效能計數器，量到的是<b>本程式達成的</b>頻寬，
-/// 不是控制器的絕對上限；②理論上限在「每支模組各佔一個通道」的假設下推算（WMI 說不出實際通道數），
-/// 呈現時寫明是假設；③全程只讀寫本程式自己配置的記憶體，不碰任何硬體暫存器。
+/// 不是控制器的絕對上限；②WMI 模組清單沒有核實單位、有效通道數或資料寬度，不用它推算整機上限或診斷插槽；
+/// ③全程只讀寫本程式自己配置的記憶體，不碰任何硬體暫存器。
 /// </para>
 /// </remarks>
 public class MemBandwidthService : ObservableObject
@@ -102,7 +102,6 @@ public class MemBandwidthService : ObservableObject
         {
             _ = PlanBuffers(_readMemory()); // Reject missing data before unrelated WMI work.
             var (mtps, modules) = ReadModuleFacts();
-            double peak = MemBandwidthMath.AssumedPeakGbps(mtps, modules);
             PeakNote = BuildPeakNote(mtps, modules);
 
             var progress = new Progress<(double Frac, string Text)>(t =>
@@ -111,7 +110,7 @@ public class MemBandwidthService : ObservableObject
                 StatusLine = t.Text;
             });
 
-            var result = await Task.Run(() => Measure(peak, (IProgress<(double, string)>)progress, ct), ct);
+            var result = await Task.Run(() => Measure((IProgress<(double, string)>)progress, ct), ct);
 
             foreach (var r in result.Bandwidth) Rows.Add(r);
             foreach (var r in result.Loaded) LoadedRows.Add(r);
@@ -167,25 +166,22 @@ public class MemBandwidthService : ObservableObject
         }
     }
 
-    /// <summary>完整已安裝模組的 WMI 設定速率；任一缺值就停用整機對照，不以額定能力補值。</summary>
+    /// <summary>清單一致的 WMI 原始設定欄位；不建立單位或通道證據，不以額定能力補值。</summary>
     internal static (int MtPerSecond, int Modules) SelectConfiguredModuleFacts(IReadOnlyList<MemoryModuleInfo> modules)
     {
-        var installed = modules.Where(m => m.CapacityGB > 0).ToList();
-        if (installed.Count == 0) return (0, 0);
-        if (installed.Any(m => m.ConfiguredSpeedMHz <= 0)) return (0, installed.Count);
-        return (installed.Min(m => m.ConfiguredSpeedMHz), installed.Count);
+        if (modules.Count == 0) return (0, 0);
+        if (modules.Any(m => !double.IsFinite(m.CapacityGB) || m.CapacityGB <= 0)) return (0, modules.Count);
+        var rates = modules.Select(m => m.ConfiguredSpeedMHz).Distinct().ToArray();
+        return rates is [> 0] ? (rates[0], modules.Count) : (0, modules.Count);
     }
 
     /// <summary>與正式量測入口共用的設定速率來源及通道假設文字，不執行量測或查詢。</summary>
     internal static string BuildPeakNote(int mtPerSecond, int modules)
     {
-        double perModule = MemBandwidthMath.PerModulePeakGbps(mtPerSecond);
-        double peak = MemBandwidthMath.AssumedPeakGbps(mtPerSecond, modules);
-        return peak > 0
-            ? $"WMI ConfiguredClockSpeed 回報設定值（Reported）：{modules} 支模組、最低設定速率 {mtPerSecond} MT/s ・ 每支上限 {MemBandwidthMath.FormatGbps(perModule)}"
-              + $" → 整機上限 {MemBandwidthMath.FormatGbps(peak)}（假設每支各佔一個通道；"
-              + "本機插槽配置是否支持這個假設，見記憶體頁的「通道配置」判讀）；設定速率不是即時量測，來源更新時間未確認。"
-            : "未取得所有已安裝模組的有效 WMI 設定速率（ConfiguredClockSpeed／Reported），這一輪只給實測值，不做理論上限與達成率對照；不以額定速度補值。";
+        string inventory = mtPerSecond > 0 && modules > 0
+            ? $"WMI ConfiguredClockSpeed 原始回報（Reported）：清單 {modules} 支模組、共同原始值 {mtPerSecond}。"
+            : $"清單 {Math.Max(0, modules)} 支模組，未取得完整一致的 WMI 設定速率原始回報（ConfiguredClockSpeed／Reported）。";
+        return inventory + "欄位單位、有效通道數與資料寬度尚未核實，不做理論上限與達成率對照；設定速率不是即時量測，來源更新時間未確認。";
     }
 
     private sealed record MeasureResult(List<MemBandwidthRow> Bandwidth, List<LoadedLatencyRow> Loaded,
@@ -194,7 +190,7 @@ public class MemBandwidthService : ObservableObject
 
 
     /// <summary>四種存取型態 × 執行緒階梯，再加負載延遲；全程可取消。</summary>
-    private MeasureResult Measure(double peakGbps, IProgress<(double, string)> report, CancellationToken ct)
+    private MeasureResult Measure(IProgress<(double, string)> report, CancellationToken ct)
     {
         // 工作集要遠大於 L3，否則量到的是快取頻寬不是記憶體頻寬；同時不能吃乾可用記憶體
         var (arrayBytes, chaseBytes) = PlanBuffers(_readMemory()); // Re-sample immediately before allocation.
@@ -237,13 +233,20 @@ public class MemBandwidthService : ObservableObject
         }
 
         double top = raw.Count > 0 ? raw.Max(r => r.Gbps) : 0;
-        var rows = raw.Select(r => new MemBandwidthRow(r.Kernel, r.Threads, r.Gbps,
-                                                       top > 0 ? Math.Clamp(r.Gbps / top, 0.02, 1) : 0,
-                                                       MemBandwidthMath.EfficiencyNote(r.Gbps, peakGbps)))
-                      .ToList();
+        var rows = BuildMeasuredRows(raw);
 
         var loaded = MeasureLoadedLatency(a, chaseBytes, lp, report, step, totalSteps, ct);
         return new MeasureResult(rows, loaded, top, arrayBytes / Mib, chaseBytes / Mib, raw);
+    }
+
+    /// <summary>Present measured throughput and relative bars; this path has no verified theoretical denominator.</summary>
+    internal static List<MemBandwidthRow> BuildMeasuredRows(IReadOnlyList<(string Kernel, int Threads, double Gbps)> raw)
+    {
+        double top = raw.Where(r => double.IsFinite(r.Gbps) && r.Gbps > 0).Select(r => r.Gbps).DefaultIfEmpty().Max();
+        return raw.Select(r => new MemBandwidthRow(r.Kernel, r.Threads,
+            double.IsFinite(r.Gbps) && r.Gbps > 0 ? r.Gbps : 0,
+            top > 0 && double.IsFinite(r.Gbps) && r.Gbps > 0 ? Math.Clamp(r.Gbps / top, 0.02, 1) : 0,
+            "—")).ToList();
     }
     internal static (long ArrayBytes, long ChaseBytes) PlanBuffers(MemStats stats)
     {

@@ -42,16 +42,12 @@ public sealed class LoadedLatencyRow
 /// </summary>
 /// <remarks>
 /// <para>
-/// 理論上限的算法：一支 DDR 模組對外是 64 位元（8 位元組）資料匯流排，所以
-/// <b>每支模組的上限 ＝ WMI 回報設定速率 MT/s × 8 位元組</b>（DDR4-3200 → 25.6 GB/s；非即時量測）。
-/// DDR5 把它切成兩個 32 位元子通道，合計仍是 64 位元，這條算式照樣成立。
+/// PerModulePeakGbps／AssumedPeakGbps 保留既有API，僅供明確假設的64-bit資料路徑算式：
+/// MT/s × 8位元組；呼叫端必須自己提供已知單位與獨立路徑數，不能把模組數視為已啟用通道數。
 /// </para>
 /// <para>
-/// 誠實界線：①WMI 回報「插了幾支、設定速率幾 MT/s」，不是即時量測，<b>說不出主機板實際開了幾個通道</b>，
-/// 所以整機上限是在「每支模組各佔一個通道」的假設下算的——這個假設在每通道一支的機器上成立，
-/// 在同一通道插兩支的機器上會高估，呈現時一律寫明是假設；②STREAM 這類測試永遠拿不到 100%，
-/// 更新（refresh）、讀寫轉向、控制器排程都要吃掉一部分，實務上 60–85% 就是正常；
-/// ③所以「達成率偏低」只是值得查，不是故障判決。
+/// 生產量測入口只有WMI清單，缺少核實單位、通道與資料寬度，故不採用上述假設當分母，
+/// 也不以單一程式的吞吐量診斷插槽或定義正常範圍。保留量測與同輪相對曲線。
 /// </para>
 /// </remarks>
 public static class MemBandwidthMath
@@ -66,11 +62,19 @@ public static class MemBandwidthMath
 
     /// <summary>把「搬了幾位元組、花了幾秒」換成 GB/s（十進位 GB，與 STREAM 一致）。</summary>
     public static double Gbps(double bytesMoved, double seconds)
-        => seconds <= 0 || bytesMoved <= 0 ? 0 : bytesMoved / seconds / 1e9;
+    {
+        if (!double.IsFinite(bytesMoved) || !double.IsFinite(seconds) || seconds <= 0 || bytesMoved <= 0) return 0;
+        double result = bytesMoved / seconds / 1e9;
+        return double.IsFinite(result) ? result : 0;
+    }
 
     /// <summary>達成率（實測 ÷ 理論上限）。上限不明回 0，不硬掰。</summary>
     public static double Efficiency(double measuredGbps, double peakGbps)
-        => peakGbps <= 0 || measuredGbps <= 0 ? 0 : measuredGbps / peakGbps;
+    {
+        if (!double.IsFinite(measuredGbps) || !double.IsFinite(peakGbps) || peakGbps <= 0 || measuredGbps <= 0) return 0;
+        double result = measuredGbps / peakGbps;
+        return double.IsFinite(result) ? result : 0;
+    }
 
     /// <summary>
     /// 執行緒階梯：1、2、4、8…到邏輯處理器數，最後補上邏輯處理器數本身（若不是 2 的次方）。
@@ -86,7 +90,7 @@ public static class MemBandwidthMath
 
     /// <summary>GB/s 的顯示文字；量不到時是「—」而不是 0.00。</summary>
     public static string FormatGbps(double gbps)
-        => gbps <= 0 ? "—" : $"{gbps:0.00} GB/s";
+        => !double.IsFinite(gbps) || gbps <= 0 ? "—" : $"{gbps:0.00} GB/s";
 
     /// <summary>
     /// 把 <paramref name="n"/> 個元素切成 <paramref name="threads"/> 段，回傳第 <paramref name="index"/>
@@ -212,34 +216,15 @@ public static class MemBandwidthMath
     }
 
     /// <summary>
-    /// 判讀：<b>0＝正常、1＝達成率偏低值得查、2＝疑似實際只跑單通道</b>。
+    /// 保留實測結果；既有參數不包含核實的單位、通道與資料寬度，Severity 0表示未作配置診斷。
     /// </summary>
     /// <remarks>
-    /// 抓「插錯插槽」的方法：插了兩支以上，但實測最高頻寬幾乎就是<i>一支</i>模組的理論上限——
-    /// 雙通道正常會落在單支上限的 1.4 倍上下，擠在同一通道則永遠過不去單支的天花板。
+    /// 參數名稱保留相容；WMI原始值與模組清單列數不足以建立有效理論分母。
     /// </remarks>
     public static (string Text, int Severity) Judge(double bestGbps, int mtPerSecond, int modules)
     {
-        if (bestGbps <= 0) return ("—（沒有量到頻寬）", 0);
-
-        double perModule = PerModulePeakGbps(mtPerSecond);
-        if (perModule <= 0)
-            return ($"實測最高 {FormatGbps(bestGbps)}。未取得完整的 WMI 設定速率（ConfiguredClockSpeed／Reported），無法算出理論上限，所以這裡只給實測值，不做達成率判讀。", 0);
-
-        double peak = AssumedPeakGbps(mtPerSecond, modules);
-        double eff = Efficiency(bestGbps, peak);
-
-        if (modules >= 2 && bestGbps < perModule * 1.15)
-            return ($"⚠ 實測最高 {FormatGbps(bestGbps)}，幾乎就是「單支」模組的理論上限（{FormatGbps(perModule)}）——"
-                  + $"插了 {modules} 支卻只有一支的頻寬，通常是插槽插錯（主機板手冊多半要求先插 A2／B2 那一組），"
-                  + "少見的情況是主機板或 CPU 只支援單通道。這是實測推論，不是主機板回報的通道數。", 2);
-
-        if (eff > 0 && eff < 0.45)
-            return ($"實測最高 {FormatGbps(bestGbps)}，約為理論上限 {FormatGbps(peak)} 的 {eff:0%}——偏低值得查（背景負載、省電模式、單面／單 rank 模組都會壓低）。"
-                  + "理論上限是在「每支模組各佔一個通道」的假設下算的。", 1);
-
-        return ($"實測最高 {FormatGbps(bestGbps)}，約為理論上限 {FormatGbps(peak)} 的 {eff:0%}。"
-              + "這類測試拿不到 100% 是正常的（更新、讀寫轉向、控制器排程都要吃掉一部分），60–85% 屬正常範圍。", 0);
+        if (!double.IsFinite(bestGbps) || bestGbps <= 0) return ("—（沒有量到頻寬）", 0);
+        return ($"實測最高 {FormatGbps(bestGbps)}。WMI 設定速率（ConfiguredClockSpeed／Reported）的單位、有效通道數與資料寬度尚未核實；只保留本程式量測結果，不做達成率判讀，也不據此診斷模組配置。", 0);
     }
 
     /// <summary>負載延遲的結論：無負載與滿載的延遲差距，是「一有人搶記憶體就卡」的量化證據。</summary>

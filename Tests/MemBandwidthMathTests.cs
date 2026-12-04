@@ -6,6 +6,39 @@ namespace XinSpect.Tests;
 /// <summary>記憶體頻寬與負載延遲的純函式（理論上限推算、達成率、階梯、判讀）。</summary>
 public class MemBandwidthMathTests
 {
+    [Theory]
+    [InlineData(24, 3200, 2)]
+    [InlineData(36, 3200, 2)]
+    [InlineData(35, 3200, 4)]
+    [InlineData(20, 3200, 1)]
+    [InlineData(35, 0, 2)]
+    public void WmiOnlyComparisonKeepsMeasurementsWithoutSlotOrEfficiencyDiagnosis(double measured, int rawConfigured, int modules)
+    {
+        var (text, severity) = MemBandwidthMath.Judge(measured, rawConfigured, modules);
+        Assert.Equal(0, severity);
+        Assert.Contains(MemBandwidthMath.FormatGbps(measured), text);
+        Assert.Contains("不做達成率判讀", text);
+        Assert.Contains("通道", text);
+        Assert.DoesNotContain("插槽插錯", text);
+        Assert.DoesNotContain("正常範圍", text);
+        Assert.DoesNotContain("%", text);
+    }
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void NonfiniteBenchmarkValuesCannotBecomeDisplayedMeasurementsOrRatios(double value)
+    {
+        Assert.Equal("—", MemBandwidthMath.FormatGbps(value));
+        Assert.Equal(0, MemBandwidthMath.Gbps(value, 1));
+        Assert.Equal(0, MemBandwidthMath.Gbps(1, value));
+        Assert.Equal(0, MemBandwidthMath.Efficiency(value, 1));
+        Assert.Equal(0, MemBandwidthMath.Efficiency(1, value));
+        Assert.Equal("—", MemBandwidthMath.EfficiencyNote(value, 1));
+        Assert.Contains("沒有量到", MemBandwidthMath.Judge(value, 3200, 2).Text);
+    }
+
     // ── 理論上限 ────────────────────────────────────────────────────────────
 
     [Theory]
@@ -136,15 +169,13 @@ public class MemBandwidthMathTests
     }
 
     [Fact]
-    public void 判讀_兩支模組卻只有一支的頻寬時點出插槽插錯()
+    public void 判讀_模組數不能證明插槽配置錯誤()
     {
-        // DDR4-3200 兩支：正常雙通道約 35 GB/s；只有 24 GB/s 幾乎就是單支上限 25.6
         var (text, severity) = MemBandwidthMath.Judge(24.0, 3200, 2);
-        Assert.Equal(2, severity);
-        Assert.StartsWith("⚠", text);
-        Assert.Contains("25.60 GB/s", text);   // 單支上限
-        Assert.Contains("插槽插錯", text);
-        Assert.Contains("不是主機板回報", text);   // 明說這是實測推論
+        Assert.Equal(0, severity);
+        Assert.Contains("24.00 GB/s", text);
+        Assert.DoesNotContain("插槽插錯", text);
+        Assert.Contains("有效通道數與資料寬度尚未核實", text);
     }
 
     [Fact]
@@ -157,22 +188,23 @@ public class MemBandwidthMathTests
     }
 
     [Fact]
-    public void 判讀_達成率過低時提醒值得查但不當成故障()
+    public void 判讀_未知理論分母不判定達成率偏低()
     {
-        var (text, severity) = MemBandwidthMath.Judge(35.0, 3200, 4);   // 上限 102.4，約 34%
-        Assert.Equal(1, severity);
-        Assert.Contains("偏低值得查", text);
-        Assert.Contains("假設", text);   // 要說明上限是假設每支各佔一個通道
+        var (text, severity) = MemBandwidthMath.Judge(35.0, 3200, 4);
+        Assert.Equal(0, severity);
+        Assert.Contains("不做達成率判讀", text);
+        Assert.DoesNotContain("%", text);
     }
 
     [Fact]
-    public void 判讀_達成率正常時明說拿不到百分之百是正常的()
+    public void 判讀_不以未知理論分母宣稱正常比例()
     {
-        var (text, severity) = MemBandwidthMath.Judge(36.0, 3200, 2);   // 上限 51.2，約 70%
+        var (text, severity) = MemBandwidthMath.Judge(36.0, 3200, 2);
         Assert.Equal(0, severity);
         Assert.DoesNotContain("⚠", text);
-        Assert.Contains("70%", text);
-        Assert.Contains("60–85%", text);
+        Assert.Contains("36.00 GB/s", text);
+        Assert.Contains("不做達成率判讀", text);
+        Assert.DoesNotContain("%", text);
     }
 
     // ── 負載延遲結論 ────────────────────────────────────────────────────────
