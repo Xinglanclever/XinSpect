@@ -238,6 +238,91 @@ public class UpgradeAdvisorTests
 
     // ── 記憶體規則 ────────────────────────────────────────────────
 
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    [InlineData(-1)]
+    [InlineData(0)]
+    public void InvalidMemoryCapacityDoesNotProduceMemoryRecommendationsOrAHealthyVerdict(double total)
+    {
+        var f = Healthy();
+        f.MemTotalGb = total;
+        f.MemModules = 1;
+        f.MemSpeedMhz = 2133;
+        var result = UpgradeAdvisor.Analyze(f);
+        Assert.DoesNotContain(result.Items, item => item.Part == UpgradePart.Memory);
+        Assert.Equal(Severity.Neutral, result.BottleneckSeverity);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    [InlineData(-1.0)]
+    [InlineData(100.01)]
+    public void InvalidMemoryPercentileCannotTriggerExpansionOrCertifySpareCapacity(double? percentile)
+    {
+        var f = Healthy();
+        f.MemTotalGb = 16;
+        f.MemLoadP95 = percentile;
+        var result = UpgradeAdvisor.Analyze(f);
+        Assert.DoesNotContain(result.Items, item => item.Part == UpgradePart.Memory);
+        Assert.Equal(Severity.Neutral, result.BottleneckSeverity);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    [InlineData(-1.0)]
+    [InlineData(100.01)]
+    public void InvalidMemoryPercentileDoesNotEscalateACapacityOnlySuggestion(double? percentile)
+    {
+        var f = Healthy();
+        f.MemTotalGb = 8;
+        f.MemLoadP95 = percentile;
+        var item = Assert.Single(UpgradeAdvisor.Analyze(f).Items, item => item.Part == UpgradePart.Memory);
+        Assert.Equal(72, item.Score);
+        Assert.Equal(Severity.Warning, item.Severity);
+        Assert.DoesNotContain('%', item.Evidence);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(0)]
+    [InlineData(29)]
+    public void ShortMemoryHistoryCannotBecomeLongTermPressureEvidence(int minutes)
+    {
+        var f = Healthy();
+        f.HistoryMinutes = minutes;
+        f.MemTotalGb = 8;
+        f.MemLoadP95 = 99;
+        var item = Assert.Single(UpgradeAdvisor.Analyze(f).Items, item => item.Part == UpgradePart.Memory);
+        Assert.Equal(72, item.Score);
+        Assert.DoesNotContain('%', item.Evidence);
+        f.MemTotalGb = 32;
+        Assert.Equal(Severity.Neutral, UpgradeAdvisor.Analyze(f).BottleneckSeverity);
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(84.999, false)]
+    [InlineData(85, true)]
+    [InlineData(100, true)]
+    public void ValidMemoryPercentileBoundariesRetainTheExistingThreshold(double percentile, bool expansion)
+    {
+        var f = Healthy();
+        f.MemTotalGb = 16;
+        f.HistoryMinutes = 30;
+        f.MemLoadP95 = percentile;
+        var result = UpgradeAdvisor.Analyze(f);
+        Assert.Equal(expansion, result.Items.Any(item => item.Part == UpgradePart.Memory));
+        Assert.Equal(expansion ? Severity.Warning : Severity.Good, result.BottleneckSeverity);
+    }
+
     [Fact]
     public void EightGigabytes_SuggestsSixteen()
     {

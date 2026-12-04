@@ -235,10 +235,11 @@ public static class UpgradeAdvisor
 
     private static void Memory(UpgradeFacts f, List<UpgradeSuggestion> items)
     {
-        if (f.MemTotalGb <= 0) return;   // 沒讀到容量就不談記憶體
+        if (!MemoryCapacityUsable(f.MemTotalGb)) return;
 
-        bool pressure = f.HasLongTerm && f.MemLoadP95 is double p && p >= 85;
-        string pressureText = f.MemLoadP95 is double mp
+        bool historyUsable = f.HasLongTerm && MemoryPercentUsable(f.MemLoadP95);
+        bool pressure = historyUsable && f.MemLoadP95 is double p && p >= 85;
+        string pressureText = historyUsable && f.MemLoadP95 is double mp
             ? $"，長期使用率 95% 為 {mp:0} %"
             : "";
 
@@ -284,6 +285,12 @@ public static class UpgradeAdvisor
                 Action = "進 BIOS 開啟 XMP（Intel）或 EXPO / DOCP（AMD）設定檔，開機後回本頁確認頻率已提升。",
             });
     }
+
+    private static bool MemoryCapacityUsable(double value)
+        => double.IsFinite(value) && value > 0;
+
+    private static bool MemoryPercentUsable(double? value)
+        => value is double v && double.IsFinite(v) && v >= 0 && v <= 100;
 
     // ── 散熱規則 ────────────────────────────────────────────────────────
 
@@ -406,10 +413,10 @@ public static class UpgradeAdvisor
         if (f.SystemFreePercent >= 0 && f.SystemFreePercent < 10)
             return ("系統碟空間", $"剩餘空間僅 {f.SystemFreePercent:0.#} %，固態硬碟在此水位會明顯掉速。", Severity.Serious);
 
-        if (f.MemTotalGb > 0 && f.MemTotalGb <= 8.5)
+        if (MemoryCapacityUsable(f.MemTotalGb) && f.MemTotalGb <= 8.5)
             return ("記憶體容量", $"總容量 {f.MemTotalGb:0.#} GB，現代軟體下最容易先撞到的就是這一項。", Severity.Warning);
 
-        if (f.MemModules == 1 && f.MemTotalGb > 0)
+        if (f.MemModules == 1 && MemoryCapacityUsable(f.MemTotalGb))
             return ("記憶體通道", "只有單支記憶體，頻寬僅有雙通道的一半。", Severity.Warning);
 
         if (!f.HasLongTerm)
@@ -429,6 +436,9 @@ public static class UpgradeAdvisor
 
         if (gpuHot)
             return ("顯示卡", $"長期顯示卡負載 95% 達 {f.GpuLoadP95:0} %，處理器尚有餘裕。", Severity.Warning);
+
+        if (!MemoryCapacityUsable(f.MemTotalGb) || !MemoryPercentUsable(f.MemLoadP95))
+            return ("尚無定論", "記憶體容量或使用率歷史缺少有效讀值，不能據此判定記憶體仍有餘裕。", Severity.Neutral);
 
         if (f.MemLoadP95 is double mp && mp >= 85)
             return ("記憶體", $"長期記憶體使用率 95% 為 {mp:0} %，容量已成為限制。", Severity.Warning);
@@ -451,6 +461,8 @@ public static class UpgradeAdvisor
                     : $"歷史樣本涵蓋約 {f.HistoryMinutes / 1440} 天");
 
         if (!f.HasGpu) parts.Add("未偵測到顯示卡讀值");
+        if (!MemoryCapacityUsable(f.MemTotalGb)) parts.Add("記憶體容量缺少有效讀值");
+        if (f.HasLongTerm && !MemoryPercentUsable(f.MemLoadP95)) parts.Add("記憶體使用率歷史缺少有效讀值");
         if (f.MemRatedMhz <= 0) parts.Add("記憶體未提供標定頻率，無法判斷 XMP");
         if (f.WorstDiskLife is null) parts.Add("磁碟未提供剩餘壽命");
 

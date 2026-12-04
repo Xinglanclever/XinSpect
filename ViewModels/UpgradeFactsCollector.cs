@@ -43,7 +43,9 @@ internal static class UpgradeFactsCollector
     // ── 處理器與顯示卡 ──────────────────────────────────────────────────────
 
     internal static double MemoryCapacity(double moduleTotalGb, SensorService? live, SensorFrame? frame = null)
-        => moduleTotalGb > 0 ? moduleTotalGb : live?.CaptureMemorySnapshot(frame).TotalGb ?? 0;
+        => double.IsFinite(moduleTotalGb) && moduleTotalGb > 0
+            ? moduleTotalGb
+            : live?.CaptureMemorySnapshot(frame).TotalGb ?? 0;
 
     private static void Compute(MainViewModel vm, UpgradeFacts f, SensorService? live, SensorFrame? frame)
     {

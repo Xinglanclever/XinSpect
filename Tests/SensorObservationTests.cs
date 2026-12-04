@@ -1706,6 +1706,23 @@ public sealed class SensorObservationTests
     }
 
     [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    [InlineData(-1)]
+    [InlineData(0)]
+    public void InvalidModuleCapacityUsesTheValidatedPublishedFallbackOrRemainsUnknown(double moduleTotal)
+    {
+        using var provider = new DiagnosticMemoryProvider();
+        int reads = provider.ValueReads;
+        Assert.Equal(32, UpgradeFactsCollector.MemoryCapacity(moduleTotal, provider.Live));
+        Assert.Equal(0, UpgradeFactsCollector.MemoryCapacity(moduleTotal, null));
+        provider.Now += Stopwatch.Frequency * 31;
+        Assert.Equal(0, UpgradeFactsCollector.MemoryCapacity(moduleTotal, provider.Live));
+        Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
     [InlineData("failed")]
     [InlineData("stale")]
     [InlineData("future")]
