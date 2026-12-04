@@ -1703,6 +1703,209 @@ public sealed class SensorObservationTests
         Assert.Equal(reads, provider.ValueReads);
     }
 
+    [Theory]
+    [InlineData("failed")]
+    [InlineData("stale")]
+    [InlineData("future")]
+    [InlineData("disposed")]
+    [InlineData("missing-id")]
+    [InlineData("duplicate-id")]
+    [InlineData("ambiguous-role")]
+    [InlineData("two-cpus")]
+    public async Task OverclockTelemetryRejectsUnusablePublishedScalarsWithoutReadingRawProviderCaches(string state)
+    {
+        using var provider = new OverclockTelemetryProvider(state); using var oc = PassiveOverclock();
+        if (state == "failed") { provider.Fail = true; Assert.Throws<InvalidOperationException>(provider.Live.Poll); provider.Live.PublishSensorObservations(); }
+        if (state == "stale") provider.Now += Stopwatch.Frequency * 31;
+        if (state == "future") provider.Now--;
+        if (state == "disposed") provider.Live.Dispose();
+        int reads = provider.ValueReads; await oc.TickAsync(provider.Live).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal("—", oc.CoreTempText); Assert.Equal(Severity.Neutral, oc.CoreTempSeverity);
+        Assert.Equal("—", oc.EffectiveClockText); Assert.Equal("—", oc.VoltageValueText); Assert.Equal("—", oc.CurrentText);
+        Assert.Equal(state == "two-cpus" ? "50 °C" : "—", oc.VrmTempText);
+        Assert.Equal(new double?[] { null }, oc.OscilloVolt.SnapshotObservations());
+        Assert.Equal(new double?[] { null }, oc.OscilloCurrent.SnapshotObservations()); Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0f)]
+    [InlineData(-1f)]
+    [InlineData(25f)]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    [InlineData(float.NegativeInfinity)]
+    public async Task OverclockMissingPublishedVoltageCanUseTheExistingSerializedEngineFallback(float? voltage)
+    {
+        using var provider = new OverclockTelemetryProvider(); provider.Voltage = voltage; provider.Live.Refresh();
+        var calls = new List<string>(); using var oc = PassiveOverclock(() => 1.1, () => 70, calls.Add);
+        int reads = provider.ValueReads; await oc.TickAsync(provider.Live).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(1.1, oc.VoltmeterValue); Assert.Equal(new[] { "voltage" }, calls);
+        Assert.Equal("40 °C", oc.CoreTempText); Assert.Equal("50 °C", oc.VrmTempText);
+        Assert.Equal(new double?[] { 1.1 }, oc.OscilloVolt.SnapshotObservations());
+        Assert.Equal("—", oc.CurrentText); Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData(0.0, 0.0)]
+    [InlineData(-1.0, -1.0)]
+    [InlineData(25.0, 131.0)]
+    [InlineData(double.NaN, double.NaN)]
+    [InlineData(double.PositiveInfinity, double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity, double.NegativeInfinity)]
+    [InlineData(100.0, 255.0)]
+    public async Task OverclockEngineFallbackRejectsNonFiniteAndOutOfGenericDomainValues(double? voltage, double? vrm)
+    {
+        using var oc = PassiveOverclock(() => voltage, () => vrm);
+        await oc.TickAsync(null).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal("—", oc.VoltageValueText); Assert.Equal(0, oc.VoltmeterValue); Assert.Equal("—", oc.VrmTempText);
+        Assert.Equal(Severity.Neutral, oc.VrmTempSeverity); Assert.Equal("—", oc.CurrentText);
+        Assert.False(oc.OscilloVolt.HasData); Assert.False(oc.OscilloCurrent.HasData);
+    }
+
+    [Theory]
+    [InlineData(1.1, 50.0)]
+    [InlineData(24.0, 130.0)]
+    [InlineData(0.5, 1.0)]
+    public async Task OverclockEngineFallbackRetainsExistingPositiveGenericBoundaryValues(double voltage, double vrm)
+    {
+        using var oc = PassiveOverclock(() => voltage, () => vrm);
+        await oc.TickAsync(null).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(voltage, oc.VoltmeterValue); Assert.Equal(new double?[] { voltage }, oc.OscilloVolt.SnapshotObservations());
+        Assert.Equal($"{vrm:0} °C", oc.VrmTempText); Assert.Equal("—", oc.CurrentText);
+    }
+
+    [Fact]
+    public async Task OverclockFreezesAllLhmValuesBeforeCoreAndHistoryCallbacksPublishANewerPoll()
+    {
+        using var provider = new OverclockTelemetryProvider(); using var oc = PassiveOverclock();
+        bool changed = false; oc.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(OverclockService.Cores) || changed) return; changed = true;
+            provider.Voltage = 1.5f; provider.Temperature = 90; provider.Clock = 5000; provider.Vrm = 80; provider.Live.Refresh();
+        };
+        await oc.TickAsync(provider.Live).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(changed); Assert.Equal(1.5, provider.Live.CaptureCpuElectricalSnapshot().VoltageV);
+        Assert.Equal(1.25, oc.VoltmeterValue); Assert.Equal("40 °C", oc.CoreTempText); Assert.Contains("3000 MHz", oc.EffectiveClockText);
+        Assert.Equal("50 °C", oc.VrmTempText); Assert.Equal("—", oc.CurrentText);
+        oc.OscilloVolt.Updated += () => { provider.Temperature = 100; provider.Vrm = 120; provider.Live.Refresh(); };
+        await oc.TickAsync(provider.Live).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal("90 °C", oc.CoreTempText); Assert.Equal("80 °C", oc.VrmTempText);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OverclockRechecksThePublishedFrameAfterAwaitingAnEngineMonitor(bool publishNewPoll)
+    {
+        using var provider = new OverclockTelemetryProvider(); provider.Voltage = null; provider.Vrm = null; provider.Live.Refresh();
+        var entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var released = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var oc = PassiveOverclock(() => { entered.TrySetResult(true); released.Task.GetAwaiter().GetResult(); return 1.1; }, () => 60);
+        var tick = oc.TickAsync(provider.Live);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            provider.Now += Stopwatch.Frequency * 31;
+            if (publishNewPoll) { provider.Voltage = 1.5f; provider.Temperature = 90; provider.Clock = 5000; provider.Vrm = 80; provider.Live.Refresh(); }
+        }
+        finally { released.TrySetResult(true); }
+        await tick.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(publishNewPoll ? 1.5 : 1.1, oc.VoltmeterValue);
+        Assert.Equal(publishNewPoll ? "90 °C" : "—", oc.CoreTempText); Assert.Equal(publishNewPoll ? "80 °C" : "60 °C", oc.VrmTempText);
+        if (publishNewPoll) Assert.Contains("5000 MHz", oc.EffectiveClockText); else Assert.Equal("—", oc.EffectiveClockText);
+    }
+
+    [Fact]
+    public async Task OverclockMissingReadingsBreakOscilloscopesWithoutAddingObservedZero()
+    {
+        using var provider = new OverclockTelemetryProvider(); using var oc = PassiveOverclock();
+        int reads = provider.ValueReads; await oc.TickAsync(provider.Live).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(reads, provider.ValueReads);
+        provider.Fail = true; Assert.Throws<InvalidOperationException>(provider.Live.Poll); provider.Live.PublishSensorObservations();
+        await oc.TickAsync(provider.Live).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(new double?[] { 1.25, null }, oc.OscilloVolt.SnapshotObservations());
+        Assert.Equal(new double?[] { null, null }, oc.OscilloCurrent.SnapshotObservations());
+        Assert.Equal(1.25, oc.OscilloVolt.Min); Assert.Equal(1.25, oc.OscilloVolt.Avg); Assert.Equal("—", oc.VoltageValueText);
+    }
+
+    [Theory]
+    [InlineData("normal", true)]
+    [InlineData("pending", true)]
+    [InlineData("failed", false)]
+    [InlineData("stale", false)]
+    [InlineData("future", false)]
+    [InlineData("disposed", false)]
+    [InlineData("two-cpus", false)]
+    [InlineData("missing-id", false)]
+    [InlineData("no-live", false)]
+    public async Task SiliconFallbackDelegatesUsePublishedAvailabilityInsteadOfMutableLhmScalars(string state, bool usable)
+    {
+        using var provider = new OverclockTelemetryProvider(state); using var oc = PassiveOverclock();
+        await oc.TickAsync(state == "no-live" ? null : provider.Live).WaitAsync(TimeSpan.FromSeconds(10));
+        var fallback = (SiliconProbeService.SensorFallback)typeof(OverclockService)
+            .GetMethod("BuildSensorFallback", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(oc, null)!;
+        provider.Voltage = 1.5f; provider.Clock = 5000; provider.Temperature = 90;
+        if (state == "pending") provider.Live.Poll();
+        if (state == "failed") { provider.Fail = true; Assert.Throws<InvalidOperationException>(provider.Live.Poll); provider.Live.PublishSensorObservations(); }
+        if (state == "stale") provider.Now += Stopwatch.Frequency * 31;
+        if (state == "future") provider.Now--;
+        if (state == "disposed") provider.Live.Dispose();
+        int reads = provider.ValueReads;
+        Assert.Equal(usable ? (double?)1.25 : null, fallback.Volt());
+        Assert.Equal(usable ? 3000 : 0, fallback.ClockMhz()); Assert.Equal(usable ? (double?)40 : null, fallback.TempC());
+        Assert.Null(fallback.PowerW()); Assert.Equal(reads, provider.ValueReads);
+    }
+
+    private static OverclockService PassiveOverclock(Func<double?>? voltage = null, Func<double?>? vrm = null, Action<string>? read = null)
+    {
+        var engine = Fake<IOcEngine>((method, _) => method.Name switch
+        {
+            "get_Status" => OcEngineStatus.Ready, "get_Name" or "get_StatusMessage" => "Injected passive telemetry",
+            "get_Knobs" => Array.Empty<OcKnob>(),
+            "ReadCoreVoltage" => Read("voltage", voltage), "ReadMonitor" => Read("vrm", vrm),
+            "Dispose" or "RefreshActives" => null,
+            "Initialize" or "Apply" or "Discard" or "RestoreDefaults" or "SetBootRestore" or "SetSpeedOptimizer"
+                => throw new InvalidOperationException("Passive telemetry must not initialize or mutate an engine."),
+            _ => method.ReturnType.IsValueType ? Activator.CreateInstance(method.ReturnType) : null
+        });
+        return new OverclockService(new OcSettings { WatchdogEnabled = false }, engine);
+        double? Read(string name, Func<double?>? source) { read?.Invoke(name); return source?.Invoke(); }
+    }
+
+    private sealed class OverclockTelemetryProvider : IDisposable
+    {
+        public float? Voltage = 1.25f, Temperature = 40, Clock = 3000, Vrm = 50;
+        public long Now = Stopwatch.Frequency * 10;
+        public bool Fail;
+        public int ValueReads;
+        public SensorService Live { get; }
+        public OverclockTelemetryProvider(string variant = "")
+        {
+            ISensor Sensor(string device, string name, SensorType type, int index, Func<float?> value)
+                => TestSensor(name, type, variant == "missing-id" ? null : new Identifier(device, type.ToString(), index.ToString()),
+                    () => { ValueReads++; return value(); });
+            ISensor[] Sensors(string device, params (string Name, SensorType Type, Func<float?> Get)[] fields)
+            {
+                var sensors = fields.Select((f, i) => Sensor(device, f.Name, f.Type, i, f.Get)).ToList();
+                if (variant == "duplicate-id") sensors.AddRange(sensors.ToArray());
+                if (variant == "ambiguous-role") sensors.AddRange(fields.Select((f, i) => Sensor(device, f.Name, f.Type, i + 100, f.Get)));
+                return sensors.ToArray();
+            }
+            void Update() { if (Fail) throw new InvalidOperationException("Injected passive telemetry failure"); }
+            IHardware Cpu(int device) => TestHardware(new Identifier("intelcpu", device.ToString()), "CPU", Sensors("cpu" + device,
+                ("CPU Total", SensorType.Load, () => 0), ("CPU Package", SensorType.Temperature, () => Temperature),
+                ("CPU Core #1", SensorType.Clock, () => Clock), ("CPU Core", SensorType.Voltage, () => Voltage),
+                ("CPU Package", SensorType.Power, () => 90)), Update, HardwareType.Cpu);
+            var devices = new List<IHardware> { Cpu(0), TestHardware(new Identifier("board", "0"), "Board",
+                Sensors("board", ("VRM", SensorType.Temperature, () => Vrm)), Update, HardwareType.Motherboard) };
+            if (variant == "two-cpus") devices.Add(Cpu(1));
+            Live = new SensorService(TestComputer(devices.ToArray()), () => { }, () => { }, () => Now);
+        }
+        public void Dispose() => Live.Dispose();
+    }
+
     private sealed class DiagnosticGpuProvider : IDisposable
     {
         public float? Load = 0, Temperature = 40, Used = 4096, Total = 8192, Power = 75;

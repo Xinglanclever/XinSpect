@@ -1,0 +1,17 @@
+# R768：超頻遙測與感測補位的發布有效性
+
+2026-12-04，Asia/Singapore。base 108e830ad27dec3e3abe643b70b9206f61b40105，來源3.36。Root單獨實作／覆核、禁止Agent；README不改、不release／tag。既有consumer bug修補，不新增ordinal、負載或寫入能力，U1–1000尚未證實完成。
+
+OverclockService原Tick從LHM raw scalar取voltage、clock、temp、power與VRM，忽略發布frame的失敗／時效／多CPU與身分有效性；Cores、滑桿及示波器通知可先刷新provider，使後項混拍。現在以已發布snapshot判斷是否需既有XTU補位，等待IPC後重新捕獲最新frame，先取完整CPU／electrical／auxiliary值才發任何通知。IPC前的判斷不被當成IPC完成時仍新鮮；LHM優先仍保留。
+
+引擎電壓與VRM值須在既有SensorSanity通用正值上限內，拒絕NaN、Infinity、非正及界線外值。電壓24V與溫度130°C是既有廣義感測界線，不是Vcore安全電壓或特定平台認證。XTU與LHM不是同一原子採樣，也沒有新增來源更新時間、校準或獨立驗證。
+
+電壓／電流缺值推null到兩個MetricHistory，保留時間槽與統計缺口，不再製造正常0樣本；數字電壓錶仍保留既有0位置與—文字，沒有重設UI設計。功率使用已發布Unknown，無已確認power時不推P/V電流。公開SensorService的raw相容屬性仍存在，本批只封住超頻consumer。壓力測試Sample與SiliconFallback ClockMhz仍依舊介面以0代表缺時脈，不宣稱新增nullable能力。
+
+Silicon的四個補位delegate改用各次呼叫的有效已發布觀測，不重讀provider快取。四delegate仍是獨立呼叫，沒有變更公開SensorFallback契約，也不保證跨delegate同拍；真實高頻MSR／負載與V/F方法未改。全部寫入閘門、第一級負載閘門、引擎序列化、recovery／watchdog與溫度中止門檻保持，測試不啟動負載或寫硬體。
+
+既有SensorObservation增加8方法（2 Fact、6 Theory），原始TRX確認39新增展開案例：不可用8、LHM缺電壓補位7、非法引擎值8、既有正值界線3、Cores／history回呼混拍1、IPC等待後新frame／過期2、曲線缺口1、Silicon各delegate有效性9。全部注入fake LHM／engine；fake禁止Initialize與所有mutation。Silicon helper以反射檢查既有private builder，未執行真實Retest負載。
+
+來源統計：乾淨8296 Fact（含7 Property）＋1247 Theory＝9543方法；主樹含native候選27方法為8311＋1259＝9570。739服務／1910 C#／867頂層測試檔不變，均非案例數或U項完成率。集中clean-target01實跑1003/1003、0失敗／略過，測試／CLI建置exit0。SensorObservation447含新增39案例；OverclockOperationCoordination32、OverclockInitializationLifecycle10、RaplLoadSafety23、SiliconQuality28，全部注入／既有邏輯驗證，未啟動真實負載或寫硬體。57列定輸入前後SHA-256零漂移，非整庫或DLL前後freeze；fresh scanner119身份與ledger一致、零增刪、ledger未寫。兩官方generator checks0。證據WORK/evidence/overclock-published-telemetry-clean-target01/及同名qualification；未跑full、實機或像素驗收。
+
+ui-ux-pro-max的專項chart查詢無匹配；第二次UX查詢只得到一般Empty States提示，因此曲線缺口依據repo已有nullable history契約，沒有引用不相干圖表建議。未驗像素／硬體／驅動／XTU實機，原native與MemoryCleanView渲染失敗保留；full基線仍12094。長期v2零缺值編碼、CPU／GPU總覽scalar與其他consumer缺口、R364 blocked及DWPD deferred仍未解。

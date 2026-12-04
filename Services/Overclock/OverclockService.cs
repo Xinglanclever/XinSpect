@@ -11,7 +11,7 @@ namespace XinSpect;
 // StressTestService（燒機）與 OcSettings（持久化）整合成 OverclockView 直接繫結的表面。
 //
 // 誠實原則貫穿全檔：
-//   • 電壓 / 頻率 / 溫度一律取自實測（LHM 優先，XTU 監控補位），取不到就顯示「—」。
+//   • 電壓 / 頻率 / 溫度採有效 LHM 發布觀測，XTU 監控補位；來源上報不代表獨立校準，缺值顯示「—」。
 //   • 電流以 I≈P/V 估算，明確標示為「估算」。
 //   • LLC 因 XTU SDK 無法寫入，僅作 BIOS 設定教學，介面明白標示「僅供 BIOS 參考」。
 //   • 看門狗第一層（軟體自動回復）＋第二層（開機還原）＋第三層（硬體看門狗狀態，唯讀）。
@@ -638,8 +638,9 @@ public sealed class OverclockService : ObservableObject, IDisposable
     public async Task TickAsync(SensorService? live)
     {
         _live = live;               // 體質特徵化在 MSR 不可用時要靠感測器補位，留一份最新的引用
-        bool needVcore = live?.CpuVoltage is null or <= 0;
-        bool needVrm = live?.VrmTempC is null;
+        var frame = live?.CurrentSensorFrame;
+        bool needVcore = live?.CaptureCpuElectricalSnapshot(frame).VoltageV is null;
+        bool needVrm = live?.CaptureAuxiliaryTemperatureSnapshot(frame).VrmC is null;
         double? engineVcore = null, engineVrm = null;
         if ((needVcore || needVrm) && EngineReady)
         {
@@ -659,11 +660,24 @@ public sealed class OverclockService : ObservableObject, IDisposable
 
     private async Task TickCore(SensorService? live, double? engineVcore, double? engineVrm)
     {
+        // IPC may have taken time or published a new poll. Freeze the latest published
+        // frame and every LHM scalar now, before Cores/knob/history notifications can reenter.
+        var frame = live?.CurrentSensorFrame;
+        var cpu = live?.CaptureCpuDiagnosticSnapshot(frame);
+        var electrical = live?.CaptureCpuElectricalSnapshot(frame);
+        var auxiliary = live?.CaptureAuxiliaryTemperatureSnapshot(frame);
+        double? vcore = electrical?.VoltageV
+            ?? (engineVcore is > 0 and <= SensorSanity.MaxVoltageV ? engineVcore : null);
+        double? vrm = auxiliary?.VrmC
+            ?? (engineVrm is > 0 and <= SensorSanity.MaxTemperatureC ? engineVrm : null);
+        double clock = cpu?.ClockMhz ?? 0;
+        double? temp = cpu?.TemperatureC;
+        double? power = electrical?.PowerW;
+        double load = cpu?.LoadPercent ?? 0;
+
         if (Cores is null && live?.CpuCores is not null) { Cores = live.CpuCores; OnPropertyChanged(nameof(Cores)); }
 
-        // Only measured voltage: control values (especially mV offsets) are not absolute Vcore telemetry.
-        double? vcore = live?.CpuVoltage;
-        if (vcore is null or <= 0) vcore = engineVcore;
+        // Only usable sensor/monitor voltage: control values (especially mV offsets) are not absolute Vcore telemetry.
 
         // 聚合 Vcore：以實測電壓回填滑桿「現值」；首次取得有效電壓時，把目標值種為目前電壓（滑桿起點＝目前電壓）。
         if (VcoreKnob is not null && _vcoreFanout.Count > 0 && vcore is double vc && vc > 0)
@@ -671,10 +685,6 @@ public sealed class OverclockService : ObservableObject, IDisposable
             VcoreKnob.Active = vc;
             if (!_vcoreSeeded) { VcoreKnob.Target = vc; _vcoreSeeded = true; }
         }
-
-        double clock = live?.CpuClock ?? 0;
-        double? temp = live?.CpuTemp;
-        double? power = live?.CpuPowerW;
 
         // 電壓錶 + 徽章 + 示波器
         if (vcore is double v && v > 0)
@@ -694,7 +704,7 @@ public sealed class OverclockService : ObservableObject, IDisposable
             VoltageBadgeText = "—";
             VoltageBadgeBrush = SeverityToBrushConverter.Neutral;
             VoltageBadgeFlashing = false;
-            OscilloVolt.Push(0);
+            OscilloVolt.Push(null);
         }
 
         // 電流：I ≈ P / V（估算）
@@ -707,7 +717,7 @@ public sealed class OverclockService : ObservableObject, IDisposable
         else
         {
             CurrentText = "—";
-            OscilloCurrent.Push(0);
+            OscilloCurrent.Push(null);
         }
 
         // 核心溫度
@@ -728,7 +738,6 @@ public sealed class OverclockService : ObservableObject, IDisposable
                                               || k.Label.Contains("PL2"))?.ActiveText ?? "—";
 
         // VRM 溫度：LHM 優先，缺則採背景預抓的 XTU 監控值
-        double? vrm = live?.VrmTempC ?? engineVrm;
         if (vrm is double vt)
         {
             VrmTempText = $"{vt:0} °C";
@@ -742,7 +751,7 @@ public sealed class OverclockService : ObservableObject, IDisposable
         // 燒機：即時餵入 + 過熱保護（>100°C 自動暫停並回復）
         if (_stress.IsRunning)
         {
-            _stress.Sample(temp, clock, live?.CpuLoad ?? 0);
+            _stress.Sample(temp, clock, load);
             if (temp is double ht && ht >= 100 && !_stressGuardTripped)
             {
                 _stressGuardTripped = true;
@@ -906,10 +915,10 @@ public sealed class OverclockService : ObservableObject, IDisposable
 
     /// <summary>MSR 不可用時的補位讀值。包成委派傳進去，取樣服務因此不必認識 SensorService。</summary>
     private SiliconProbeService.SensorFallback BuildSensorFallback() => new(
-        () => _live?.CpuVoltage,
-        () => _live?.CpuClock ?? 0,
-        () => _live?.CpuTemp,
-        () => _live?.CpuPowerW);
+        () => _live?.CaptureCpuElectricalSnapshot().VoltageV,
+        () => _live?.CaptureCpuDiagnosticSnapshot().ClockMhz ?? 0,
+        () => _live?.CaptureCpuDiagnosticSnapshot().TemperatureC,
+        () => _live?.CaptureCpuElectricalSnapshot().PowerW);
 
     // ═══════════════════════════════════════════════════════════════════════
     // 寫入操作
