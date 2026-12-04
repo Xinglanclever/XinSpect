@@ -34,7 +34,7 @@ public sealed class LoadedLatencyRow
 
     public string LoadText => Loaders == 0 ? "無負載" : $"{Loaders} 執行緒施壓";
     public string GbpsText => Loaders == 0 ? "—" : MemBandwidthMath.FormatGbps(Gbps);
-    public string LatencyText => LatencyNs > 0 ? $"{LatencyNs:0.0} ns" : "—";
+    public string LatencyText => MemBandwidthMath.FormatLatencyNs(LatencyNs);
 }
 
 /// <summary>
@@ -83,7 +83,7 @@ public static class MemBandwidthMath
     {
         if (logicalCount <= 1) return [1];
         var list = new List<int>();
-        for (int t = 1; t < logicalCount; t *= 2) list.Add(t);
+        for (long t = 1; t < logicalCount; t *= 2) list.Add((int)t);
         list.Add(logicalCount);
         return [.. list];
     }
@@ -91,6 +91,10 @@ public static class MemBandwidthMath
     /// <summary>GB/s 的顯示文字；量不到時是「—」而不是 0.00。</summary>
     public static string FormatGbps(double gbps)
         => !double.IsFinite(gbps) || gbps <= 0 ? "—" : $"{gbps:0.00} GB/s";
+
+    internal static string FormatLatencyNs(double ns)
+        => !double.IsFinite(ns) || ns <= 0 ? "—"
+         : ns < 0.05 ? $"{ns:G6} ns" : $"{ns:0.0} ns";
 
     /// <summary>
     /// 把 <paramref name="n"/> 個元素切成 <paramref name="threads"/> 段，回傳第 <paramref name="index"/>
@@ -114,14 +118,15 @@ public static class MemBandwidthMath
 
     /// <summary>
     /// 負載延遲的施壓等級：0（無負載）、1、2、4…到「邏輯處理器數 − 1」——
-    /// 一定要留一個核心給量延遲的那條執行緒，否則量到的是排程等待不是記憶體延遲。
+    /// 少建一條施壓執行緒；未設定親和性，這不保證保留獨立實體核心或隔離排程影響。
     /// </summary>
     public static int[] LoadLadder(int logicalCount)
     {
+        if (logicalCount <= 1) return [0];
         var list = new List<int> { 0 };
-        int max = Math.Max(0, logicalCount - 1);
-        for (int t = 1; t < max; t *= 2) list.Add(t);
-        if (max >= 1) list.Add(max);
+        int max = logicalCount - 1;
+        for (long t = 1; t < max; t *= 2) list.Add((int)t);
+        list.Add(max);
         return [.. list];
     }
 
@@ -227,26 +232,25 @@ public static class MemBandwidthMath
         return ($"實測最高 {FormatGbps(bestGbps)}。WMI 設定速率（ConfiguredClockSpeed／Reported）的單位、有效通道數與資料寬度尚未核實；只保留本程式量測結果，不做達成率判讀，也不據此診斷模組配置。", 0);
     }
 
-    /// <summary>負載延遲的結論：無負載與滿載的延遲差距，是「一有人搶記憶體就卡」的量化證據。</summary>
+    /// <summary>比較唯一有效基線與已測有效負載點；差異不構成瓶頸因果或升級建議。</summary>
     public static string SummarizeLoaded(IReadOnlyList<LoadedLatencyRow> rows)
     {
         if (rows.Count == 0)
             return "尚未量測負載延遲。";
 
-        var idle = rows.FirstOrDefault(r => r.Loaders == 0);
-        var loaded = rows.Where(r => r.Loaders > 0 && r.LatencyNs > 0).ToList();
-        if (idle is null || idle.LatencyNs <= 0 || loaded.Count == 0)
-            return "負載延遲資料不足（無負載或滿載其中一邊沒量到），不做對照。";
+        var idleRows = rows.Where(r => r.Loaders == 0).ToList();
+        var candidates = rows.Where(r => r.Loaders != 0).ToList();
+        var loaded = candidates.Where(r => r.Loaders > 0 && double.IsFinite(r.LatencyNs) && r.LatencyNs > 0).ToList();
+        if (idleRows.Count != 1 || !double.IsFinite(idleRows[0].LatencyNs) || idleRows[0].LatencyNs <= 0 || loaded.Count == 0)
+            return "負載延遲資料不足（需要唯一且有效的無負載基線與至少一個有效負載點），不做對照。";
 
+        var idle = idleRows[0];
         var worst = loaded.OrderByDescending(r => r.LatencyNs).First();
         double ratio = worst.LatencyNs / idle.LatencyNs;
-        string head = $"無負載 {idle.LatencyNs:0.0} ns → {worst.LoadText}時 {worst.LatencyNs:0.0} ns（{ratio:0.0} 倍，"
-                    + $"當時達成 {FormatGbps(worst.Gbps)}）。";
-
-        // 倍數本身不是故障：記憶體被塞滿時延遲一定會漲，這裡只說明它代表什麼
-        return ratio >= 3
-            ? head + "延遲在重壓下漲到三倍以上，代表記憶體子系統一被吃滿，其他工作的每一次存取都要排隊——"
-                   + "這正是「跑大型編譯或轉檔時整台機器都變鈍」的來源。想改善要往通道數與頻率去，不是往 CPU。"
-            : head + "壓力下延遲上升是必然的（排隊而已），這個幅度屬於常見範圍。";
+        string ratioText = double.IsFinite(ratio) && ratio > 0
+            ? $"{(ratio < 0.05 ? ratio.ToString("G6") : ratio.ToString("0.0"))} 倍" : "倍數無法表示";
+        string head = $"無負載 {idle.LatencyText} → 已測有效負載點中，{worst.LoadText}時延遲最高為 {worst.LatencyText}（{ratioText}，當時達成 {FormatGbps(worst.Gbps)}）。";
+        string coverage = loaded.Count < candidates.Count ? $"有效負載點 {loaded.Count}/{candidates.Count}；無效點已排除。" : "";
+        return head + coverage + "此為本程式已測點的比較，無法單憑此曲線確認瓶頸來源或升級方向；排程、快取與負載分布等因素尚未隔離。";
     }
 }

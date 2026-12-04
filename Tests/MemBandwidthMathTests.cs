@@ -224,22 +224,24 @@ public class MemBandwidthMathTests
     }
 
     [Fact]
-    public void 負載結論_漲到三倍以上時說明是記憶體子系統瓶頸()
+    public void 負載結論_漲到三倍以上仍不判定硬體瓶頸()
     {
         var text = MemBandwidthMath.SummarizeLoaded([Row(0, 0, 80), Row(4, 30, 260)]);
         Assert.Contains("80.0 ns", text);
         Assert.Contains("260.0 ns", text);
         Assert.Contains("3.3 倍", text);
         Assert.Contains("30.00 GB/s", text);
-        Assert.Contains("不是往 CPU", text);
+        Assert.Contains("無法單憑此曲線確認瓶頸來源或升級方向", text);
+        Assert.DoesNotContain("不是往 CPU", text);
     }
 
     [Fact]
-    public void 負載結論_幅度常見時不誇大()
+    public void 負載結論_較低倍數也不宣稱通用正常範圍()
     {
         var text = MemBandwidthMath.SummarizeLoaded([Row(0, 0, 80), Row(4, 30, 140)]);
-        Assert.Contains("常見範圍", text);
-        Assert.DoesNotContain("瓶頸", text);
+        Assert.Contains("1.8 倍", text);
+        Assert.DoesNotContain("常見範圍", text);
+        Assert.Contains("無法單憑此曲線確認瓶頸來源或升級方向", text);
     }
 
     [Fact]

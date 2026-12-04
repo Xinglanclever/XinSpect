@@ -12,7 +12,7 @@ namespace XinSpect;
 /// <para>
 /// 為什麼要有這一頁：延遲曲線（<see cref="LatencyCurveService"/>）回答「一次存取多久」，
 /// 這一頁回答「同時能搬多少」與「被搶的時候會慢多少」。前者看得出快取層級，
-/// 後者才看得出通道插錯、單 rank、或「一跑編譯整台機器就鈍」的來源。
+/// 後者描述本程式在所施負載下的結果，仍需其他證據才能定位實際工作的瓶頸。
 /// </para>
 /// <para>
 /// 誠實界線：①這是用一般記憶體存取寫出來的測試，不是硬體效能計數器，量到的是<b>本程式達成的</b>頻寬，
@@ -40,7 +40,7 @@ public class MemBandwidthService : ObservableObject
     private string _status = "按「開始量測」逐級加執行緒量出頻寬飽和點，並在重壓下量一次延遲（時間隨核心數而異，進度見上方進度列）。";
     public string StatusLine { get => _status; private set => SetProperty(ref _status, value); }
 
-    private string _peakNote = "理論上限：尚未量測。";
+    private string _peakNote = BuildPeakNote(0, 0);
     public string PeakNote { get => _peakNote; private set => SetProperty(ref _peakNote, value); }
 
     private string _verdict = "—";
@@ -152,7 +152,7 @@ public class MemBandwidthService : ObservableObject
             _cts = null;
         }
     }
-    /// <summary>讀取同一份 WMI 模組列表，只有設定速率完整時才供理論上限對照。</summary>
+    /// <summary>讀取同一份 WMI 模組清單的共同原始設定；不供理論上限或通道判斷。</summary>
     private static (int MtPerSecond, int Modules) ReadModuleFacts()
     {
         try
@@ -175,7 +175,7 @@ public class MemBandwidthService : ObservableObject
         return rates is [> 0] ? (rates[0], modules.Count) : (0, modules.Count);
     }
 
-    /// <summary>與正式量測入口共用的設定速率來源及通道假設文字，不執行量測或查詢。</summary>
+    /// <summary>與正式量測入口共用的原始設定回報及未核實比較基礎，不執行量測或查詢。</summary>
     internal static string BuildPeakNote(int mtPerSecond, int modules)
     {
         string inventory = mtPerSecond > 0 && modules > 0
