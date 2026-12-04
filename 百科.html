@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>曦覽 XinSpect 百科</title>
-<!-- 由 docs/百科-v3.17.md 產生（sha256 f4513f93c9e0）；產生器：Tools/gen-docs-html.py；本檔不手改。 -->
+<!-- 由 docs/百科-v3.17.md 產生（sha256 df070d4924b3）；產生器：Tools/gen-docs-html.py；本檔不手改。 -->
 <style>:root{--bg:#fff;--ink:#1f2328;--sub:#57606a;--hair:#d0d7de;--surface:#f6f8fa;--link:#0969da;--accent:#1b6fd6;--badge:#ddf4ff;
       color-scheme:light}
 /* 深色版：文字色早就跟著 prefers-color-scheme 換了，body 的背景卻一直寫死 #fff——
@@ -474,7 +474,7 @@ hr{border:0;border-top:1px solid var(--hair);margin:26px 0}
 </details>
 </nav>
 <main>
-<header class="doc"><div class="meta">曦覽 XinSpect 百科 ・ 來源：<code>docs/百科-v3.17.md</code>（sha256 <code>f4513f93c9e0</code>）・ 自足 HTML：無 CDN、無外部字型、無指令碼 ・ 定位：左側目錄、標題懸停有 ¶ 錨點、瀏覽器 Ctrl+F 找字</div></header>
+<header class="doc"><div class="meta">曦覽 XinSpect 百科 ・ 來源：<code>docs/百科-v3.17.md</code>（sha256 <code>df070d4924b3</code>）・ 自足 HTML：無 CDN、無外部字型、無指令碼 ・ 定位：左側目錄、標題懸停有 ¶ 錨點、瀏覽器 Ctrl+F 找字</div></header>
 <p><a href="https://github.com/Xinglanclever/XinSpect/blob/main/README.zh-CN.md">简体中文</a> · 繁體中文 · <a href="https://github.com/Xinglanclever/XinSpect/blob/main/README.en.md">English</a></p>
 <p><a class="ext" href="https://xinspect.de5.net"><span class="badge">官方網站 ・ xinspect.de5.net-4C8DFF?style=for-the</span></a></p>
 <blockquote><h2 id="-官方網站xinspectde5net-"><a class="self" href="#-官方網站xinspectde5net-">¶</a> 🌐 <a class="ext" href="https://xinspect.de5.net">官方網站：xinspect.de5.net ↗</a></h2>
@@ -1585,13 +1585,13 @@ hr{border:0;border-top:1px solid var(--hair);margin:26px 0}
 <ul>
 <li><strong>記憶體摘要</strong>：總容量、型別（DDR4／DDR5）與目前運作頻率。<strong>頻率是資料速率的一半</strong>（例如 DDR4-3200 顯示 1600 MHz 實際時脈）——這是一個長年被誤讀的慣例。
 </li><li><strong>時序</strong>：真實生效的主要時序（tCL、tRCD、tRP、tRAS 與命令率）。這是<strong>實際值，不是 SPD 上的標稱值</strong>——手動調過或 XMP 沒吃到，這裡會照實顯示。來源可能有多個（SPD 直讀、WMI、外部工具），<strong>來源列會標明是哪一個</strong>。
-</li><li><strong>即時使用量</strong>：已用／可用實體記憶體與使用率。<strong>Windows 會刻意把空閒記憶體拿去做快取</strong>，所以「已用」偏高不代表不足；真正該看的是「記憶體真實面貌」的認可量。
+</li><li><strong>即時使用量</strong>：已用／可用實體記憶體與使用率。Windows 會用空閒記憶體做快取，所以「已用」偏高不代表不足。判斷是否吃緊須結合可用量、工作負載及分頁活動；認可量本身不能證明實體記憶體不足。
 </li><li><strong>通道配置</strong>：把「插槽命名推斷出的通道數」與「每個通道裝了幾支模組」講開，並說明這對理論頻寬上限的意義。<strong>「每支模組各佔一個通道」是理論上限的計算前提，而這個前提可以被插槽配置推翻，方向還不一樣</strong>：同一個通道掛兩支時上限值不變，但實測頻寬通常比每通道 1 條低一些，達成率偏低是預期中的而不是故障；全部模組擠在同一個通道時頻寬會掉到接近單通道，那才是真的插錯。<strong>本判讀不猜記憶體控制器的通道數</strong>（那是 CPU 規格、不是 SMBIOS 欄位），能講的只有插槽命名推斷出的分組與插槽總數；實際走幾個通道要看量到的頻寬。
 </li><li><strong>插槽配置</strong>：每一個記憶體插槽的實體排列：實心＝裝了模組，虛線＝空槽。通道字母是從韌體給的插槽名稱（例如 <code>DIMM_A1</code>、<code>ChannelA-DIMM0</code>）推斷的；<strong>有些主機板只寫 DIMM0／DIMM1，那就看不出通道，圖上會直接說看不出來、不硬湊</strong>。
 </li><li><strong>實體模組</strong>：每一條記憶體的插槽位置、容量、廠牌、型號、標稱速度與序號（來自 SMBIOS）。四條插槽只插兩條時，未插的插槽不會出現。
 </li><li><strong>SPD 深度資料</strong>：模組上 SPD 晶片裡的原廠資料：JEDEC 標準時序表與 XMP／EXPO 超頻設定檔。用來對照「模組支援什麼」與「目前實際跑什麼」：<strong>XMP 檔寫 3600 而時序只有 2133，就是 BIOS 沒開 XMP。</strong>
 </li><li><strong>圖樣檢測</strong>（<code>Caution</code>）：在一段實際配置到的記憶體上寫入特定圖樣再整段回讀比對，抓永遠卡在某一態的位元、相鄰位元干擾與位址解碼錯誤。<strong>全部圖樣通過只代表「這一段記憶體在這些圖樣下正常」，不等於整條記憶體都沒問題</strong>——真正徹底的檢測要在作業系統之外跑。有錯會列出第一處不符的位址與內容。
-</li><li><strong>記憶體真實面貌（認可）</strong>：認可（Commit）＝所有程式向系統「要求過」的記憶體總量，包含還沒真的用到的部分。<strong>「已使用 12 GB」只講一半</strong>：認可尖峰超過實體記憶體，代表系統開機至今曾經真的動用分頁檔，那是卡頓的常見來源。這一格看的是<strong>尖峰</strong>，不是瞬時值。
+</li><li><strong>記憶體真實面貌（認可）</strong>：認可（Commit）是 Windows 目前承諾提供的記憶體量，不等於實體記憶體用量。<strong>認可尖峰是開機至今同時認可量的最大值</strong>，不是累計申請量。這裡只與目前實體容量比較；尖峰當時的實體配置未知，不能據此判定當時記憶體不足或分頁檔曾實際讀寫。欄位定義見 Microsoft 的 <a class="ext" href="https://learn.microsoft.com/en-us/windows/win32/api/psapi/ns-psapi-performance_information">PERFORMANCE_INFORMATION</a>。
 </li><li><strong>SMBIOS 記憶體裝置</strong>：直讀韌體 SMBIOS Type 17 結構：插槽位置、標稱／設定速度、序號、型號與 Rank。<strong>廠商沒填的欄位顯示「—」，不猜、不補。</strong> 與 SPD 資料是兩個獨立來源，可互相對照。
 </li><li><strong>L3 未命中與 DRAM 實際流量</strong>（<code>Caution</code>）：每一次末級快取未命中，就是一條 64 位元組的快取行真的從記憶體被搬上來。<strong>與「記憶體頻寬」問的不是同一件事</strong>：那一張問「本程式能達成多少」，這一張問「晶片上真的發生了多少次去記憶體的往返」。用的是架構效能事件 <code>LONGEST_LAT_CACHE.MISS</code>／<code>REFERENCE</code>（跨世代編碼相同），而<strong>不是需要逐微架構查表的 <code>OFFCORE_RESPONSE</code> 遮罩</strong>——填錯遮罩會得到一個看起來完全合理的假數字。即使如此仍會先跑一段已知會讀滿 512 MB 的負載自我驗證，對不上就只顯示原始計數、不換算成頻寬。<strong>逐通道分佈量不到</strong>（iMC 的計數器只走 MMIO，唯讀路徑到不了），所以不列一組猜出來的通道分佈。
 </li><li><strong>大頁與位址轉換成本</strong>（<code>Caution</code>）：這台機器現在配不配得出大頁（2 MB），以及同一個存取樣式在 4 KB 頁與大頁上的延遲差。量法是同一份亂序指標鏈、同樣 256 MB 工作集各跑一次，<strong>唯一的變數是頁面大小</strong>，所以兩者的差就是位址轉換的成本——不必相信任何規格書上的 TLB 數字。<strong>「配不出大頁」與「大頁沒有效益」是兩件不同的事</strong>，本卡片分開講。大頁需要 <code>SeLockMemoryPrivilege</code>，本程式<strong>只在自己的行程權杖裡啟用（可逆）</strong>，絕不去改本機安全性政策。
@@ -1682,7 +1682,7 @@ hr{border:0;border-top:1px solid var(--hair);margin:26px 0}
 <ul>
 <li><strong>健康總評</strong>：把溫度、磁碟壽命、記憶體壓力、系統事件等指標整理成一個總分與幾條建議。<strong>分數只是把各項指標依權重加總的結果</strong>，方便快速看有沒有紅燈；真正的判讀要看下面每一項的原始數字，尤其是 WHEA 與 MCA 兩張卡片。
 </li><li><strong>指標狀態</strong>：逐項列出參與評分的指標：目前值、判定門檻與燈號。<strong>門檻是本程式自訂的經驗值，不是廠商規範</strong>；某一項讀不到時該項不計分，也不會用猜的值把分數撐高。
-</li><li><strong>升級建議</strong>：依本機實際規格與瓶頸指標，指出最值得先花錢的地方。<strong>只根據量到的東西推論</strong>（例如認可尖峰長期超過實體記憶體 → 建議加記憶體），不推薦具體品牌或型號，也不知道你的預算與用途，<strong>所以請當成參考而非結論</strong>。
+</li><li><strong>升級建議</strong>：依已讀到的容量、目前設定與使用率歷史提供評估線索；認可尖峰本身不能證明需要擴充。建議未驗證升級效益，也不指定品牌型號；請結合用途、預算與平台相容性評估。
 </li><li><strong>WHEA 硬體錯誤紀錄</strong>：Windows 硬體錯誤架構記下的韌體級錯誤：CPU 內部錯誤、PCIe 可修正／不可修正錯誤、記憶體與快取階層錯誤。讀的是事件檢視器 <code>Microsoft-Windows-WHEA-Logger</code> 頻道近 30 天的紀錄，<strong>由 Windows 自己收集，可靠度高</strong>。<strong>0 筆是好事，就照實說 0 筆。</strong> 可修正錯誤代表系統當時沒崩、你也沒感覺，但<strong>數量持續增加是硬體劣化最早的訊號之一</strong>。
 </li><li><strong>可靠性歷史</strong>：近 30 天的機器病歷：非預期關機、藍屏、應用程式當機與停止回應，以及開機耗時趨勢。對應事件是 <code>Kernel-Power 41／6008</code>、<code>BugCheck 1001</code>、<code>Application Error 1000／1002</code> 與 <code>Diagnostics-Performance 100</code>。<strong>本頁只呈現事件與時間，不下診斷結論。</strong>
 </li><li><strong>機器檢查銀行（MCA）</strong>：處理器內建的錯誤記錄暫存器：哪一個單元、發生過什麼等級的錯誤、已修正幾次。逐核逐銀行讀 <code>IA32_MCi_STATUS</code>——位 63 為有效、位 61 為不可修正、位 38–52 是已修正錯誤計數。<strong>只列出有內容的銀行。</strong> 已修正代表系統沒崩、你無感，但<strong>計數往上跑就是記憶體或記憶體控制器劣化的最早訊號</strong>。本頁唯讀、<strong>不清除任何銀行</strong>；歷史紀錄要看上方 WHEA 卡片（那份由 Windows 保存，重開機不會消失）。
@@ -14289,8 +14289,8 @@ A：授權是 AGPL-3.0-or-later，不是「免費」而是一種特定的自由�
 </li></ul>
 </li><li><strong>記憶體真實面貌（認可）</strong>〔ReadOnly〕
 <ul>
-<li>這是什麼：認可（Commit）＝所有程式向系統「要求過」的記憶體總量，包含還沒真的用到的部分。
-</li><li>功能／怎麼讀：「已使用 12 GB」只講一半：認可尖峰超過實體記憶體，代表系統開機至今曾經真的動用分頁檔，那是卡頓的常見來源。這一格看的是尖峰，不是瞬時值。
+<li>這是什麼：認可（Commit）是 Windows 目前承諾提供的記憶體量；它是認可帳面，不等於目前實體記憶體用量。
+</li><li>功能／怎麼讀：認可尖峰是開機至今同時認可量的最大值。這裡只與目前實體容量比較；尖峰當時的實體配置未知，不能據此判定當時記憶體不足或分頁檔曾實際讀寫。
 </li></ul>
 </li><li><strong>SMBIOS 記憶體裝置</strong>〔ReadOnly〕
 <ul>
@@ -14490,7 +14490,7 @@ A：授權是 AGPL-3.0-or-later，不是「免費」而是一種特定的自由�
 </li><li><strong>升級建議</strong>〔ReadOnly〕
 <ul>
 <li>這是什麼：依本機實際規格與瓶頸指標，指出最值得先花錢的地方。
-</li><li>功能／怎麼讀：只根據量到的東西推論（例如認可尖峰長期超過實體記憶體 → 建議加記憶體），不推薦具體品牌或型號，也不知道你的預算與用途，所以請當成參考而非結論。
+</li><li>功能／怎麼讀：依已讀到的容量、目前設定與使用率歷史提供評估線索；認可尖峰本身不能證明需要擴充。建議未驗證升級效益，也不指定品牌型號；請結合用途、預算與平台相容性評估。
 </li></ul>
 </li><li><strong>WHEA 硬體錯誤紀錄</strong>〔ReadOnly〕
 <ul>

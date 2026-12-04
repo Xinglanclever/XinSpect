@@ -409,7 +409,7 @@
                 <StackPanel>
                     <local:SectionHead Text="記憶體真實面貌（認可）" HelpKey="memory/記憶體真實面貌（認可）"/>
                     <TextBlock Style="{StaticResource Subtitle}" Margin="0,2,0,10" TextWrapping="Wrap"
-                               Text="「已使用 12 GB」掩蓋一半事實——認可（Commit）才是程式真正要求過的量。認可尖峰超過實體＝系統曾經真的動用分頁檔（開機至今累積），卡頓的常見源頭。"/>
+                               Text="認可（Commit）是 Windows 目前承諾提供的記憶體量；尖峰是開機至今的最大同時認可量。此處只與目前實體容量比較；尖峰當時的實體配置未知，不能據此判定記憶體不足或分頁檔曾實際讀寫。"/>
                     <Grid Margin="0,0,0,4">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="200"/><ColumnDefinition Width="*"/>
