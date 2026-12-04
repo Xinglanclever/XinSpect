@@ -230,6 +230,10 @@ public sealed class FanCurveService : ObservableObject
     private readonly List<FanControlRow> _fans = [];
     private readonly Dictionary<string, double> _applied = [];   // 上次寫入的輸出
     private readonly Dictionary<string, double> _atTemp = [];    // 寫入當時的溫度（遲滯基準）
+    // Ownership outlives numeric-cache resets and failed restorative writes.
+    private readonly HashSet<FanControlRow> _owned = [];
+    private readonly Dictionary<FanControlRow, string> _restoreFailures = [];
+    private bool _ticking;
     private bool _loading;
 
     /// <summary>事件時間軸；設定後每次接管／交還都會留下一筆調校紀錄。</summary>
@@ -266,6 +270,7 @@ public sealed class FanCurveService : ObservableObject
     /// </summary>
     public void Attach(IReadOnlyList<FanControlRow> fans)
     {
+        foreach (var old in _owned.ToArray()) TryRestoreAuto(old, "重新綁定風扇");
         _fans.Clear();
         _fans.AddRange(fans);
         _applied.Clear();
@@ -316,27 +321,41 @@ public sealed class FanCurveService : ObservableObject
     /// </summary>
     public void Tick(SensorService? live)
     {
-        if (Curves.Count == 0) return;
+        // A notification during a control write may request another tick. Finish this one first.
+        if (_ticking) return;
+        _ticking = true;
+        try { TickCore(live); }
+        finally { _ticking = false; }
+    }
+
+    private void TickCore(SensorService? live)
+    {
+        var attempted = new HashSet<FanControlRow>();
+        bool RestoreOnce(FanControlRow fan, string reason) => attempted.Add(fan)
+            ? TryRestoreAuto(fan, reason) : !_owned.Contains(fan);
+        // Detached/disabled controls can still need recovery after a failed SetDefault.
+        foreach (var fan in _owned.ToArray())
+            if (!Curves.Any(c => ReferenceEquals(c.Fan, fan) && c.Enabled))
+                RestoreOnce(fan, "曲線停用或風扇重新綁定");
+        if (Curves.Count == 0) { Describe(0); return; }
 
         if (!HardwareOperationGate.CanWriteHardware)
         {
-            foreach (var fan in _fans.Where(f => _applied.ContainsKey(KeyOf(f))))
-            {
-                try { fan.RestoreAuto(); } catch { /* 還原失敗不影響其餘風扇 */ }
-            }
-            _applied.Clear();
-            _atTemp.Clear();
+            foreach (var fan in _owned.ToArray()) RestoreOnce(fan, "高風險硬體寫入已關閉");
             Describe(0);
             if (Curves.Any(c => c.Enabled))
-                StatusText = "高風險硬體寫入未啟用；風扇曲線暫停，風扇交由主機板自動控制。";
+                StatusText = "高風險硬體寫入未啟用；風扇曲線暫停。"
+                    + (_owned.Count == 0 ? "本服務未持有曲線控制權。" : "仍有風扇尚未確認交還自動。")
+                    + RestoreFailureText();
             return;
         }
 
-        double? cpu = live?.CpuTemp;
-        double? gpu = live?.PrimaryGpu?.TempC;
-        int active = 0;
+        var temperatures = live?.CaptureTemperatureSnapshot();
+        double? cpu = temperatures?.CpuC;
+        double? gpu = temperatures?.GpuC;
+        int active = 0, writeFailures = 0;
 
-        foreach (var c in Curves)
+        foreach (var c in Curves.ToArray())
         {
             var fan = c.Fan;
             if (fan is null) continue;
@@ -350,18 +369,18 @@ public sealed class FanCurveService : ObservableObject
             c.LiveTempC = src ?? double.NaN;
 
             // 剛被停用（或風扇消失）：交還自動控制，狀態歸零
-            if (!c.Enabled)
+            if (!c.Enabled || !Curves.Contains(c) || !ReferenceEquals(c.Fan, fan))
             {
-                if (_applied.Remove(c.Key))
-                {
-                    _atTemp.Remove(c.Key);
-                    try { fan.RestoreAuto(); } catch { /* 還原失敗不影響其餘風扇 */ }
-                    Events?.Add(EventKind.Tune, "風扇曲線已交還自動", c.Name);
-                }
                 continue;
             }
 
-            if (src is not double temp) continue;
+            // A previous failed restore must be acknowledged before another manual write.
+            if (_restoreFailures.ContainsKey(fan) && !RestoreOnce(fan, "重試尚未確認的自動還原")) continue;
+            if (src is not double temp || !double.IsFinite(temp))
+            {
+                RestoreOnce(fan, "溫度讀值不可用");
+                continue;
+            }
             active++;
 
             double target = c.Evaluate(temp);
@@ -376,23 +395,67 @@ public sealed class FanCurveService : ObservableObject
                 if (Math.Abs(target - prev) < 2) continue;   // 變動太小不打擾硬體
             }
 
+            bool alreadyOwned = !_owned.Add(fan);
             try
             {
-                if (!fan.ApplyManual(Math.Clamp(target, fan.MinValue, fan.MaxValue))) continue;
+                if (!fan.ApplyManual(Math.Clamp(target, fan.MinValue, fan.MaxValue)))
+                {
+                    if (!alreadyOwned) _owned.Remove(fan);
+                    writeFailures++;
+                    continue;
+                }
             }
-            catch { continue; }
+            catch
+            {
+                writeFailures++;
+                // A throwing native control may already have changed state. Keep recovery debt.
+                TryRestoreAuto(fan, "手動輸出失敗，狀態未確認");
+                continue;
+            }
 
+            // DisableAll/Attach/ReleaseFor can run inside IsManual notifications. Do not reacquire.
+            if (!_owned.Contains(fan)) continue;
+            if (!c.Enabled || !Curves.Contains(c) || !ReferenceEquals(c.Fan, fan) || !HardwareOperationGate.CanWriteHardware)
+            {
+                TryRestoreAuto(fan, "手動輸出期間曲線或寫入授權已撤回");
+                continue;
+            }
             _applied[c.Key] = target;
             _atTemp[c.Key] = temp;
             if (first) Events?.Add(EventKind.Tune, "風扇曲線已接管", $"{c.Name}（{temp:0} °C → {target:0} %）");
         }
 
         Describe(active);
+        if (writeFailures > 0) StatusText += $"；{writeFailures} 顆手動輸出失敗，未確認套用成功";
     }
+
+    private bool TryRestoreAuto(FanControlRow fan, string reason)
+    {
+        if (!_owned.Contains(fan)) return true;
+        try
+        {
+            using var recovery = HardwareOperationGate.BeginRecoveryOperation();
+            fan.RestoreAuto();
+        }
+        catch (Exception ex)
+        {
+            _restoreFailures[fan] = $"{fan.Name}：{ex.GetType().Name}";
+            return false;
+        }
+        _owned.Remove(fan);
+        _restoreFailures.Remove(fan);
+        _applied.Remove(KeyOf(fan));
+        _atTemp.Remove(KeyOf(fan));
+        Events?.Add(EventKind.Tune, "風扇曲線已交還自動", $"{fan.Name}（{reason}）");
+        return true;
+    }
+
+    private string RestoreFailureText() => _restoreFailures.Count == 0 ? ""
+        : "；自動還原失敗，硬體狀態未確認（" + string.Join("；", _restoreFailures.Values) + "）";
 
     private bool _lastAny;
 
-    /// <summary>更新狀態摘要；<paramref name="active"/> 為本拍實際取得溫度的風扇數（−1 表示未經迴圈）。</summary>
+    /// <summary>啟用、可用溫度及本服務的控制權分開列示，還原失敗另行揭露。</summary>
     private void Describe(int active = -1)
     {
         bool any = AnyEnabled;
@@ -402,13 +465,19 @@ public sealed class FanCurveService : ObservableObject
             OnPropertyChanged(nameof(AnyEnabled));
         }
 
-        if (_fans.Count == 0) { StatusText = "未偵測到可控風扇"; return; }
+        if (_fans.Count == 0)
+        {
+            StatusText = (_owned.Count == 0 ? "未偵測到可控風扇" : "風扇已解除綁定；自動還原尚未確認") + RestoreFailureText();
+            return;
+        }
         int on = Curves.Count(c => c.Enabled);
         StatusText = on == 0
-            ? $"已載入 {Curves.Count} 條曲線，目前全部交由主機板自動控制"
-            : active == 0
-                ? $"{on} 顆風扇已啟用曲線，但暫時取不到溫度讀值"
-                : $"{on} 顆風扇由曲線接管中" + (_allowStop ? "（允許低速／停轉）" : "（最低 20 %）");
+            ? (_owned.Count == 0 ? $"已載入 {Curves.Count} 條曲線，目前未由本服務接管"
+                : "曲線已停用；自動還原尚未確認")
+            : $"已啟用 {on} 條風扇曲線；本服務持有 {_owned.Count} 顆風扇控制權"
+                + (active < 0 ? "" : active == 0 ? "；暫時取不到可用溫度讀值" : $"；本拍 {active} 顆取得可用溫度")
+                + (_allowStop ? "（允許低速／停轉）" : "（最低 20 %）");
+        StatusText += RestoreFailureText();
     }
 
     /// <summary>把同一組樣板套用到全部曲線（不改變啟用狀態）。</summary>
@@ -436,6 +505,8 @@ public sealed class FanCurveService : ObservableObject
         c.Enabled = false;              // 觸發存檔（Changed）
         _applied.Remove(c.Key);
         _atTemp.Remove(c.Key);
+        _owned.Remove(fan);
+        _restoreFailures.Remove(fan);
         Describe();
     }
 
@@ -443,14 +514,7 @@ public sealed class FanCurveService : ObservableObject
     public void DisableAll()
     {
         foreach (var c in Curves) c.Enabled = false;
-        using var recovery = HardwareOperationGate.BeginRecoveryOperation();
-        foreach (var f in _fans)
-        {
-            if (!_applied.ContainsKey(KeyOf(f))) continue;
-            try { f.RestoreAuto(); } catch { /* 逐顆嘗試，失敗略過 */ }
-        }
-        _applied.Clear();
-        _atTemp.Clear();
+        foreach (var fan in _owned.ToArray()) TryRestoreAuto(fan, "全部停用");
         Describe();
     }
 

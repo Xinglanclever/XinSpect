@@ -1,8 +1,219 @@
 using System.IO;
 using System.Text.Json;
+using System.Reflection;
+using System.Diagnostics;
+using LibreHardwareMonitor.Hardware;
 using Xunit;
 
 namespace XinSpect.Tests;
+
+[Collection(HardwareOperationPolicyCollection.Name)]
+public sealed class FanCurveControlRecoveryTests
+{
+    [Theory]
+    [InlineData("no-service")] [InlineData("no-gpu")] [InlineData("missing")] [InlineData("failed")]
+    [InlineData("stale")] [InlineData("future")] [InlineData("disposed")]
+    [InlineData("missing-id")] [InlineData("duplicate-id")] [InlineData("ambiguous-role")]
+    public void MissingPublishedGpuTemperatureRestoresOwnedFanAndFreshRecoveryCanResume(string state)
+    {
+        using var rig = new Fixture(); rig.Service.Tick(rig.Provider.Live); Assert.True(rig.Fan.IsManual);
+        using var other = new SensorObservationTests.DiagnosticGpuProvider(state);
+        SensorService? source = other.Live;
+        if (state == "no-service") source = null;
+        if (state == "missing") { other.Temperature = null; other.Live.Refresh(); }
+        if (state == "failed") { other.Fail = true; Assert.Throws<InvalidOperationException>(other.Live.Poll); other.Live.PublishSensorObservations(); }
+        if (state == "stale") other.Now += Stopwatch.Frequency * 31;
+        if (state == "future") other.Now--;
+        if (state == "disposed") other.Live.Dispose();
+        rig.Service.Tick(source);
+        Assert.False(rig.Fan.IsManual); Assert.Equal(1, rig.Control.DefaultCalls); Assert.Single(rig.Control.Software);
+        Assert.True(rig.Curve.Enabled); Assert.True(double.IsNaN(rig.Curve.LiveTempC));
+        rig.Service.Tick(source); Assert.Equal(1, rig.Control.DefaultCalls);
+        rig.Service.Tick(rig.Provider.Live); Assert.True(rig.Fan.IsManual); Assert.Equal(2, rig.Control.Software.Count);
+    }
+
+    [Fact]
+    public void PendingGpuPollCannotLowerFanUntilTheTemperatureIsPublished()
+    {
+        using var rig = new Fixture(); rig.Provider.Temperature = 80; rig.Provider.Live.Refresh(); rig.Service.Tick(rig.Provider.Live);
+        float initial = Assert.Single(rig.Control.Software);
+        rig.Provider.Temperature = 30; rig.Provider.Live.Poll(); int reads = rig.Provider.ValueReads;
+        rig.Service.Tick(rig.Provider.Live); Assert.Single(rig.Control.Software); Assert.Equal(80, rig.Curve.LiveTempC);
+        rig.Provider.Live.PublishSensorObservations(); rig.Service.Tick(rig.Provider.Live);
+        Assert.Equal(2, rig.Control.Software.Count); Assert.True(rig.Control.Software[1] < initial);
+        Assert.Equal(30, rig.Curve.LiveTempC); Assert.Equal(reads, rig.Provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData("missing")] [InlineData("disabled")] [InlineData("gate-off")] [InlineData("disable-all")] [InlineData("detached")]
+    public void FailedAutoRestoreRemainsVisibleAndTrackedAcrossTheNextTick(string mode)
+    {
+        using var rig = new Fixture(); rig.Service.Tick(rig.Provider.Live); rig.Control.FailDefault = true;
+        switch (mode)
+        {
+            case "missing": rig.Service.Tick(null); break;
+            case "disabled": rig.Curve.Enabled = false; rig.Service.Tick(rig.Provider.Live); break;
+            case "gate-off": rig.Settings.AdvancedDiagnosticsEnabled = false; rig.Service.Tick(rig.Provider.Live); break;
+            case "disable-all": rig.Service.DisableAll(); break;
+            case "detached": rig.Service.Attach([]); break;
+        }
+        Assert.Equal(1, rig.Control.DefaultCalls); Assert.True(rig.Fan.IsManual);
+        Assert.Contains("自動還原", rig.Service.StatusText); Assert.Contains("未確認", rig.Service.StatusText);
+        rig.Service.Tick(rig.Provider.Live); Assert.Equal(2, rig.Control.DefaultCalls); Assert.Single(rig.Control.Software);
+        rig.Control.FailDefault = false; rig.Service.Tick(rig.Provider.Live);
+        Assert.Equal(3, rig.Control.DefaultCalls); Assert.DoesNotContain("還原失敗", rig.Service.StatusText);
+        if (mode == "missing") { Assert.True(rig.Fan.IsManual); Assert.Equal(2, rig.Control.Software.Count); }
+        else { Assert.False(rig.Fan.IsManual); Assert.Single(rig.Control.Software); }
+    }
+
+    [Theory]
+    [InlineData("allow-stop")] [InlineData("preset")]
+    public void NumericCacheResetsDoNotForgetOwnershipNeededForMissingTemperatureRecovery(string mode)
+    {
+        using var rig = new Fixture(); rig.Service.Tick(rig.Provider.Live);
+        if (mode == "allow-stop") rig.Service.AllowStop = true; else rig.Service.ApplyPresetToAll(2);
+        rig.Service.Tick(null); Assert.Equal(1, rig.Control.DefaultCalls); Assert.False(rig.Fan.IsManual);
+    }
+
+    [Fact]
+    public void ClosedWriteGateCannotStartManualControlAndNeedsNoUnownedRestore()
+    {
+        using var rig = new Fixture(); rig.Settings.AdvancedDiagnosticsEnabled = false; rig.Service.Tick(rig.Provider.Live);
+        Assert.Empty(rig.Control.Software); Assert.Equal(0, rig.Control.DefaultCalls); Assert.False(rig.Fan.IsManual);
+        Assert.Contains("未啟用", rig.Service.StatusText);
+    }
+
+    [Fact]
+    public void ExplicitReleaseTransfersOwnershipWithoutUndoingTheUsersNextManualSetting()
+    {
+        using var rig = new Fixture(); rig.Service.Tick(rig.Provider.Live); rig.Service.ReleaseFor(rig.Fan);
+        Assert.False(rig.Curve.Enabled); Assert.True(rig.Fan.ApplyManual(66)); rig.Service.Tick(null); rig.Service.DisableAll();
+        Assert.Equal(0, rig.Control.DefaultCalls); Assert.True(rig.Fan.IsManual); Assert.Equal(66f, rig.Control.Software[^1]);
+    }
+
+    [Theory]
+    [InlineData(false, 20f)] [InlineData(true, 0f)]
+    public void ValidTemperatureKeepsTheExistingMinimumOutputAndExplicitStopPolicy(bool allowStop, float expected)
+    {
+        using var rig = new Fixture(); rig.Curve.SetPoints([(30, 0), (90, 100)]); rig.Service.AllowStop = allowStop;
+        rig.Provider.Temperature = 20; rig.Provider.Live.Refresh(); rig.Service.Tick(rig.Provider.Live);
+        Assert.Equal(expected, Assert.Single(rig.Control.Software)); Assert.Equal(0, rig.Control.DefaultCalls);
+    }
+
+    [Fact]
+    public void ReattachingAnEmptyInventoryRestoresThePreviouslyOwnedControl()
+    {
+        using var rig = new Fixture(); rig.Service.Tick(rig.Provider.Live); rig.Service.Attach([]);
+        Assert.Equal(1, rig.Control.DefaultCalls); Assert.False(rig.Fan.IsManual); Assert.Empty(rig.Service.Curves);
+        rig.Service.Tick(null); Assert.Equal(1, rig.Control.DefaultCalls);
+    }
+
+    [Fact]
+    public void ThrowingManualControlGetsRestoredAndIsNeverReportedAsApplied()
+    {
+        using var rig = new Fixture(); rig.Control.FailSoftware = true; rig.Service.Tick(rig.Provider.Live);
+        Assert.Single(rig.Control.Software); Assert.Equal(1, rig.Control.DefaultCalls); Assert.False(rig.Fan.IsManual);
+        Assert.Contains("手動輸出失敗", rig.Service.StatusText);
+    }
+
+    [Fact]
+    public void HealthyTemperatureRetainsHysteresisAndAvoidsRepeatedUnchangedWrites()
+    {
+        using var rig = new Fixture(); rig.Provider.Temperature = 80; rig.Provider.Live.Refresh(); rig.Service.Tick(rig.Provider.Live);
+        rig.Service.Tick(rig.Provider.Live); Assert.Single(rig.Control.Software);
+        rig.Provider.Temperature = 79; rig.Provider.Live.Refresh(); rig.Service.Tick(rig.Provider.Live); Assert.Single(rig.Control.Software);
+        rig.Provider.Temperature = 70; rig.Provider.Live.Refresh(); rig.Service.Tick(rig.Provider.Live); Assert.Equal(2, rig.Control.Software.Count);
+    }
+
+    [Theory]
+    [InlineData("disable-all")] [InlineData("disable-row")] [InlineData("detach")] [InlineData("gate-off")] [InlineData("release")]
+    public void ControlNotificationsCannotReacquireOwnershipAfterRevocationOrExplicitTransfer(string mode)
+    {
+        using var rig = new Fixture(); bool handled = false;
+        rig.Fan.PropertyChanged += (_, e) =>
+        {
+            if (handled || e.PropertyName != nameof(FanControlRow.IsManual) || !rig.Fan.IsManual) return;
+            handled = true;
+            switch (mode)
+            {
+                case "disable-all": rig.Service.DisableAll(); break;
+                case "disable-row": rig.Curve.Enabled = false; break;
+                case "detach": rig.Service.Attach([]); break;
+                case "gate-off": rig.Settings.AdvancedDiagnosticsEnabled = false; break;
+                case "release": rig.Service.ReleaseFor(rig.Fan); Assert.True(rig.Fan.ApplyManual(66)); break;
+            }
+        };
+        rig.Service.Tick(rig.Provider.Live); Assert.True(handled);
+        rig.Service.Tick(rig.Provider.Live); rig.Service.DisableAll();
+        if (mode == "release")
+        {
+            Assert.True(rig.Fan.IsManual); Assert.Equal(0, rig.Control.DefaultCalls);
+            Assert.Equal(2, rig.Control.Software.Count); Assert.Equal(66f, rig.Control.Software[^1]);
+        }
+        else
+        {
+            Assert.False(rig.Fan.IsManual); Assert.Equal(1, rig.Control.DefaultCalls); Assert.Single(rig.Control.Software);
+        }
+    }
+
+    [Fact]
+    public void ReentrantTickDuringTheControlNotificationDoesNotStartAnotherManualWrite()
+    {
+        using var rig = new Fixture(); int notifications = 0;
+        rig.Fan.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(FanControlRow.IsManual) || !rig.Fan.IsManual) return;
+            notifications++; rig.Service.Tick(rig.Provider.Live);
+        };
+        rig.Service.Tick(rig.Provider.Live);
+        Assert.Equal(1, notifications); Assert.Single(rig.Control.Software); Assert.Equal(0, rig.Control.DefaultCalls);
+        Assert.True(rig.Fan.IsManual);
+    }
+
+    private sealed class Fixture : IDisposable
+    {
+        private readonly string _folder = Path.Combine(Path.GetTempPath(), "XinSpectFakeFan_" + Guid.NewGuid().ToString("N"));
+        public readonly SettingsService Settings = new(loadFromDisk: false) { AdvancedDiagnosticsEnabled = true, HighRiskHardwareOperationsEnabled = true };
+        public readonly SensorObservationTests.DiagnosticGpuProvider Provider = new();
+        public readonly FanCurveService Service;
+        public readonly FanControlRow Fan;
+        public readonly FanProxy Control;
+        public FanCurve Curve => Assert.Single(Service.Curves);
+        public Fixture()
+        {
+            HardwareOperationGate.Bind(Settings); WriteGate.Reset();
+            var control = DispatchProxy.Create<IControl, FanProxy>(); Control = (FanProxy)(object)control;
+            var sensor = DispatchProxy.Create<ISensor, FanProxy>();
+            Fan = new FanControlRow("Injected board", control, sensor, null, 0);
+            Service = new FanCurveService(_folder); Service.Attach([Fan]); Curve.Source = FanCurveSource.Gpu; Curve.Enabled = true;
+        }
+        public void Dispose()
+        {
+            Control.FailDefault = false; Service.DisableAll(); Provider.Dispose();
+            HardwareOperationGate.Bind(null); WriteGate.Reset();
+            if (Directory.Exists(_folder)) Directory.Delete(_folder, recursive: true);
+        }
+    }
+
+    // Both interfaces are implemented by DispatchProxy. No native controller is constructed.
+    public class FanProxy : DispatchProxy
+    {
+        public readonly List<float> Software = [];
+        public int DefaultCalls;
+        public bool FailDefault, FailSoftware;
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            switch (method!.Name)
+            {
+                case "get_Name": return "Injected fan"; case "get_SensorType": return SensorType.Control;
+                case "get_Value": return (float?)50; case "get_MinSoftwareValue": return 0f; case "get_MaxSoftwareValue": return 100f;
+                case "SetSoftware": Software.Add((float)args![0]!); if (FailSoftware) throw new IOException("Injected partial manual failure"); return null;
+                case "SetDefault": DefaultCalls++; if (FailDefault) throw new IOException("Injected default failure"); return null;
+                default: return method.ReturnType == typeof(void) || !method.ReturnType.IsValueType ? null : Activator.CreateInstance(method.ReturnType);
+            }
+        }
+    }
+}
 
 /// <summary>
 /// 風扇曲線的純邏輯測試：線性內插、端點外推、排序、樣板形狀，以及服務層的落地與還原。
