@@ -114,7 +114,7 @@ public static class NtfsBootSectorFactsService
     public static IReadOnlyList<HardwareFact> Collect(
         DateTimeOffset at, BootSectorReadResult read, NtfsVolumeData? driverSide)
     {
-        if (read.Data is null)
+        if (read.Error != 0 || read.Data is null)
         {
             return read.Error != 0
                 ? [
@@ -126,6 +126,19 @@ public static class NtfsBootSectorFactsService
                     ShortRead(MftLayoutKey, "NTFS MFT／MFTMirr 起點", at, read.BytesRead),
                 ];
         }
+        // The native byte count, not the allocated array length, defines the returned evidence.
+        if (read.BytesRead < 0 || read.BytesRead > read.Data.Length)
+            return
+            [
+                InvalidCount(BpbKey, "NTFS 開機磁區 BPB", at, read.BytesRead, read.Data.Length),
+                InvalidCount(MftLayoutKey, "NTFS MFT／MFTMirr 起點", at, read.BytesRead, read.Data.Length),
+            ];
+        if (read.BytesRead < NtfsBootSectorDecoder.SectorBytes)
+            return
+            [
+                ShortRead(BpbKey, "NTFS 開機磁區 BPB", at, read.BytesRead),
+                ShortRead(MftLayoutKey, "NTFS MFT／MFTMirr 起點", at, read.BytesRead),
+            ];
 
         var info = NtfsBootSectorDecoder.Parse(read.Data);
         if (info is null)
@@ -168,25 +181,33 @@ public static class NtfsBootSectorFactsService
             + $"・隱藏扇區 {b.HiddenSectors:N0}"
             + $"・總扇區 {b.TotalSectors:N0}"
             + $"・每 MFT 記錄 {mftRecordText}・每索引緩衝區 {indexBuffer}"
-            + $"・結尾標記 {(b.EndMarkerValid ? "0xAA55（在）" : "**不是 0xAA55**——這不是一個完整的開機磁區，以下欄位照樣列出但可信度打折")}"
+            + $"・結尾標記 {(b.EndMarkerValid ? "0xAA55（在）" : "**不是 0xAA55**——原始欄位未確認，不當作正常量測")}"
             + "・界線：只讀磁區 0（**備份開機磁區在卷尾，本版未讀**，所以這裡不能說「兩個開機磁區一致」）"
-            + "・0x50 的校驗和欄本機各 NTFS 卷皆為 0，本版**不宣稱**它是哪一種校驗"
+            + "・0x50 的校驗和欄本版**不宣稱**它是哪一種校驗，也不以未核校驗替內容背書"
             + "・卷序號刻意不列（機器識別資訊，與 fs.mft.stat 同一條界線）";
 
+        string? issue = BootIssue(b);
         return new HardwareFact(BpbKey, Category, "NTFS 開機磁區 BPB（磁區 0）", value, "扇區",
-            Source, FactTrustLevel.Measured, false, at, (double)b.TotalSectors);
+            Source, FactTrustLevel.Measured, false, at, issue is null ? (double)b.TotalSectors : null,
+            issue is null ? FactAvailability.Present : FactAvailability.Unknown, issue);
     }
 
     // ── FS-0002：MFT／MFTMirr 起點＋與驅動端對帳 ─────────────────────────
 
     private static HardwareFact MftLayoutFact(NtfsBootSectorInfo b, NtfsVolumeData? driver, DateTimeOffset at)
     {
+        string? issue = BootIssue(b);
+        ulong? totalClusters = b.GeometryValid && b.TotalSectors > 0 ? b.TotalSectors / b.SectorsPerCluster : null;
+        if (totalClusters is { } clusters && (b.MftLcn >= clusters || b.MftMirrLcn >= clusters))
+            issue ??= "開機磁區的 MFT／MFTMirr 起點在卷外，保留原始欄位，不確認其位置";
+        issue ??= driver is null ? NoDriverSide : DriverComparisonIssue(b, driver, totalClusters);
+        bool comparable = issue is null;
         string mftVerdict = driver is null
             ? string.Empty
-            : (long)b.MftLcn == driver.MftStartLcn ? "一致" : "**不一致**";
+            : !comparable ? "無法核對" : b.MftLcn == (ulong)driver.MftStartLcn ? "一致" : "**不一致**";
         string mirrVerdict = driver is null
             ? string.Empty
-            : (long)b.MftMirrLcn == driver.Mft2StartLcn ? "一致" : "**不一致**";
+            : !comparable ? "無法核對" : b.MftMirrLcn == (ulong)driver.Mft2StartLcn ? "一致" : "**不一致**";
         string mftPair = driver is null
             ? b.MftLcn.ToString("N0")
             : b.MftLcn.ToString("N0") + "／驅動 " + driver.MftStartLcn.ToString("N0") + "（" + mftVerdict + "）";
@@ -198,16 +219,15 @@ public static class NtfsBootSectorFactsService
         // 叢數取自開機磁區自己的總扇區÷每叢扇區——用同一個來源驗同一個來源，
         // 所以這條只能抓「自己內部矛盾」，抓不到「兩個來源一起錯」。
         string bounds;
-        if (b.TotalSectors == 0 || b.BytesPerCluster is not { } bpc)
+        if (totalClusters is null)
         {
             bounds = "叢數算不出來（總扇區 0 或幾何不合法）——不判在不在卷內";
         }
         else
         {
-            long bytesPerCluster = (long)b.BytesPerCluster!.Value;
-            ulong totalClusters = b.TotalSectors * (ulong)b.BytesPerSector / (ulong)bytesPerCluster;
-            bool mftInside = b.MftLcn < totalClusters;
-            bool mirrInside = b.MftMirrLcn < totalClusters;
+            // Divide sectors directly. Multiplying by sector bytes first can wrap UInt64.
+            bool mftInside = b.MftLcn < totalClusters.Value;
+            bool mirrInside = b.MftMirrLcn < totalClusters.Value;
             bounds = $"叢數 {totalClusters:N0}：MFT 起始 {(mftInside ? "在卷內" : "**在卷外**")}、"
                 + $"MFTMirr 起始 {(mirrInside ? "在卷內" : "**在卷外**")}";
         }
@@ -215,7 +235,7 @@ public static class NtfsBootSectorFactsService
         string serial = driver is null
             ? "無法比對（驅動端讀不到）"
             : b.VolumeSerialNumber == driver.VolumeSerialNumber
-                ? "一致（值不列）"
+                ? comparable ? "一致（值不列）" : "值相同但尚未確認（值不列）"
                 : "**不一致**（值不列）";
 
         string value = $"系統碟 {SystemVolumeProbe.SystemDriveText()} MFT 起始 LCN：{mftPair}；MFTMirr 起始 LCN：{mirrPair}"
@@ -225,13 +245,38 @@ public static class NtfsBootSectorFactsService
             + "兩個來源一致不代表 MFT 內容正確——那只證明「開機磁區與驅動對同一組起點有共識」，"
             + "內容正確性要靠逐條解析（屬明示觸發，本版未做）";
 
-        if (driver is null)
+        if (!comparable)
             return new HardwareFact(MftLayoutKey, Category, "NTFS MFT／MFTMirr 起點", value, "LCN",
-                Source, FactTrustLevel.Derived, false, at, (double)b.MftLcn,
-                FactAvailability.Unknown, NoDriverSide);
+                Source, FactTrustLevel.Derived, false, at, null,
+                FactAvailability.Unknown, issue);
 
         return new HardwareFact(MftLayoutKey, Category, "NTFS MFT／MFTMirr 起點", value, "LCN",
             Source, FactTrustLevel.Measured, false, at, (double)b.MftLcn);
+    }
+
+    private static string? BootIssue(NtfsBootSectorInfo b)
+    {
+        if (!b.EndMarkerValid) return "開機磁區結尾標記不是 0xAA55，原始欄位未確認";
+        if (!b.GeometryValid) return "開機磁區幾何不合法或超出本版支援範圍，原始欄位未確認";
+        if (b.TotalSectors == 0) return "開機磁區總扇區為 0，無法確認卷冊範圍";
+        if (b.BytesPerMftRecord is null) return "每筆 MFT 記錄大小無法解碼，原始欄位未確認";
+        if (b.ClustersPerIndexBuffer != 0 && b.BytesPerIndexBuffer is null)
+            return "索引緩衝區大小超出本版解碼範圍，原始欄位未確認";
+        return null;
+    }
+
+    private static string? DriverComparisonIssue(NtfsBootSectorInfo b, NtfsVolumeData driver, ulong? clusters)
+    {
+        if (b.VolumeSerialNumber != driver.VolumeSerialNumber)
+            return "卷序號不一致，可能不是同一卷冊或同一狀態；不跨身份核對起點（序號值不列）";
+        if (b.BytesPerSector != driver.BytesPerSector || b.BytesPerCluster != driver.BytesPerCluster
+            || driver.NumberSectors <= 0 || b.TotalSectors != (ulong)driver.NumberSectors
+            || driver.TotalClusters <= 0 || clusters != (ulong)driver.TotalClusters)
+            return "開機磁區與驅動的扇區／叢大小或卷冊範圍不同，LCN 來源範圍不可比，不判起點一致";
+        if (driver.MftStartLcn < 0 || driver.Mft2StartLcn < 0
+            || (ulong)driver.MftStartLcn >= clusters || (ulong)driver.Mft2StartLcn >= clusters)
+            return "驅動端 MFT／MFTMirr 起點為負數或在卷外，不當作可比較位置";
+        return null;
     }
 
     // ── 非 Present 的三種情形 ────────────────────────────────────────────
@@ -253,6 +298,10 @@ public static class NtfsBootSectorFactsService
             FactAvailability.ReadError,
             $"短讀：要求 {NtfsBootSectorDecoder.SectorBytes} 位元組、實際拿到 {bytes} 位元組（Win32 沒報錯）——"
             + "「打不開」與「讀不滿」是兩件事，這裡是後者；不拿不足的位元組去猜欄位");
+
+    private static HardwareFact InvalidCount(string key, string name, DateTimeOffset at, int bytes, int allocated) =>
+        new(key, Category, name, "", "", Source, FactTrustLevel.Unknown, false, at, null,
+            FactAvailability.ReadError, $"回傳長度 {bytes} 與緩衝長度 {allocated} 矛盾——不猜欄位");
 
     private static HardwareFact NotNtfs(string key, string name, DateTimeOffset at, string oemId) =>
         new(key, Category, name, "", "", Source, FactTrustLevel.Unknown, false, at, null,

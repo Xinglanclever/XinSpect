@@ -18,7 +18,7 @@ public class NtfsBootSectorFactsTests
         string oem = "NTFS    ",
         ushort bytesPerSector = 512,
         byte sectorsPerCluster = 8,
-        ulong totalSectors = 2_000_000,
+        ulong totalSectors = 8_000_000,
         ulong mftLcn = 786_432,
         ulong mftMirrLcn = 125_000,
         sbyte clustersPerMftRecord = -10,
@@ -53,8 +53,8 @@ public class NtfsBootSectorFactsTests
         long mft2Start = 125_000,
         uint bytesPerSector = 512,
         uint bytesPerCluster = 4096,
-        long numberSectors = 2_000_000)
-        => new(serial, numberSectors, 250_000, 62_500, bytesPerSector, bytesPerCluster, 1024, 0,
+        long numberSectors = 8_000_000)
+        => new(serial, numberSectors, 1_000_000, 250_000, bytesPerSector, bytesPerCluster, 1024, 0,
             1024 * 50, mftStart, mft2Start, 0x100, 0x200);
 
     private static BootSectorReadResult Read(byte[]? data, uint error = 0, int bytesRead = 512)
@@ -81,7 +81,7 @@ public class NtfsBootSectorFactsTests
         Assert.Equal(63, b.SectorsPerTrack);
         Assert.Equal(255, b.Heads);
         Assert.Equal(63u, b.HiddenSectors);
-        Assert.Equal(2_000_000UL, b.TotalSectors);
+        Assert.Equal(8_000_000UL, b.TotalSectors);
         Assert.Equal(786_432UL, b.MftLcn);
         Assert.Equal(125_000UL, b.MftMirrLcn);
         Assert.Equal(0x1122334455667788UL, b.VolumeSerialNumber);
@@ -166,7 +166,7 @@ public class NtfsBootSectorFactsTests
         var f = Bpb(NtfsBootSectorFactsService.Collect(DateTimeOffset.UnixEpoch, Read(Sector()), Driver()));
         Assert.Equal(FactAvailability.Present, f.Availability);
         Assert.Null(f.UnavailableReason);
-        Assert.Equal(2_000_000d, f.NumericValue!.Value);
+        Assert.Equal(8_000_000d, f.NumericValue!.Value);
         Assert.Contains("OEM `NTFS    `", f.Value);
         Assert.Contains("每叢 8 扇區＝4096 B", f.Value);
         Assert.Contains("每 MFT 記錄 1024 B（號誌欄 -10）", f.Value);
@@ -186,7 +186,7 @@ public class NtfsBootSectorFactsTests
         var f = Bpb(NtfsBootSectorFactsService.Collect(DateTimeOffset.UnixEpoch, Read(sector), Driver()));
 
         Assert.Equal(FactAvailability.Present, f.Availability);
-        Assert.Equal(2_000_000d, f.NumericValue);
+        Assert.Equal(8_000_000d, f.NumericValue);
         Assert.Contains("每索引緩衝區 4096 B（號誌欄 1）", f.Value);
         Assert.DoesNotContain("每索引緩衝區 8192 B", f.Value);
         Assert.Contains("每 MFT 記錄 1024 B（號誌欄 -10）", f.Value);
@@ -238,6 +238,8 @@ public class NtfsBootSectorFactsTests
         var f = Layout(NtfsBootSectorFactsService.Collect(DateTimeOffset.UnixEpoch,
             Read(Sector(totalSectors: 100)), null));
         Assert.Contains("**在卷外**", f.Value);
+        Assert.Equal(FactAvailability.Unknown, f.Availability);
+        Assert.Null(f.NumericValue);
     }
 
     [Fact]
@@ -286,11 +288,103 @@ public class NtfsBootSectorFactsTests
     }
 
     [Fact]
-    public void 結尾標記不對_事實仍然是Present但值要說打折()
+    public void 結尾標記不對_原始值保留但不當作正常量測()
     {
         var f = Bpb(NtfsBootSectorFactsService.Collect(DateTimeOffset.UnixEpoch,
             Read(Sector(endMarker: false)), Driver()));
-        Assert.Equal(FactAvailability.Present, f.Availability);
+        Assert.Equal(FactAvailability.Unknown, f.Availability);
+        Assert.Null(f.NumericValue);
         Assert.Contains("**不是 0xAA55**", f.Value);
+        Assert.Contains("0xAA55", f.UnavailableReason);
+    }
+
+    [Theory]
+    [InlineData(5u, FactAvailability.InsufficientPrivilege)]
+    [InlineData(87u, FactAvailability.ReadError)]
+    public void NativeErrorWinsOverACompleteLookingBootBuffer(uint error, FactAvailability expected)
+    {
+        var facts = NtfsBootSectorFactsService.Collect(DateTimeOffset.UnixEpoch, Read(Sector(), error), Driver());
+        Assert.All(facts, f => { Assert.Equal(expected, f.Availability); Assert.Null(f.NumericValue); Assert.Equal("", f.Value); });
+    }
+
+    [Theory]
+    [InlineData(-1)] [InlineData(0)] [InlineData(200)] [InlineData(511)] [InlineData(513)] [InlineData(int.MaxValue)]
+    public void ReturnedBootByteCountCannotBeReplacedByArrayCapacity(int returned)
+    {
+        var facts = NtfsBootSectorFactsService.Collect(DateTimeOffset.UnixEpoch, Read(Sector(), bytesRead: returned), Driver());
+        Assert.All(facts, f =>
+        {
+            Assert.Equal(FactAvailability.ReadError, f.Availability); Assert.Null(f.NumericValue);
+            Assert.Equal("", f.Value); Assert.Contains(returned.ToString(), f.UnavailableReason);
+        });
+    }
+
+    [Fact]
+    public void AFullLargerSectorMaySupplyTheKnown512ByteBootPrefix()
+    {
+        byte[] data = new byte[4096]; Sector().CopyTo(data, 0);
+        var facts = NtfsBootSectorFactsService.Collect(DateTimeOffset.UnixEpoch, Read(data, bytesRead: 4096), Driver());
+        Assert.All(facts, f => Assert.Equal(FactAvailability.Present, f.Availability));
+        Assert.Equal(8_000_000d, Bpb(facts).NumericValue);
+    }
+
+    [Theory]
+    [InlineData("signature")] [InlineData("sector")] [InlineData("cluster")]
+    [InlineData("zero-size")] [InlineData("mft-record")] [InlineData("index-buffer")]
+    public void MalformedBootFieldsStayUnknownWithRawEvidenceAndNoAgreement(string shape)
+    {
+        byte[] data = shape switch
+        {
+            "signature" => Sector(endMarker: false), "sector" => Sector(bytesPerSector: 1000),
+            "cluster" => Sector(sectorsPerCluster: 3), "zero-size" => Sector(totalSectors: 0),
+            "mft-record" => Sector(clustersPerMftRecord: 0), _ => Sector(clustersPerIndexBuffer: -3),
+        };
+        var facts = NtfsBootSectorFactsService.Collect(DateTimeOffset.UnixEpoch, Read(data), Driver());
+        Assert.All(facts, f =>
+        {
+            Assert.Equal(FactAvailability.Unknown, f.Availability); Assert.Null(f.NumericValue);
+            Assert.False(string.IsNullOrWhiteSpace(f.Value)); Assert.False(string.IsNullOrWhiteSpace(f.UnavailableReason));
+        });
+        Assert.DoesNotContain("（一致）", Layout(facts).Value);
+    }
+
+    [Fact]
+    public void ClusterBoundsDivideSectorsWithoutOverflowingAByteMultiplication()
+    {
+        ulong sectors = 1UL << 63;
+        var fact = Layout(NtfsBootSectorFactsService.Collect(DateTimeOffset.UnixEpoch, Read(Sector(totalSectors: sectors)), null));
+        Assert.Contains("叢數 " + (sectors / 8).ToString("N0"), fact.Value);
+        Assert.Contains("MFT 起始 在卷內", fact.Value); Assert.DoesNotContain("**在卷外**", fact.Value);
+        Assert.Equal(FactAvailability.Unknown, fact.Availability); Assert.Null(fact.NumericValue);
+    }
+
+    [Theory]
+    [InlineData("serial")] [InlineData("sector-size")] [InlineData("cluster-size")]
+    [InlineData("sector-count")] [InlineData("cluster-count")] [InlineData("negative-sector-count")]
+    [InlineData("negative-mft")] [InlineData("negative-mirror")] [InlineData("outside-driver")]
+    public void LayoutComparisonRequiresMatchingIdentityGeometryAndValidDriverPositions(string shape)
+    {
+        var driver = shape switch
+        {
+            "serial" => Driver(serial: 2), "sector-size" => Driver(bytesPerSector: 4096),
+            "cluster-size" => Driver(bytesPerCluster: 8192), "sector-count" => Driver(numberSectors: 9_000_000),
+            "cluster-count" => Driver() with { TotalClusters = 999_999 },
+            "negative-sector-count" => Driver(numberSectors: -1), "negative-mft" => Driver(mftStart: -1),
+            "negative-mirror" => Driver(mft2Start: -1), _ => Driver(mftStart: 1_000_000),
+        };
+        var fact = Layout(NtfsBootSectorFactsService.Collect(DateTimeOffset.UnixEpoch, Read(Sector()), driver));
+        Assert.Equal(FactAvailability.Unknown, fact.Availability); Assert.Null(fact.NumericValue);
+        Assert.DoesNotContain("（一致）", fact.Value); Assert.Contains("無法核對", fact.Value);
+        Assert.False(string.IsNullOrWhiteSpace(fact.UnavailableReason));
+        Assert.DoesNotContain("1122334455667788", fact.Value + fact.UnavailableReason);
+    }
+
+    [Fact]
+    public void UnsignedBootLcnCannotWrapIntoAgreementWithANegativeDriverLcn()
+    {
+        var fact = Layout(NtfsBootSectorFactsService.Collect(DateTimeOffset.UnixEpoch,
+            Read(Sector(mftLcn: ulong.MaxValue)), Driver(mftStart: -1)));
+        Assert.Equal(FactAvailability.Unknown, fact.Availability); Assert.Null(fact.NumericValue);
+        Assert.DoesNotContain("（一致）", fact.Value); Assert.Contains("**在卷外**", fact.Value);
     }
 }

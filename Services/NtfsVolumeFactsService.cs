@@ -1,5 +1,5 @@
-using System.ComponentModel;
 using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 
 namespace XinSpect;
 
@@ -19,7 +19,23 @@ public sealed class SystemVolumeProbe : IVolumeProbe
     public const uint GenericRead = 0x80000000;
     public const uint ShareReadWrite = 0x00000003;
     public const uint OpenExisting = 3;
-    public const uint InvalidHandle = 0xFFFFFFFF;
+    internal const uint MaxOutputBytes = 64 * 1024;
+    private readonly Func<string, SafeFileHandle> _open;
+    private readonly VolumeQuery _query;
+    private readonly Func<int> _lastError;
+    internal delegate bool VolumeQuery(SafeFileHandle handle, uint code, byte[] buffer, out uint returned);
+
+    public SystemVolumeProbe() : this(
+        path => CreateFileW(path, GenericRead, ShareReadWrite, IntPtr.Zero, OpenExisting, 0, IntPtr.Zero),
+        (SafeFileHandle handle, uint code, byte[] buffer, out uint returned) =>
+            DeviceIoControl(handle, code, IntPtr.Zero, 0, buffer, (uint)buffer.Length, out returned, IntPtr.Zero),
+        Marshal.GetLastWin32Error) { }
+
+    // Inject only the native boundary; tests keep the real ownership and result-slicing path.
+    internal SystemVolumeProbe(Func<string, SafeFileHandle> open, VolumeQuery query, Func<int> lastError)
+    {
+        _open = open; _query = query; _lastError = lastError;
+    }
 
     /// <summary>FSCTL_GET_NTFS_VOLUME_DATA＝CTL_CODE(FILE_DEVICE_FILE_SYSTEM,25,METHOD_BUFFERED,FILE_ANY_ACCESS)。</summary>
     public const uint FsctlGetNtfsVolumeData = 0x00090064;
@@ -28,17 +44,13 @@ public sealed class SystemVolumeProbe : IVolumeProbe
     public const uint FsctlQueryUsnJournal = 0x000900F4;
 
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "CreateFileW")]
-    private static extern uint CreateFileW(string name, uint access, uint share, IntPtr security,
+    private static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security,
         uint disposition, uint flags, IntPtr template);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool DeviceIoControl(uint handle, uint code, IntPtr inBuf, uint inSize,
+    private static extern bool DeviceIoControl(SafeFileHandle handle, uint code, IntPtr inBuf, uint inSize,
         byte[] outBuf, uint outSize, out uint returned, IntPtr overlapped);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool CloseHandle(uint handle);
 
     /// <summary>
     /// 查詢目標：<b>系統卷冊</b>——由 <see cref="Environment.SystemDirectory"/> 推出磁碟機代號，
@@ -77,20 +89,15 @@ public sealed class SystemVolumeProbe : IVolumeProbe
 
     public VolumeProbeResult Query(uint fsctl, uint minOutputBytes)
     {
-        uint handle = CreateFileW(SystemVolume, GenericRead, ShareReadWrite, IntPtr.Zero, OpenExisting, 0, IntPtr.Zero);
-        if (handle == InvalidHandle)
-            return new VolumeProbeResult(null, (uint)new Win32Exception(Marshal.GetLastWin32Error()).NativeErrorCode);
-        try
-        {
-            var buf = new byte[Math.Max(minOutputBytes, 256)];
-            if (!DeviceIoControl(handle, fsctl, IntPtr.Zero, 0, buf, (uint)buf.Length, out uint returned, IntPtr.Zero))
-                return new VolumeProbeResult(null, (uint)new Win32Exception(Marshal.GetLastWin32Error()).NativeErrorCode);
-            return new VolumeProbeResult(buf[..(int)returned], 0);
-        }
-        finally
-        {
-            CloseHandle(handle);
-        }
+        if (minOutputBytes > MaxOutputBytes) throw new ArgumentOutOfRangeException(nameof(minOutputBytes));
+        using var handle = _open(SystemVolume);
+        if (handle.IsInvalid) return new VolumeProbeResult(null, (uint)_lastError());
+        var buf = new byte[(int)Math.Max(minOutputBytes, 256u)];
+        if (!_query(handle, fsctl, buf, out uint returned))
+            return new VolumeProbeResult(null, (uint)_lastError());
+        // A successful API call is not permission to slice outside the supplied buffer.
+        if (returned > buf.Length) return new VolumeProbeResult(null, 13); // ERROR_INVALID_DATA
+        return new VolumeProbeResult(buf[..(int)returned], 0);
     }
 }
 

@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using Microsoft.Win32.SafeHandles;
 using Xunit;
 
 namespace XinSpect.Tests;
@@ -261,5 +262,84 @@ public class NtfsVolumeFactsTests
         var facts = NtfsVolumeFactsService.Collect(At, probe);
         var usn = facts.Single(f => f.Key == "fs.usn.state");
         Assert.Equal(FactAvailability.InsufficientPrivilege, usn.Availability);
+    }
+}
+
+public class NtfsVolumeProbeTests
+{
+    [Fact]
+    public void VolumeQueryPreservesAllNativeHandleBitsAndClosesAfterSuccess()
+    {
+        IntPtr value = IntPtr.Size == 8 ? new IntPtr(0x1234_5678_8765) : new IntPtr(0x1234);
+        using var handle = new SafeFileHandle(value, ownsHandle: false); string? path = null;
+        var probe = new SystemVolumeProbe(p => { path = p; return handle; },
+            (SafeFileHandle actual, uint code, byte[] data, out uint returned) =>
+            {
+                Assert.Equal(value, actual.DangerousGetHandle()); Assert.False(actual.IsClosed);
+                Assert.Equal(0x90064u, code); Assert.Equal(256, data.Length); data[0] = 42; returned = 96; return true;
+            }, () => throw new InvalidOperationException("Success must not inspect last error"));
+        var result = probe.Query(SystemVolumeProbe.FsctlGetNtfsVolumeData, 96);
+        Assert.Equal(SystemVolumeProbe.SystemVolume, path); Assert.Equal(0u, result.Error);
+        Assert.Equal(96, result.Data!.Length); Assert.Equal(42, result.Data[0]); Assert.True(handle.IsClosed);
+    }
+
+    [Theory]
+    [InlineData(5)] [InlineData(87)]
+    public void VolumeQueryFailurePreservesErrorAndDiscardsPartialBuffer(int error)
+    {
+        using var handle = new SafeFileHandle(new IntPtr(123), ownsHandle: false);
+        var probe = new SystemVolumeProbe(_ => handle,
+            (SafeFileHandle _, uint _, byte[] data, out uint returned) => { data[0] = 42; returned = 96; return false; }, () => error);
+        var result = probe.Query(0x90064, 96);
+        Assert.Null(result.Data); Assert.Equal((uint)error, result.Error); Assert.True(handle.IsClosed);
+    }
+
+    [Fact]
+    public void InvalidVolumeHandleDoesNotReachDeviceIoControl()
+    {
+        using var handle = new SafeFileHandle(new IntPtr(-1), ownsHandle: false);
+        var probe = new SystemVolumeProbe(_ => handle,
+            (SafeFileHandle _, uint _, byte[] _, out uint returned) => throw new InvalidOperationException("Must not query invalid handle"), () => 5);
+        var result = probe.Query(0x90064, 96); Assert.Null(result.Data); Assert.Equal(5u, result.Error); Assert.True(handle.IsClosed);
+    }
+
+    [Theory]
+    [InlineData(0u)] [InlineData(55u)] [InlineData(95u)] [InlineData(96u)] [InlineData(256u)]
+    public void ShortVolumeSuccessReturnsOnlyTheReportedBytes(uint count)
+    {
+        using var handle = new SafeFileHandle(new IntPtr(123), ownsHandle: false);
+        var probe = new SystemVolumeProbe(_ => handle,
+            (SafeFileHandle _, uint _, byte[] _, out uint returned) => { returned = count; return true; }, () => 5);
+        var result = probe.Query(0x90064, 96);
+        Assert.Equal((int)count, result.Data!.Length); Assert.Equal(0u, result.Error); Assert.True(handle.IsClosed);
+    }
+
+    [Theory]
+    [InlineData(257u)] [InlineData(uint.MaxValue)]
+    public void VolumeSuccessWithImpossibleByteCountIsReadError(uint count)
+    {
+        using var handle = new SafeFileHandle(new IntPtr(123), ownsHandle: false);
+        var probe = new SystemVolumeProbe(_ => handle,
+            (SafeFileHandle _, uint _, byte[] _, out uint returned) => { returned = count; return true; }, () => 5);
+        var result = probe.Query(0x90064, 96);
+        Assert.Null(result.Data); Assert.Equal(13u, result.Error); Assert.True(handle.IsClosed);
+    }
+
+    [Fact]
+    public void NativeQueryExceptionStillClosesTheVolumeHandle()
+    {
+        using var handle = new SafeFileHandle(new IntPtr(123), ownsHandle: false);
+        var probe = new SystemVolumeProbe(_ => handle,
+            (SafeFileHandle _, uint _, byte[] _, out uint returned) => throw new InvalidOperationException("Injected"), () => 5);
+        Assert.Throws<InvalidOperationException>(() => probe.Query(0x90064, 96)); Assert.True(handle.IsClosed);
+    }
+
+    [Theory]
+    [InlineData(65537u)] [InlineData(uint.MaxValue)]
+    public void ExcessiveOutputBudgetIsRejectedBeforeOpeningAVolume(uint budget)
+    {
+        var probe = new SystemVolumeProbe(_ => throw new InvalidOperationException("Must not open"),
+            (SafeFileHandle _, uint _, byte[] _, out uint returned) => throw new InvalidOperationException("Must not query"), () => 5);
+        Assert.Throws<ArgumentOutOfRangeException>(() => probe.Query(0x90064, budget));
     }
 }
