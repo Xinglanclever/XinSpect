@@ -221,7 +221,8 @@
                                     <TextBlock Grid.Column="3" Style="{StaticResource FieldValue}" Text="{Binding MemoryType}"/>
                                     <TextBlock Grid.Column="4" Style="{StaticResource FieldValue}" Text="{Binding FormFactor}"/>
                                     <TextBlock Grid.Column="5" Style="{StaticResource FieldValue}" Text="{Binding CapacityText}"/>
-                                    <TextBlock Grid.Column="6" Style="{StaticResource FieldValue}" Text="{Binding SpeedText}"/>
+                                    <TextBlock Grid.Column="6" Style="{StaticResource FieldValue}" Text="{Binding SpeedText}"
+                                               TextWrapping="Wrap" TextTrimming="None"/>
                                     <TextBlock Grid.Column="7" Style="{StaticResource FieldValue}" Text="{Binding Voltage}"/>
                                 </Grid>
                             </DataTemplate>

@@ -1,3 +1,6 @@
+using System.Collections.ObjectModel;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using Xunit;
 
 namespace XinSpect.Tests;
@@ -312,5 +315,29 @@ public sealed class AiMemoryDescriptionTests
         Assert.Equal(FactAvailability.Present, timings.TimingFactAvailability);
         Assert.True(timings.IsJedecReference);
         Assert.Throws<ArgumentNullException>(() => AiToolboxBuilder.FormatMemoryTimingDescription(null!));
+    }
+
+    [Theory]
+    [InlineData(0, 3200)]
+    [InlineData(3200, 2400)]
+    [InlineData(3200, 3200)]
+    public void ModuleInventoryKeepsRawRateUncertaintyAtTheRegisteredProductionTool(int configured, int rawSpeed)
+    {
+        var module = new MemoryModuleInfo { Slot = "DIMM fixture", CapacityGB = 8,
+            ConfiguredSpeedMHz = configured, RatedSpeedMHz = rawSpeed };
+        var vm = (MainViewModel)RuntimeHelpers.GetUninitializedObject(typeof(MainViewModel));
+        typeof(MainViewModel).GetField("<Modules>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(vm, new ObservableCollection<MemoryModuleInfo>([module]));
+        vm.Timings = new MemoryTimings();
+        vm.SpdModules = [];
+        var toolbox = new AiToolbox();
+        typeof(AiToolboxBuilder).GetMethod("AddMemory", BindingFlags.NonPublic | BindingFlags.Static,
+            null, [typeof(AiToolbox), typeof(MainViewModel)], null)!.Invoke(null, [toolbox, vm]);
+        string inventory = Assert.Single(toolbox.Invoke("get_memory_detail", "{}").Split((char)10), line => line.StartsWith("模組「"));
+        Assert.Contains("原始值，單位未核實", inventory);
+        if (configured > 0) Assert.Contains("WMI 設定 " + configured, inventory);
+        Assert.Contains("Speed " + rawSpeed, inventory);
+        Assert.DoesNotContain("額定", inventory);
+        Assert.DoesNotContain("MHz", inventory);
     }
 }

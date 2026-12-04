@@ -35,7 +35,7 @@ public sealed class OverviewDisplayTextTests
         {
             Manufacturer = "Acer", PartNumber = "BL.9BWWR.119", CapacityGB = 16, ConfiguredSpeedMHz = 6000,
         };
-        Assert.Equal("Acer・BL.9BWWR.119・16 GB・6000 MHz", module.DisplayText);
+        Assert.Equal("Acer・BL.9BWWR.119・16 GB・WMI 設定 6000（原始值，單位未核實）", module.DisplayText);
 
         var unknownModule = new MemoryModuleInfo { CapacityGB = 8 };
         Assert.Equal("8 GB", unknownModule.DisplayText);   // 料號與廠商讀不到就不寫，不是「—・8 GB」
@@ -48,5 +48,31 @@ public sealed class OverviewDisplayTextTests
         Assert.Equal("Realtek PCIe 2.5GbE・2.5 Gbps", nic.DisplayText);
         Assert.Equal("Realtek PCIe 2.5GbE", new NicInfo { Name = "Realtek PCIe 2.5GbE" }.DisplayText);
         Assert.Equal("—", new NicInfo().DisplayText);
+    }
+
+    [Theory]
+    [InlineData(2400, 3200, "WMI 設定 2400 / Speed 3200（原始值，單位未核實）")]
+    [InlineData(3200, 2400, "WMI 設定 3200 / Speed 2400（原始值，單位未核實）")]
+    [InlineData(3200, 3200, "WMI 設定 3200 / Speed 3200（原始值，單位未核實）")]
+    [InlineData(3200, 0, "WMI 設定 3200（原始值，單位未核實）")]
+    [InlineData(0, 3200, "WMI Speed 3200（原始值，單位未核實）")]
+    [InlineData(-1, 3200, "WMI Speed 3200（原始值，單位未核實）")]
+    [InlineData(0, -1, "—")]
+    public void ModuleRateEvidenceSurvivesTheOverviewWithoutUnitOrRatingClaims(int configured, int rawSpeed, string expected)
+    {
+        var module = new MemoryModuleInfo { CapacityGB = 8, ConfiguredSpeedMHz = configured, RatedSpeedMHz = rawSpeed };
+        Assert.Equal(expected, module.SpeedText);
+        Assert.Equal(expected == "—" ? "8 GB" : "8 GB・" + expected, module.DisplayText);
+        Assert.DoesNotContain("額定", module.SpeedText);
+        Assert.DoesNotContain("MHz", module.SpeedText);
+        if (expected != "—")
+        {
+            string english = EnglishStrings.TranslateUi(module.SpeedText);
+            Assert.Contains("units unverified", english);
+            Assert.DoesNotContain("單位未核實", english);
+            if (rawSpeed > 0) Assert.Contains("Speed " + rawSpeed, english);
+        }
+        Assert.Equal(configured, module.ConfiguredSpeedMHz);
+        Assert.Equal(rawSpeed, module.RatedSpeedMHz);
     }
 }

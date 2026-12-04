@@ -676,7 +676,14 @@
                     <local:InfoRow Label="記憶體">
                         <local:InfoRow.Value>
                             <StackPanel>
-                                <ItemsControl ItemsSource="{Binding Modules}" ItemTemplate="{StaticResource Line.summary}"/>
+                                <ItemsControl ItemsSource="{Binding Modules}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Style="{StaticResource FieldValue}" Text="{Binding DisplayText}"
+                                                       TextWrapping="Wrap" TextTrimming="None"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
                                 <TextBlock Style="{StaticResource Subtitle}" Margin="0,2,0,0"
                                            Text="{Binding Live.MemUsageText,
                                                   Converter={x:Static local:LangFormatConverter.Instance},

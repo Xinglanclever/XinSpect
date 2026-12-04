@@ -123,16 +123,21 @@ public sealed class MemoryModuleInfo
     public string Manufacturer { get; set; } = "—";
     public string PartNumber { get; set; } = "—";
     public double CapacityGB { get; set; }
-    public int ConfiguredSpeedMHz { get; set; }
-    public int RatedSpeedMHz { get; set; }
+    // Public names retained for compatibility; WMI raw fields are not measured clocks or SPD profiles.
+    public int ConfiguredSpeedMHz { get; set; } // Win32_PhysicalMemory.ConfiguredClockSpeed
+    public int RatedSpeedMHz { get; set; }      // Win32_PhysicalMemory.Speed; units not verified
     public string FormFactor { get; set; } = "—";
     public string MemoryType { get; set; } = "—";
     public string Voltage { get; set; } = "—";
 
     public string CapacityText => $"{CapacityGB:0.#} GB";
-    public string SpeedText => ConfiguredSpeedMHz > 0
-        ? $"{ConfiguredSpeedMHz} MHz" + (RatedSpeedMHz > ConfiguredSpeedMHz ? $"（額定 {RatedSpeedMHz}）" : "")
-        : "—";
+    public string SpeedText => (ConfiguredSpeedMHz, RatedSpeedMHz) switch
+    {
+        (> 0, > 0) => $"WMI 設定 {ConfiguredSpeedMHz} / Speed {RatedSpeedMHz}（原始值，單位未核實）",
+        (> 0, _) => $"WMI 設定 {ConfiguredSpeedMHz}（原始值，單位未核實）",
+        (_, > 0) => $"WMI Speed {RatedSpeedMHz}（原始值，單位未核實）",
+        _ => "—",
+    };
 
     public Brand Brand => Brands.Resolve(Manufacturer, PartNumber);
 
@@ -145,7 +150,7 @@ public sealed class MemoryModuleInfo
             if (Manufacturer is not ("—" or "")) parts.Add(Manufacturer);
             if (PartNumber is not ("—" or "")) parts.Add(PartNumber);
             if (CapacityGB > 0) parts.Add(CapacityText);
-            if (ConfiguredSpeedMHz > 0) parts.Add(SpeedText);
+            if (ConfiguredSpeedMHz > 0 || RatedSpeedMHz > 0) parts.Add(SpeedText);
             return parts.Count > 0 ? string.Join("・", parts) : "—";
         }
     }
