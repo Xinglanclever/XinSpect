@@ -352,6 +352,86 @@ public class NtfsVolumeFactsTests
 
 public class NtfsVolumeProbeTests
 {
+    [Theory]
+    [InlineData(@"D:\Windows\System32", "D:")] [InlineData(@"x:\Windows", "X:")] [InlineData("c:/Windows/System32", "C:")]
+    [InlineData(@"C:\", "C:")] [InlineData(@"C:Windows", null)] [InlineData(@"Windows\System32", null)]
+    [InlineData(null, null)] [InlineData("", null)] [InlineData(" ", null)]
+    [InlineData(@"\\server\share\Windows", null)] [InlineData("/Windows/System32", null)]
+    [InlineData(@"1:\Windows", null)] [InlineData(@"\\?\D:\Windows", null)] [InlineData("C:\\Win\0dows", null)]
+    public void SystemDriveParsingRequiresAnAbsoluteLocalDriveInsteadOfGuessingC(string? directory, string? expected)
+    {
+        Assert.Equal(expected, SystemVolumeProbe.SystemDriveLetter(directory));
+    }
+
+    [Fact]
+    public void AnUnresolvedVolumePathNeverOpensOrQueriesAndPublishesUnknown()
+    {
+        var probe = new SystemVolumeProbe(_ => throw new InvalidOperationException("Must not open"),
+            (SafeFileHandle _, uint _, byte[] _, out uint returned) => throw new InvalidOperationException("Must not query"),
+            () => throw new InvalidOperationException("No Win32 call occurred"), resolvePath: () => null);
+        var result = probe.Query(0x90064, 96); Assert.True(result.TargetUnknown); Assert.Equal(0u, result.Error); Assert.Null(result.Data);
+        var facts = NtfsVolumeFactsService.Collect(DateTimeOffset.UnixEpoch, probe, out var driver); Assert.Null(driver);
+        Assert.All(facts, f =>
+        { Assert.Equal(FactAvailability.Unknown, f.Availability); Assert.Null(f.NumericValue); Assert.Contains("尚未確認", f.Value); Assert.Contains("未呼叫CreateFileW", f.UnavailableReason); Assert.DoesNotContain("Win32 錯誤 0", f.UnavailableReason); });
+    }
+
+    [Fact]
+    public void AResolvedNonCVolumePathReachesTheFsctlOpenBoundaryUnchanged()
+    {
+        using var handle = new SafeFileHandle(new IntPtr(123), ownsHandle: false); string? opened = null;
+        var probe = new SystemVolumeProbe(path => { opened = path; return handle; },
+            (SafeFileHandle _, uint _, byte[] _, out uint returned) => { returned = 96; return true; }, () => 0, resolvePath: () => @"\\.\D:");
+        var result = probe.Query(0x90064, 96); Assert.Equal(@"\\.\D:", opened); Assert.NotNull(result.Data); Assert.Null(result.FailureReason); Assert.True(handle.IsClosed);
+    }
+
+    [Fact]
+    public void AFailedFsctlWithoutAnErrorCodeRetainsItsFailureStage()
+    {
+        using var handle = new SafeFileHandle(new IntPtr(123), ownsHandle: false);
+        var probe = new SystemVolumeProbe(_ => handle,
+            (SafeFileHandle _, uint _, byte[] _, out uint returned) => { returned = 0; return false; }, () => 0);
+        var result = probe.Query(0x90064, 96); Assert.False(result.TargetUnknown); Assert.Contains("DeviceIoControl", result.FailureReason);
+        var facts = NtfsVolumeFactsService.Collect(DateTimeOffset.UnixEpoch, new ResultProbe(_ => result), out var driver); Assert.Null(driver);
+        Assert.All(facts, f =>
+        { Assert.Equal(FactAvailability.ReadError, f.Availability); Assert.Null(f.NumericValue); Assert.Contains("DeviceIoControl", f.UnavailableReason); Assert.DoesNotContain("Win32 錯誤 0", f.UnavailableReason); });
+    }
+
+    [Fact]
+    public void AFailedVolumeOpenWithoutAnErrorCodeKeepsTheOpeningFailure()
+    {
+        using var handle = new SafeFileHandle(new IntPtr(-1), ownsHandle: false);
+        var probe = new SystemVolumeProbe(_ => handle,
+            (SafeFileHandle _, uint _, byte[] _, out uint returned) => throw new InvalidOperationException("Must not query"), () => 0);
+        var result = probe.Query(0x90064, 96); Assert.False(result.TargetUnknown); Assert.Equal(0u, result.Error);
+        Assert.Contains("CreateFileW", result.FailureReason); Assert.True(handle.IsClosed);
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void DeclaredVolumeFailureCannotBeOverriddenByFullMftOrUsnData(bool targetUnknown)
+    {
+        var probe = new ResultProbe(code => new VolumeProbeResult(code == SystemVolumeProbe.FsctlGetNtfsVolumeData
+            ? NtfsVolumeFactsTests.BuildVolumeData() : NtfsVolumeDecoderTests.BuildUsn(1), 0, "declared failure", targetUnknown));
+        var facts = NtfsVolumeFactsService.Collect(DateTimeOffset.UnixEpoch, probe, out var driver); Assert.Null(driver);
+        Assert.All(facts, f =>
+        { Assert.Equal(targetUnknown ? FactAvailability.Unknown : FactAvailability.ReadError, f.Availability); Assert.Null(f.NumericValue); Assert.Contains("declared failure", f.UnavailableReason); });
+    }
+
+    [Theory]
+    [InlineData(5u, FactAvailability.InsufficientPrivilege)] [InlineData(87u, FactAvailability.ReadError)]
+    [InlineData(1178u, FactAvailability.ReadError)] [InlineData(1179u, FactAvailability.NotApplicable)]
+    public void ACompleteUsnBufferCannotOverrideItsNativeError(uint error, FactAvailability expected)
+    {
+        var probe = new FakeVolumeProbe((NtfsVolumeFactsTests.BuildVolumeData(), 0u), (NtfsVolumeDecoderTests.BuildUsn(1), error));
+        var fact = NtfsVolumeFactsService.Collect(DateTimeOffset.UnixEpoch, probe).Single(f => f.Key == NtfsVolumeFactsService.UsnKey);
+        Assert.Equal(expected, fact.Availability); Assert.Null(fact.NumericValue); Assert.DoesNotContain("啟用（V1）", fact.Value);
+    }
+
+    private sealed class ResultProbe(Func<uint, VolumeProbeResult> read) : IVolumeProbe
+    {
+        public VolumeProbeResult Query(uint fsctl, uint minOutputBytes) => read(fsctl);
+    }
+
     [Fact]
     public void VolumeQueryPreservesAllNativeHandleBitsAndClosesAfterSuccess()
     {

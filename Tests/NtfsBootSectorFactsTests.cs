@@ -556,6 +556,59 @@ public class NtfsBootSectorFactsTests
         Assert.Contains("786,432／驅動 786,432（一致）", Layout(facts).Value); Assert.Contains("非獨立硬體驗證", Layout(facts).Value);
     }
 
+    [Fact]
+    public void AnUnresolvedBootTargetStaysUnknownWithoutOpeningOrAllocating()
+    {
+        using var rig = new BootProbeRig(resolvePath: () => null); var result = rig.Probe.Read();
+        Assert.True(result.TargetUnknown); Assert.Null(result.Data); Assert.Equal(0u, result.Error); Assert.Null(rig.OpenPath);
+        Assert.Equal(0, rig.AllocateCalls); Assert.Equal(0, rig.ReadCalls); Assert.Equal(0, rig.FreeCalls);
+        var facts = NtfsBootSectorFactsService.Collect(DateTimeOffset.UnixEpoch, result, Driver());
+        Assert.All(facts, f =>
+        {
+            Assert.Equal(FactAvailability.Unknown, f.Availability); Assert.Null(f.NumericValue); Assert.Contains("尚未確認", f.Value);
+            Assert.Contains("未呼叫CreateFileW", f.UnavailableReason); Assert.DoesNotContain("Win32 錯誤 0", f.UnavailableReason);
+        });
+    }
+
+    [Fact]
+    public void AResolvedNonCVolumePathIsPassedUnchangedToTheBootOpenBoundary()
+    {
+        using var rig = new BootProbeRig(resolvePath: () => @"\\.\D:"); var result = rig.Probe.Read();
+        Assert.Equal(@"\\.\D:", rig.OpenPath); Assert.False(result.TargetUnknown); Assert.Null(result.FailureReason); Assert.NotNull(result.Data);
+    }
+
+    [Fact]
+    public void FailedNativeBootReadWithoutAWin32CodeIsStillFailureRatherThanShortRead()
+    {
+        using var rig = new BootProbeRig { Succeed = false, Error = 0 }; var result = rig.Probe.Read();
+        Assert.Equal(0u, result.Error); Assert.False(result.TargetUnknown); Assert.Contains("ReadFile", result.FailureReason);
+        var facts = NtfsBootSectorFactsService.Collect(DateTimeOffset.UnixEpoch, result, Driver());
+        Assert.All(facts, f =>
+        {
+            Assert.Equal(FactAvailability.ReadError, f.Availability); Assert.Null(f.NumericValue);
+            Assert.Contains("ReadFile", f.UnavailableReason); Assert.DoesNotContain("短讀", f.UnavailableReason); Assert.DoesNotContain("Win32 錯誤 0", f.UnavailableReason);
+        });
+        Assert.Equal(1, rig.FreeCalls); Assert.True(rig.Handle.IsClosed);
+    }
+
+    [Fact]
+    public void FailedBootOpenWithoutAnErrorCodeRetainsTheOpeningFailure()
+    {
+        using var rig = new BootProbeRig(invalidHandle: true) { Error = 0 }; var result = rig.Probe.Read();
+        Assert.Contains("CreateFileW", result.FailureReason); Assert.False(result.TargetUnknown); Assert.Equal(0u, result.Error);
+        Assert.All(NtfsBootSectorFactsService.Collect(DateTimeOffset.UnixEpoch, result, null), f =>
+        { Assert.Equal(FactAvailability.ReadError, f.Availability); Assert.Contains("CreateFileW", f.UnavailableReason); Assert.DoesNotContain("短讀", f.UnavailableReason); });
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void DeclaredBootFailureCannotBeOverriddenByACompleteHeader(bool targetUnknown)
+    {
+        var read = Read(Sector()) with { FailureReason = "declared failure", TargetUnknown = targetUnknown };
+        Assert.All(NtfsBootSectorFactsService.Collect(DateTimeOffset.UnixEpoch, read, Driver()), f =>
+        { Assert.Equal(targetUnknown ? FactAvailability.Unknown : FactAvailability.ReadError, f.Availability); Assert.Null(f.NumericValue); Assert.Contains("declared failure", f.UnavailableReason); });
+    }
+
     private sealed class BootProbeRig : IDisposable
     {
         public readonly SafeFileHandle Handle;
@@ -567,7 +620,7 @@ public class NtfsBootSectorFactsTests
         public uint Returned = 4096;
         public bool Succeed = true, ThrowRead, ThrowAllocate, ResetErrorOnFree;
         private bool _readFinished;
-        public BootProbeRig(ushort logicalSectorBytes = 512, bool invalidHandle = false)
+        public BootProbeRig(ushort logicalSectorBytes = 512, bool invalidHandle = false, Func<string?>? resolvePath = null)
         {
             IntPtr bits = invalidHandle ? new IntPtr(-1) : IntPtr.Size == 8 ? new IntPtr(0x1234_5678_8765) : new IntPtr(123);
             Handle = new SafeFileHandle(bits, ownsHandle: false); Sector(bytesPerSector: logicalSectorBytes).CopyTo(Bytes, 0);
@@ -592,7 +645,7 @@ public class NtfsBootSectorFactsTests
                 {
                     Assert.True(_readFinished); Assert.Equal(Allocation, allocation); Assert.Equal(0, FreeCalls);
                     Marshal.FreeHGlobal(allocation); FreeCalls++; if (ResetErrorOnFree) Error = 0;
-                });
+                }, resolvePath: resolvePath);
         }
         public void Dispose()
         {

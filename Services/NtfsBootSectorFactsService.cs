@@ -9,7 +9,7 @@ namespace XinSpect;
 /// 的處置完全不同。
 /// </summary>
 public sealed record BootSectorReadResult(byte[]? Data, uint Error, int BytesRead = 0,
-    int RequestedBytes = NtfsBootSectorDecoder.SectorBytes);
+    int RequestedBytes = NtfsBootSectorDecoder.SectorBytes, string? FailureReason = null, bool TargetUnknown = false);
 
 /// <summary>
 /// 系統卷冊開機欄位的注入接縫：生產唯讀開啟系統卷冊，讀卷首4KiB並只解前512B，
@@ -41,6 +41,7 @@ public sealed class SystemBootSectorProbe : IBootSectorProbe
     private readonly Func<int> _lastError;
     private readonly Func<int, IntPtr> _allocate;
     private readonly Action<IntPtr> _free;
+    private readonly Func<string?> _resolvePath;
     internal delegate bool NativeBootRead(SafeFileHandle handle, IntPtr buffer, uint requested, out uint read);
 
     public SystemBootSectorProbe() : this(
@@ -49,10 +50,11 @@ public sealed class SystemBootSectorProbe : IBootSectorProbe
             ReadFile(handle, buffer, requested, out read, IntPtr.Zero), Marshal.GetLastWin32Error) { }
 
     internal SystemBootSectorProbe(Func<string, SafeFileHandle> open, NativeBootRead read, Func<int> lastError,
-        Func<int, IntPtr>? allocate = null, Action<IntPtr>? free = null)
+        Func<int, IntPtr>? allocate = null, Action<IntPtr>? free = null, Func<string?>? resolvePath = null)
     {
         _open = open; _read = read; _lastError = lastError;
         _allocate = allocate ?? Marshal.AllocHGlobal; _free = free ?? Marshal.FreeHGlobal;
+        _resolvePath = resolvePath ?? SystemVolumeProbe.SystemVolumeDevicePath;
     }
 
     /// <summary>
@@ -63,7 +65,7 @@ public sealed class SystemBootSectorProbe : IBootSectorProbe
     /// 兩處各自寫一份推導，遲早會一個改了一個沒改：那時 FSCTL 讀的是 D:、
     /// 開機磁區讀的是 C:，而兩把鍵都標「系統碟」。
     /// </remarks>
-    public static string SystemVolume => SystemVolumeProbe.SystemVolume;
+    public static string? SystemVolume => SystemVolumeProbe.SystemVolume;
 
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "CreateFileW")]
     private static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security,
@@ -76,8 +78,11 @@ public sealed class SystemBootSectorProbe : IBootSectorProbe
 
     public BootSectorReadResult Read()
     {
-        using var handle = _open(SystemVolume);
-        if (handle.IsInvalid) return new BootSectorReadResult(null, (uint)_lastError(), 0, NativeReadBytes);
+        string? path = _resolvePath();
+        if (string.IsNullOrWhiteSpace(path))
+            return new BootSectorReadResult(null, 0, 0, NativeReadBytes, "系統卷冊裝置路徑未知；未呼叫CreateFileW，不猜C:", TargetUnknown: true);
+        using var handle = _open(path);
+        if (handle.IsInvalid) return new BootSectorReadResult(null, (uint)_lastError(), 0, NativeReadBytes, "CreateFileW開啟系統卷冊失敗");
         // One bounded synchronous call. Overallocate once to align without relying on GC placement.
         IntPtr allocation = _allocate(NativeReadBytes + BufferAlignment - 1);
         try
@@ -85,7 +90,7 @@ public sealed class SystemBootSectorProbe : IBootSectorProbe
             nuint mask = BufferAlignment - 1;
             IntPtr aligned = (IntPtr)(((nuint)allocation + mask) & ~mask);
             if (!_read(handle, aligned, NativeReadBytes, out uint read))
-                return new BootSectorReadResult(null, (uint)_lastError(), 0, NativeReadBytes);
+                return new BootSectorReadResult(null, (uint)_lastError(), 0, NativeReadBytes, "ReadFile回報失敗");
             if (read > NativeReadBytes) return new BootSectorReadResult(null, 13, 0, NativeReadBytes);
             if (read != NativeReadBytes) return new BootSectorReadResult(null, 0, (int)read, NativeReadBytes);
             var buffer = new byte[NativeReadBytes];
@@ -136,12 +141,12 @@ public static class NtfsBootSectorFactsService
     public static IReadOnlyList<HardwareFact> Collect(
         DateTimeOffset at, BootSectorReadResult read, NtfsVolumeData? driverSide)
     {
-        if (read.Error != 0 || read.Data is null)
+        if (read.Error != 0 || read.FailureReason is not null || read.TargetUnknown || read.Data is null)
         {
-            return read.Error != 0
+            return read.Error != 0 || read.FailureReason is not null || read.TargetUnknown
                 ? [
-                    Unreadable(BpbKey, "NTFS 開機磁區 BPB", at, read.Error),
-                    Unreadable(MftLayoutKey, "NTFS MFT／MFTMirr 起點", at, read.Error),
+                    Unreadable(BpbKey, "NTFS 開機磁區 BPB", at, read.Error, read.FailureReason, read.TargetUnknown && read.Error == 0),
+                    Unreadable(MftLayoutKey, "NTFS MFT／MFTMirr 起點", at, read.Error, read.FailureReason, read.TargetUnknown && read.Error == 0),
                 ]
                 : [
                     ShortRead(BpbKey, "NTFS 開機磁區 BPB", at, read.BytesRead, read.RequestedBytes),
@@ -307,10 +312,10 @@ public static class NtfsBootSectorFactsService
 
     // ── 非 Present 的三種情形 ────────────────────────────────────────────
 
-    private static HardwareFact Unreadable(string key, string name, DateTimeOffset at, uint error) =>
-        new(key, Category, name, "", "", Source, FactTrustLevel.Unknown, false, at, null,
-            error == 5 ? FactAvailability.InsufficientPrivilege : FactAvailability.ReadError,
-            $"開機磁區讀不到（Win32 錯誤 {error}）——讀不到不等於沒有；"
+    private static HardwareFact Unreadable(string key, string name, DateTimeOffset at, uint error, string? why, bool targetUnknown) =>
+        new(key, Category, name, targetUnknown ? "尚未確認（系統卷冊路徑未知）" : "", "", Source, FactTrustLevel.Unknown, false, at, null,
+            error == 5 ? FactAvailability.InsufficientPrivilege : targetUnknown ? FactAvailability.Unknown : FactAvailability.ReadError,
+            (why ?? "開機磁區讀不到") + (error == 0 ? "" : $"（Win32 錯誤 {error}）") + "——讀不到不等於沒有；"
             + "本鍵需要對系統卷冊的唯讀開啟權（管理員），沒有就是 InsufficientPrivilege 而不是「卷冊不存在」");
 
     private static HardwareFact TooShort(string key, string name, DateTimeOffset at, int bytes) =>

@@ -3,10 +3,10 @@ using Microsoft.Win32.SafeHandles;
 
 namespace XinSpect;
 
-/// <summary>卷冊層查詢的結果：輸出緩衝與 Win32 錯誤碼。Data 為 null 時 Error 有值。</summary>
-public sealed record VolumeProbeResult(byte[]? Data, uint Error);
+/// <summary>卷冊層查詢結果：失敗保留階段原因；尚未確認目標時不發 I/O，也不捏造 Win32 錯誤碼。</summary>
+public sealed record VolumeProbeResult(byte[]? Data, uint Error, string? FailureReason = null, bool TargetUnknown = false);
 
-/// <summary>系統卷冊（C:）的注入式查詢接縫：生產走 CreateFileW＋DeviceIoControl，測試餵假結果。</summary>
+/// <summary>系統卷冊的注入式查詢接縫：生產走 CreateFileW＋DeviceIoControl，測試餵假結果。</summary>
 public interface IVolumeProbe
 {
     /// <summary>對系統卷冊發出一個 FSCTL，回輸出緩衝與錯誤碼。開檔失敗回 (null, 開檔錯誤碼)。</summary>
@@ -23,6 +23,7 @@ public sealed class SystemVolumeProbe : IVolumeProbe
     private readonly Func<string, SafeFileHandle> _open;
     private readonly VolumeQuery _query;
     private readonly Func<int> _lastError;
+    private readonly Func<string?> _resolvePath;
     internal delegate bool VolumeQuery(SafeFileHandle handle, uint code, byte[] buffer, out uint returned);
 
     public SystemVolumeProbe() : this(
@@ -32,9 +33,10 @@ public sealed class SystemVolumeProbe : IVolumeProbe
         Marshal.GetLastWin32Error) { }
 
     // Inject only the native boundary; tests keep the real ownership and result-slicing path.
-    internal SystemVolumeProbe(Func<string, SafeFileHandle> open, VolumeQuery query, Func<int> lastError)
+    internal SystemVolumeProbe(Func<string, SafeFileHandle> open, VolumeQuery query, Func<int> lastError,
+        Func<string?>? resolvePath = null)
     {
-        _open = open; _query = query; _lastError = lastError;
+        _open = open; _query = query; _lastError = lastError; _resolvePath = resolvePath ?? SystemVolumeDevicePath;
     }
 
     /// <summary>FSCTL_GET_NTFS_VOLUME_DATA＝CTL_CODE(FILE_DEVICE_FILE_SYSTEM,25,METHOD_BUFFERED,FILE_ANY_ACCESS)。</summary>
@@ -63,16 +65,22 @@ public sealed class SystemVolumeProbe : IVolumeProbe
     /// 那不是讀不到，是<b>讀錯了還說得很有把握</b>，比三態失敗更糟。
     /// </para>
     /// <para>
-    /// 推不出來（極少見）時退回 C: 並在事實值裡寫明是退回值——不假裝知道。
+    /// 推不出來時保持未知，不退回C:；讀取入口在開檔前回報原因。
     /// </para>
     /// </remarks>
-    public static string SystemVolume => SystemVolumeDevicePath() ?? @"\\.\C:";
+    public static string? SystemVolume => SystemVolumeDevicePath();
 
     /// <summary>系統磁碟機代號（<c>D:</c> 這種兩字元形式）；推不出來回 <c>null</c>。</summary>
-    public static string? SystemDriveLetter()
+    public static string? SystemDriveLetter() => SystemDriveLetter(Environment.SystemDirectory);
+
+    internal static string? SystemDriveLetter(string? systemDirectory)
     {
-        string? root = System.IO.Path.GetPathRoot(Environment.SystemDirectory);
-        if (string.IsNullOrEmpty(root) || !char.IsAsciiLetter(root[0])) return null;
+        if (string.IsNullOrWhiteSpace(systemDirectory) || systemDirectory.Contains('\0')) return null;
+        string? root;
+        try { root = System.IO.Path.GetPathRoot(systemDirectory); }
+        catch (ArgumentException) { return null; }
+        if (root is not { Length: >= 3 } || !char.IsAsciiLetter(root[0]) || root[1] != ':'
+            || root[2] is not ('\\' or '/')) return null;
         return char.ToUpperInvariant(root[0]) + ":";
     }
 
@@ -90,11 +98,13 @@ public sealed class SystemVolumeProbe : IVolumeProbe
     public VolumeProbeResult Query(uint fsctl, uint minOutputBytes)
     {
         if (minOutputBytes > MaxOutputBytes) throw new ArgumentOutOfRangeException(nameof(minOutputBytes));
-        using var handle = _open(SystemVolume);
-        if (handle.IsInvalid) return new VolumeProbeResult(null, (uint)_lastError());
+        string? path = _resolvePath();
+        if (string.IsNullOrWhiteSpace(path)) return new VolumeProbeResult(null, 0, "系統卷冊裝置路徑未知；未呼叫CreateFileW，不猜C:", TargetUnknown: true);
+        using var handle = _open(path);
+        if (handle.IsInvalid) return new VolumeProbeResult(null, (uint)_lastError(), "CreateFileW開啟系統卷冊失敗");
         var buf = new byte[(int)Math.Max(minOutputBytes, 256u)];
         if (!_query(handle, fsctl, buf, out uint returned))
-            return new VolumeProbeResult(null, (uint)_lastError());
+            return new VolumeProbeResult(null, (uint)_lastError(), "DeviceIoControl回報失敗");
         // A successful API call is not permission to slice outside the supplied buffer.
         if (returned > buf.Length) return new VolumeProbeResult(null, 13); // ERROR_INVALID_DATA
         return new VolumeProbeResult(buf[..(int)returned], 0);
@@ -104,7 +114,7 @@ public sealed class SystemVolumeProbe : IVolumeProbe
 /// <summary>
 /// NTFS 卷冊層事實服務（Vol 2 批次 B／FS-006 $MFT 統計＋FS-014 USN 篩選器狀態）。
 /// <para>
-/// 對系統卷冊（C:）發兩個<b>唯讀</b> FSCTL（winioctl.h 出處已核），解析交
+/// 對已確認路徑的系統卷冊發兩個<b>唯讀</b> FSCTL（winioctl.h 出處已核），解析交
 /// <see cref="NtfsVolumeDecoder"/>。<b>界線</b>：MFT 記錄數是長度÷記錄大小的估算（沒有逐條解析）；
 /// USN 只報日誌的存在性與規模（內容讀回屬 FS-005 明示觸發，本版未做）；只掃系統碟（多卷冊屬明示觸發）；
 /// 卷序號是機器識別資訊，刻意不列入值。
@@ -156,8 +166,8 @@ public static class NtfsVolumeFactsService
     {
         driverSide = null;
         var r = probe.Query(SystemVolumeProbe.FsctlGetNtfsVolumeData, NtfsVolumeDecoder.VolumeDataBytes);
-        if (r.Error != 0 || r.Data is null)
-            return [MftUnavailable(at, r.Error, "MFT 卷冊資料讀取失敗")];
+        if (r.Error != 0 || r.FailureReason is not null || r.TargetUnknown || r.Data is null)
+            return [MftUnavailable(at, r.Error, r.FailureReason ?? "MFT 卷冊資料讀取失敗", r.TargetUnknown && r.Error == 0)];
 
         var v = NtfsVolumeDecoder.ParseVolumeData(r.Data);
         if (v is null)
@@ -180,16 +190,16 @@ public static class NtfsVolumeFactsService
         ];
     }
 
-    private static HardwareFact MftUnavailable(DateTimeOffset at, uint error, string why) =>
-        new(MftKey, Category, "NTFS MFT 卷冊統計", "", "條", Source,
+    private static HardwareFact MftUnavailable(DateTimeOffset at, uint error, string why, bool targetUnknown = false) =>
+        new(MftKey, Category, "NTFS MFT 卷冊統計", targetUnknown ? "尚未確認（系統卷冊路徑未知）" : "", "條", Source,
             FactTrustLevel.Unknown, false, at, null,
-            error == 5 ? FactAvailability.InsufficientPrivilege : FactAvailability.ReadError,
+            error == 5 ? FactAvailability.InsufficientPrivilege : targetUnknown ? FactAvailability.Unknown : FactAvailability.ReadError,
             why + (error == 0 ? "" : "（Win32 錯誤 " + error + "）") + "——讀不到不等於沒有");
 
     private static IReadOnlyList<HardwareFact> CollectUsn(DateTimeOffset at, IVolumeProbe probe)
     {
         var r = probe.Query(SystemVolumeProbe.FsctlQueryUsnJournal, NtfsVolumeDecoder.UsnJournalV0Bytes);
-        if (r.Data is null)
+        if (r.Error != 0 || r.FailureReason is not null || r.TargetUnknown || r.Data is null)
         {
             if (r.Error == ErrorJournalNotActive)
                 return
@@ -208,10 +218,13 @@ public static class NtfsVolumeFactsService
                 ];
             return
             [
-                new HardwareFact(UsnKey, Category, "USN 變更日誌狀態", "", "", Source,
+                new HardwareFact(UsnKey, Category, "USN 變更日誌狀態",
+                    r.TargetUnknown && r.Error == 0 ? "尚未確認（系統卷冊路徑未知）" : "", "", Source,
                     FactTrustLevel.Unknown, false, at, null,
-                    r.Error == 5 ? FactAvailability.InsufficientPrivilege : FactAvailability.ReadError,
-                    "USN 日誌查詢失敗（Win32 錯誤 " + r.Error + "）——讀不到不等於沒有"),
+                    r.Error == 5 ? FactAvailability.InsufficientPrivilege
+                        : r.TargetUnknown && r.Error == 0 ? FactAvailability.Unknown : FactAvailability.ReadError,
+                    (r.FailureReason ?? "USN 日誌查詢失敗")
+                    + (r.Error == 0 ? "" : "（Win32 錯誤 " + r.Error + "）") + "——讀不到不等於沒有"),
             ];
         }
 
