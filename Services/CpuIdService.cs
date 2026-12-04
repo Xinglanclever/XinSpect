@@ -198,23 +198,12 @@ public sealed class CpuIdService
             foreach (var row in Decoder.DecodePmu((uint)r.Eax, (uint)r.Ebx, (uint)r.Edx)) Pmu.Add(row);
         }
 
-        // XSAVE 狀態元件（0x0D）：只讀 XCR0／IA32_XSS 位圖中為 1 的元件子葉。
-        // 不能「讀到 0 就停」——中間有未支援的元件時，後面仍可能有支援的（AVX-512 三件就在 5–7）。
-        if (maxStd >= 0x0D)
+        // 先驗XSAVE能力，再按本版2..62元件預算列舉；高位規範差異保留原值。
+        foreach (var row in ReadXSaveRows(maxStd, (leaf, sub) =>
         {
-            var m = X86Base.CpuId(0x0D, 0);
-            var s1 = X86Base.CpuId(0x0D, 1);
-            XSave.Add(Decoder.DecodeXSaveMain((uint)m.Eax, (uint)m.Edx, (uint)m.Ebx, (uint)m.Ecx));
-            XSave.Add(Decoder.DecodeXSaveExtras((uint)s1.Eax, (uint)s1.Ebx, (uint)s1.Ecx));
-            ulong bitmap = ((uint)m.Eax | ((ulong)(uint)m.Edx << 32)) | (uint)s1.Ecx;
-            for (int i = 2; i < 63; i++)
-            {
-                if ((bitmap & (1UL << i)) == 0) continue;
-                var r = X86Base.CpuId(0x0D, i);
-                var row = Decoder.DecodeXSaveComponent(i, (uint)r.Eax, (uint)r.Ebx, (uint)r.Ecx);
-                if (row is not null) XSave.Add(row);
-            }
-        }
+            var r = X86Base.CpuId((int)leaf, sub);
+            return new CpuIdResult((uint)r.Eax, (uint)r.Ebx, (uint)r.Ecx, (uint)r.Edx);
+        })) XSave.Add(row);
 
         // 拓樸交叉驗證：CPUID 說的每封裝執行緒／核心數，對得上作業系統列舉的實際數量嗎
         var os = EnumerateOsTopology();
@@ -228,6 +217,29 @@ public sealed class CpuIdService
             var r = X86Base.CpuId(unchecked((int)leaf), sub);
             return new CpuIdResult((uint)r.Eax, (uint)r.Ebx, (uint)r.Ecx, (uint)r.Edx);
         })) Features.Add(chip);
+    }
+
+    internal static IReadOnlyList<CpuIdInfoRow> ReadXSaveRows(
+        uint maxBasicLeaf, Func<uint, int, CpuIdResult> read)
+    {
+        if (maxBasicLeaf < 0x0D || (read(1, 0).Ecx & (1u << 26)) == 0) return [];
+        var main = read(0x0D, 0);
+        var extras = read(0x0D, 1);
+        var rows = new List<CpuIdInfoRow>
+        {
+            Decoder.DecodeXSaveMain(main.Eax, main.Edx, main.Ebx, main.Ecx),
+            Decoder.DecodeXSaveExtras(extras.Eax, extras.Ebx, extras.Ecx, extras.Edx)
+        };
+        // 本版D.1EDX保留；D.0位63與通用註腳／2..62偽碼不一致，僅顯示原值。
+        ulong bitmap = main.Eax | ((ulong)main.Edx << 32) | extras.Ecx;
+        for (int i = 2; i <= 62; i++)
+        {
+            if ((bitmap & (1UL << i)) == 0) continue;
+            var r = read(0x0D, i);
+            var row = Decoder.DecodeXSaveComponent(i, r.Eax, r.Ebx, r.Ecx);
+            if (row is not null) rows.Add(row);
+        }
+        return rows;
     }
 
     internal static IReadOnlyList<CpuIdFeatureChip> ReadFeatureChips(
@@ -585,12 +597,18 @@ public sealed class CpuIdService
             ulong mask = eaxLow | ((ulong)edxHigh << 32);
             if (mask == 0) return new CpuIdInfoRow("XCR0 支援的狀態元件", "—（位圖為 0）");
             var names = Enumerable.Range(0, 63).Where(i => (mask & (1UL << i)) != 0).Select(XSaveComponentName);
+            string boundary = (mask & (1UL << 63)) != 0
+                ? " ・ 位 63 原始回報為 1（規範列舉界線有差異，未作元件支援判定）" : "";
             return new CpuIdInfoRow("XCR0 支援的狀態元件",
-                $"0x{mask:X}：{string.Join("、", names)} ・ 目前啟用需 {ebx:N0} 位元組、全部支援共 {ecx:N0} 位元組");
+                $"0x{mask:X}：{string.Join("、", names)} ・ 目前啟用需 {ebx:N0} 位元組、全部支援共 {ecx:N0} 位元組{boundary}");
         }
 
         /// <summary>leaf 0x0D 子葉 1：XSAVE 指令變體與監督者狀態位圖。</summary>
         public static CpuIdInfoRow DecodeXSaveExtras(uint eax, uint ebx, uint ecx)
+            => DecodeXSaveExtras(eax, ebx, ecx, 0);
+
+        /// <summary>四參數版本另保留本版規範標為保留的EDX原值，不作支援判定。</summary>
+        public static CpuIdInfoRow DecodeXSaveExtras(uint eax, uint ebx, uint ecx, uint edx)
         {
             var flags = new List<string>();
             if ((eax & 0x01) != 0) flags.Add("XSAVEOPT");
@@ -601,21 +619,28 @@ public sealed class CpuIdService
             string sup = ecx == 0
                 ? "無"
                 : string.Join("、", Enumerable.Range(0, 32).Where(i => (ecx & (1u << i)) != 0).Select(XSaveComponentName));
+            string size = (eax & 8) != 0
+                ? $"目前啟用 XCR0／IA32_XSS 的壓縮格式需 {ebx:N0} 位元組（CPUID 回報）"
+                : (eax & 2) != 0
+                    ? $"目前啟用 XCR0 的壓縮格式需 {ebx:N0} 位元組（CPUID 回報）"
+                    : $"壓縮格式大小未宣告可用（EBX 原始值 {ebx:N0}）";
+            string high = edx != 0
+                ? $" ・ IA32_XSS 高位原始值 EDX＝0x{edx:X8}（本版規範保留，未作支援判定）" : "";
             return new CpuIdInfoRow("XSAVE 指令變體（0x0D/1）",
-                $"{(flags.Count == 0 ? "—" : string.Join("、", flags))} ・ 含監督者狀態共需 {ebx:N0} 位元組 ・ 監督者狀態：{sup}");
+                $"{(flags.Count == 0 ? "—" : string.Join("、", flags))} ・ {size} ・ 監督者狀態：{sup}{high}");
         }
 
         /// <summary>
         /// leaf 0x0D 子葉 n≥2：EAX 元件大小、EBX 在儲存區中的位移；
-        /// ECX 位 0 為 1 表示監督者狀態（位移無意義），位 1 表示需 64 位元組對齊。大小為 0 即未支援（回 null）。
+        /// ECX 位 0 為 1 表示監督者狀態（不顯示EBX位移），位 1 表示壓縮格式需64位元組對齊。索引須在本版2..62預算內，大小0回null。
         /// </summary>
         public static CpuIdInfoRow? DecodeXSaveComponent(int index, uint eax, uint ebx, uint ecx)
         {
-            if (eax == 0) return null;
+            if (index < 2 || index > 62 || eax == 0) return null;
             bool supervisor = (ecx & 1) != 0, aligned = (ecx & 2) != 0;
             string where = supervisor ? "監督者狀態（不在使用者 XSAVE 儲存區中）" : $"位移 {ebx:N0}";
             return new CpuIdInfoRow($"{XSaveComponentName(index)}（0x0D/{index}）",
-                $"{eax:N0} 位元組 ・ {where}{(aligned ? " ・ 需 64 位元組對齊" : "")}");
+                $"{eax:N0} 位元組 ・ {where}{(aligned ? " ・ 壓縮格式需 64 位元組對齊" : "")}");
         }
 
         /// <summary>
