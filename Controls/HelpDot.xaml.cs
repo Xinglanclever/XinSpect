@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace XinSpect;
 
@@ -18,6 +19,8 @@ namespace XinSpect;
 /// </summary>
 public partial class HelpDot : UserControl
 {
+    private bool _listening;
+
     public HelpDot()
     {
         InitializeComponent();
@@ -26,22 +29,53 @@ public partial class HelpDot : UserControl
         // 因此在產出點過 T，並在語言切換時重套一次。
         Loaded += (_, _) =>
         {
-            LanguageService.Changed -= OnLanguageChanged;   // P4-9：重入 Loaded 不疊訂閱（先退再掛）
+            DetachPresentationEvents(); // 重入 Loaded 不疊訂閱。
+            if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
             LanguageService.Changed += OnLanguageChanged;
-            ThemeService.Changed -= OnThemeChanged;
             ThemeService.Changed += OnThemeChanged;
+            Dispatcher.ShutdownStarted += OnDispatcherShutdown;
+            _listening = true;
+            Apply(); // 離線時可能已換語言，重新載入要補上目前文字。
         };
-        Unloaded += (_, _) =>
-        {
-            LanguageService.Changed -= OnLanguageChanged;
-            ThemeService.Changed -= OnThemeChanged;
-        };
+        Unloaded += (_, _) => DetachPresentationEvents();
     }
 
-    private void OnLanguageChanged() => Apply();
+    private void OnLanguageChanged() => RefreshPresentation();
 
     /// <summary>主題換了要重新套一次顏色；問號本身是 SetResourceReference，會自己跟著換。</summary>
-    private void OnThemeChanged() => Apply();
+    private void OnThemeChanged() => RefreshPresentation();
+
+    private void RefreshPresentation()
+    {
+        var dispatcher = Dispatcher;
+        if (dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished
+            || dispatcher.Thread is not { IsAlive: true })
+        {
+            // 有些宿主結束 STA 時未送 Unloaded；全域事件不能繼續保留該控制項。
+            DetachPresentationEvents();
+            return;
+        }
+
+        if (dispatcher.CheckAccess()) ApplyIfLoaded();
+        else dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(ApplyIfLoaded));
+    }
+
+    private void ApplyIfLoaded()
+    {
+        // 全域事件的呼叫快照或已排入的工作，可能晚於 Unloaded 才送達。
+        if (_listening && IsLoaded && !Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
+            Apply();
+    }
+
+    private void OnDispatcherShutdown(object? sender, EventArgs e) => DetachPresentationEvents();
+
+    private void DetachPresentationEvents()
+    {
+        _listening = false;
+        LanguageService.Changed -= OnLanguageChanged;
+        ThemeService.Changed -= OnThemeChanged;
+        Dispatcher.ShutdownStarted -= OnDispatcherShutdown;
+    }
 
     public static readonly DependencyProperty HelpKeyProperty = DependencyProperty.Register(
         nameof(HelpKey), typeof(string), typeof(HelpDot),
