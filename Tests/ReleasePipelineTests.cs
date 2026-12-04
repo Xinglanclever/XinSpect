@@ -1,6 +1,9 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text;
+using System.Text.Json;
 using Xunit;
 
 namespace XinSpect.Tests;
@@ -53,8 +56,85 @@ public class ReleasePipelineTests
         Assert.Contains("publish_release.py", s, StringComparison.Ordinal);       // gh 已死，走 REST
         Assert.Contains("--publish-when-complete", s, StringComparison.Ordinal); // 所有資產逐一驗完才公開 release
         Assert.Contains("verify-release.ps1", s, StringComparison.Ordinal);       // 發佈後驗證
-        Assert.Contains("docs：README 主程式位元組數", s, StringComparison.Ordinal); // 位元組數 docs commit
         Assert.Contains("RELEASE-FAIL", s, StringComparison.Ordinal);      // 任一步失敗立即中止
+    }
+
+    [Theory]
+    [InlineData("none", true, 3, false)]
+    [InlineData("add", true, 1, true)]
+    [InlineData("commit", true, 2, true)]
+    [InlineData("push", true, 3, true)]
+    [InlineData("none", false, 0, false)]
+    public async Task ReleaseDocsCommandsStopAfterFirstFailure(string failedCommand, bool changed, int expectedCalls, bool expectedError)
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "XinSpect-release-docs-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            string harness = Path.Combine(directory, "docs-gates.ps1");
+            File.WriteAllText(harness, """
+                param([string]$ReleasePath, [string]$FailedCommand, [int]$ChangeCount)
+                $ErrorActionPreference = 'Stop'
+                $tokens = $null; $parseErrors = $null
+                $tree = [System.Management.Automation.Language.Parser]::ParseFile($ReleasePath, [ref]$tokens, [ref]$parseErrors)
+                if ($parseErrors.Count -gt 0) { throw 'release.ps1 parse failed' }
+                # Run only the production docs-commit conditional, never the release entrypoint.
+                $blocks = @($tree.FindAll({ param($node)
+                    $node -is [System.Management.Automation.Language.IfStatementAst] -and
+                    $node.Clauses[0].Item1.Extent.Text -eq '$changed.Count -gt 0'
+                }, $true))
+                if ($blocks.Count -ne 1) { throw 'docs conditional is missing or ambiguous' }
+                $script:calls = New-Object 'System.Collections.Generic.List[string]'
+                function git {
+                    # Functions consume the -- terminator; flatten the remaining path array.
+                    $script:calls.Add((@($args | ForEach-Object { $_ }) -join '|'))
+                    $command = if ($args[0] -eq 'add') { 'add' } elseif ($args[0] -eq 'commit') { 'commit' }
+                               elseif ($args -contains 'push') { 'push' } else { throw 'unexpected git operation' }
+                    $global:LASTEXITCODE = if ($command -eq $FailedCommand) { 17 } else { 0 }
+                }
+                function Fail([string]$message) { throw $message }
+                function Ok([string]$message) { }
+                $Version = 'fixture-version'
+                $changed = if ($ChangeCount -gt 0) { @('fixture-manifest.txt', 'fixture-encyclopedia.html') } else { @() }
+                $caught = $null
+                try { & ([scriptblock]::Create($blocks[0].Extent.Text)) } catch { $caught = $_.Exception.Message }
+                [pscustomobject]@{ Calls = @($script:calls.ToArray()); Error = $caught } | ConvertTo-Json -Depth 5 -Compress
+                """, new UTF8Encoding(true));
+            var start = new ProcessStartInfo
+            {
+                FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe"),
+                UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true,
+                WorkingDirectory = directory,
+            };
+            foreach (string argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", harness,
+                         "-ReleasePath", RepoFile("Tools", "release.ps1"), "-FailedCommand", failedCommand,
+                         "-ChangeCount", changed ? "2" : "0" }) start.ArgumentList.Add(argument);
+            using var process = Process.Start(start)!;
+            var output = process.StandardOutput.ReadToEndAsync();
+            var errors = process.StandardError.ReadToEndAsync();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            try { await process.WaitForExitAsync(timeout.Token); }
+            finally
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                    await process.WaitForExitAsync();
+                }
+            }
+            Assert.Equal(0, process.ExitCode);
+            string errorText = await errors;
+            Assert.True(string.IsNullOrWhiteSpace(errorText), errorText);
+            string json = (await output).Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).Last();
+            using var result = JsonDocument.Parse(json);
+            var calls = result.RootElement.GetProperty("Calls").EnumerateArray().Select(value => value.GetString()!).ToArray();
+            Assert.Equal(expectedCalls, calls.Length);
+            Assert.Equal(expectedError, result.RootElement.GetProperty("Error").ValueKind != JsonValueKind.Null);
+            if (calls.Length > 0) Assert.Equal("add|fixture-manifest.txt|fixture-encyclopedia.html", calls[0]);
+            if (calls.Length > 1) Assert.StartsWith("commit|-m|", calls[1], StringComparison.Ordinal);
+            if (calls.Length > 2) Assert.Equal("-c|http.version=HTTP/1.1|push|origin|HEAD:main", calls[2]);
+        }
+        finally { Directory.Delete(directory, recursive: true); }
     }
 
     [Fact]

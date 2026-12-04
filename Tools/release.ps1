@@ -307,7 +307,9 @@ try {
 
     if ($changed.Count -gt 0) {
         git add -- @($changed) | Out-Null
+        if ($LASTEXITCODE -ne 0) { Fail 'stage docs and manifest failed' }
         git commit -m "docs：同步 v$Version 發佈資產位元組數與 SHA-256 清單" | Out-Null
+        if ($LASTEXITCODE -ne 0) { Fail 'docs and manifest commit failed' }
         git -c http.version=HTTP/1.1 push origin HEAD:main | Out-Null
         if ($LASTEXITCODE -ne 0) { Fail 'push docs commit failed' }
         Ok 'docs and SHA-256 manifest commit pushed'
