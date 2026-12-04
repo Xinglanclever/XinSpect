@@ -127,10 +127,10 @@ public class AtaIdentifyTests
         Assert.False(AtaIdentify.Decode(Synthetic(word69: 0, word83: 0x4000, word53: 0x0002))!
             .FirmwareUpdateCapability);
 
-        // 任一命令位為真即支援，不要求另一個欄位也有效。
+        // 有效欄位的命令位為真即支援，不要求另一個欄位也有效。
         Assert.True(AtaIdentify.Decode(Synthetic(word69: 0, word83: 0x4001, word53: 0))!
             .FirmwareUpdateCapability);
-        Assert.True(AtaIdentify.Decode(Synthetic(word69: 0x0100, word83: 0, word53: 0))!
+        Assert.True(AtaIdentify.Decode(Synthetic(word69: 0x0100, word83: 0, word53: 0x0002))!
             .FirmwareUpdateCapability);
 
         // 缺少 word 83 的 valid 標記或 word 53 的 words 70:64 valid：不得把 0 當成「不支援」。
@@ -138,6 +138,40 @@ public class AtaIdentifyTests
             .FirmwareUpdateCapability);
         Assert.Null(AtaIdentify.Decode(Synthetic(word69: 0, word83: 0x4000, word53: 0))!
             .FirmwareUpdateCapability);
+        // 即使未確認欄位含有設定位元，也不能越過自己的有效標記。
+        Assert.Null(AtaIdentify.Decode(Synthetic(word69: 0x0100, word83: 0, word53: 0))!
+            .FirmwareUpdateCapability);
+        Assert.Null(AtaIdentify.Decode(Synthetic(word69: 0, word83: 0x0001, word53: 0x0002))!
+            .FirmwareUpdateCapability);
+    }
+
+    [Theory]
+    [InlineData((ushort)0, (ushort)0, (ushort)0, null)]
+    [InlineData((ushort)0, (ushort)0, (ushort)1, null)]
+    [InlineData((ushort)0, (ushort)0x0100, (ushort)0, null)]
+    [InlineData((ushort)0, (ushort)0x0100, (ushort)1, null)]
+    [InlineData((ushort)2, (ushort)0, (ushort)0x4000, false)]
+    [InlineData((ushort)2, (ushort)0, (ushort)0x4001, true)]
+    [InlineData((ushort)0, (ushort)0, (ushort)0x4001, true)]
+    [InlineData((ushort)0, (ushort)0x0100, (ushort)0x4000, null)]
+    [InlineData((ushort)2, (ushort)0x0100, (ushort)0, true)]
+    [InlineData((ushort)2, (ushort)0, (ushort)1, null)]
+    [InlineData((ushort)2, (ushort)0, (ushort)0x8001, null)]
+    [InlineData((ushort)2, (ushort)0, (ushort)0xC001, null)]
+    [InlineData((ushort)2, (ushort)0, (ushort)0xFFFF, null)]
+    [InlineData((ushort)2, (ushort)0x0100, (ushort)0xFFFF, true)]
+    [InlineData((ushort)0, (ushort)0x0100, (ushort)0x4001, true)]
+    [InlineData((ushort)2, (ushort)0x0100, (ushort)0x4001, true)]
+    public void FirmwareCapabilityRequiresValidityOfTheSupportingField(ushort word53, ushort word69, ushort word83, bool? expected)
+    {
+        var info = AtaIdentify.Decode(Synthetic(word53: word53, word69: word69, word83: word83))!;
+        Assert.Equal(expected, info.FirmwareUpdateCapability);
+        // Diagnostic bits survive even when their field is invalid; they are not capability evidence.
+        Assert.Equal((word69 & 0x0100) != 0, info.DownloadMicrocodeDmaSupported);
+        Assert.Equal((word83 & 1) != 0, info.DownloadMicrocodeSupported);
+        Assert.Equal((word53 & 2) != 0, info.AdditionalSupportValid);
+        Assert.Equal((word83 & 0xC000) == 0x4000, info.CommandSetSupportValid);
+        Assert.Equal("INTEL SSDPELKX010T8", info.Model);
     }
 
     [Theory]

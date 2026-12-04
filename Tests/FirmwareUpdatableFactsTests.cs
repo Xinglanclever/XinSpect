@@ -112,6 +112,40 @@ public class FirmwareUpdatableFactsTests
         Assert.Equal(2, f.NumericValue);
     }
 
+    [Theory]
+    [InlineData((ushort)0, (ushort)0x0100, (ushort)0x0001, null, 0, "未回報")]
+    [InlineData((ushort)2, (ushort)0, (ushort)0x4000, false, 1, "明確不支援")]
+    [InlineData((ushort)0, (ushort)0, (ushort)0x4001, true, 1, "自述支援 DOWNLOAD MICROCODE")]
+    [InlineData((ushort)2, (ushort)0x0100, (ushort)0xFFFF, true, 1, "自述支援 DOWNLOAD MICROCODE")]
+    public void DecodedAtaValidityReachesRealCapabilityAndSurfacePublication(ushort word53, ushort word69, ushort word83,
+        bool? expected, int evidence, string wording)
+    {
+        var raw = new byte[AtaIdentify.DataSize];
+        const string model = "FIXTURE ATA MODEL";
+        string padded = model.PadRight(40);
+        for (int i = 0; i < 20; i++) { raw[54 + i * 2] = (byte)padded[i * 2 + 1]; raw[55 + i * 2] = (byte)padded[i * 2]; }
+        BitConverter.GetBytes(word53).CopyTo(raw, 53 * 2);
+        BitConverter.GetBytes(word69).CopyTo(raw, 69 * 2);
+        BitConverter.GetBytes(word83).CopyTo(raw, 83 * 2);
+        var decoded = AtaIdentify.Decode(raw)!; Assert.Equal(expected, decoded.FirmwareUpdateCapability);
+        var at = DateTimeOffset.FromUnixTimeSeconds(12345);
+        var device = Ata(decoded.Model, decoded.FirmwareUpdateCapability);
+        Assert.Equal(evidence != 0, device.HasEvidence);
+        var facts = FirmwareUpdatableFactsService.Collect(at, () => [device]);
+        var capability = Assert.Single(facts, f => f.Key == FirmwareUpdatableFactsService.Key);
+        var surface = Assert.Single(facts, f => f.Key == FirmwareUpdatableFactsService.SurfaceKey);
+        Assert.Contains(wording, capability.Value); Assert.Equal(evidence, capability.NumericValue);
+        Assert.Equal(evidence, surface.NumericValue); Assert.Contains($"具可更新性證據 {evidence}、無證據 {1 - evidence}", surface.Value);
+        Assert.Equal(FactAvailability.Present, capability.Availability); Assert.Equal(FactTrustLevel.Reported, capability.Trust);
+        Assert.Null(capability.UnavailableReason); Assert.Contains("不燒寫", capability.Value);
+        if (expected is null)
+        {
+            Assert.Contains("欄位有效性不足", capability.Value);
+            Assert.DoesNotContain("自述支援 DOWNLOAD MICROCODE", capability.Value);
+            Assert.DoesNotContain("顆明確不支援", capability.Value);
+        }
+    }
+
     [Fact]
     public void NVMe能力旗標讀不到時不得寫成不支援()
     {

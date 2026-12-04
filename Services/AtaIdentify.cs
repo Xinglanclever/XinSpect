@@ -30,11 +30,11 @@ public sealed record AtaIdentifyInfo(
     public double CapacityGB => TotalLba * (double)LogicalSectorBytes / 1_000_000_000;
 
     /// <summary>
-    /// 韌體更新命令能力：任一支援位為真即為真；兩個來源欄位都有效且皆為假才是明確的假；
-    /// 其餘情況是「未回報」，回 <c>null</c>——不得把未回報冒充成「不支援」。
+    /// 韌體更新命令能力：有效來源欄位的支援位為真才為真；兩個欄位都有效且皆為假才是明確的假。
+    /// 原始支援布林仍保留讀到的位元，但無效欄位不能支持能力判定。其餘回 <c>null</c>。
     /// </summary>
     public bool? FirmwareUpdateCapability =>
-        DownloadMicrocodeSupported || DownloadMicrocodeDmaSupported
+        (CommandSetSupportValid && DownloadMicrocodeSupported) || (AdditionalSupportValid && DownloadMicrocodeDmaSupported)
             ? true
             : CommandSetSupportValid && AdditionalSupportValid
                 ? false

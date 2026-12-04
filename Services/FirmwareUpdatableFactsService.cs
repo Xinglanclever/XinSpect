@@ -196,7 +196,7 @@ public static class FirmwareUpdatableFactsService
     private static string AtaPart(IReadOnlyList<DeviceUpdatability> ata)
     {
         string caps = CountTri(ata.Select(d => d.AtaDownloadMicrocode),
-            "自述支援 DOWNLOAD MICROCODE", "明確不支援（兩個欄位都有效且皆為 0）", "未回報（IDENTIFY 讀不到＝缺源）");
+            "自述支援 DOWNLOAD MICROCODE", "明確不支援（兩個欄位都有效且皆為 0）", "未回報（IDENTIFY 讀不到或欄位有效性不足＝缺源）");
         return $"ATA／SATA {ata.Count} 顆（word 83 bit0／word 69 bit8）：{caps}。";
     }
 
