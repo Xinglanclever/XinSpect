@@ -32,24 +32,24 @@ public static class SpecFactsCollector
         RamDetail = RamDetail(vm),
 
         Gpu = Gpu(vm),
-        SystemDisk = SystemDisk(vm),
+        // This inventory does not contain a logical-volume/partition/disk identity association.
+        // Leave SystemDisk unknown; capacity order cannot establish the operating-system disk.
+        LargestListedDisk = LargestListedDisk(vm),
         Display = Display(),
     };
 
-    /// <summary>記憶體補述：型別與速率＋條數。條數對回答「還能不能插」很有用。</summary>
+    /// <summary>記憶體清單的共同欄位與列數；不推斷完整盤點、通道或可擴充插槽。</summary>
     private static string RamDetail(MainViewModel vm)
     {
-        var mods = vm.Modules.Where(m => m.CapacityGB > 0).ToList();
+        var mods = vm.Modules;
         if (mods.Count == 0) return "";
 
-        string type = Clean(mods[0].MemoryType);
-        int speed = mods.Max(m => m.ConfiguredSpeedMHz);
-        string head = type.Length > 0 && speed > 0 ? $"{type}-{speed}"
-                    : type.Length > 0 ? type
-                    : speed > 0 ? $"{speed} MT/s"
-                    : "";
-        string count = $"{mods.Count} 條";
-        return head.Length > 0 ? $"{head} ・ {count}" : count;
+        var types = mods.Select(m => Clean(m.MemoryType)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        string type = types is [{ Length: > 0 } commonType] ? commonType : "型別未取得一致回報";
+        var rates = mods.Select(m => m.SpeedText).Distinct(StringComparer.Ordinal).ToArray();
+        string rate = rates is [{ Length: > 0 } commonRate] && commonRate != "—"
+            ? commonRate : "速率未取得一致回報";
+        return $"{type} ・ {rate} ・ 清單 {mods.Count} 條";
     }
 
     /// <summary>顯示卡：優先用深度規格裡的名稱，其次用 NVML 回報的名稱。</summary>
@@ -59,14 +59,17 @@ public static class SpecFactsCollector
         return Clean(vm.GpuOc.GpuName);
     }
 
-    /// <summary>系統碟：取容量最大的那顆的型號。序號一律不取——貼到論壇用不到。</summary>
-    private static string SystemDisk(MainViewModel vm)
+    /// <summary>只代表本次清單中容量最大的磁碟；沒有系統卷冊歸屬。序號不納入摘要。</summary>
+    private static string LargestListedDisk(MainViewModel vm)
     {
-        var disk = vm.PhysicalDisks.OrderByDescending(d => d.SizeBytes).FirstOrDefault();
-        if (disk is null) return "";
-        string model = Clean(disk.Model);
-        double gb = disk.SizeBytes / 1e9;
-        return gb > 0 && model.Length > 0 ? $"{model}（{gb:0} GB）" : model;
+        var disks = vm.PhysicalDisks.Where(d => d.SizeBytes > 0).OrderByDescending(d => d.SizeBytes).ToArray();
+        if (disks.Length == 0) return "";
+        long maximum = disks[0].SizeBytes;
+        int tied = disks.Count(d => d.SizeBytes == maximum);
+        double gb = maximum / 1e9;
+        if (tied > 1) return $"{gb:0} GB（清單有 {tied} 顆同容量）";
+        string model = Clean(disks[0].Model);
+        return model.Length > 0 ? $"{model}（{gb:0} GB）" : $"{gb:0} GB（型號未取得）";
     }
 
     /// <summary>主顯示器的解析度。取自 WPF 的系統參數，不需要任何硬體查詢。</summary>

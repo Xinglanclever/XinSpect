@@ -83,4 +83,20 @@ public class SpecSummaryTests
     {
         Assert.StartsWith("【曦覽 XinSpect 規格摘要】", SpecSummary.Build(Full()));
     }
+
+    [Theory]
+    [InlineData(double.NaN, double.NaN)]
+    [InlineData(double.PositiveInfinity, double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity, double.NegativeInfinity)]
+    [InlineData(-1, -1)]
+    [InlineData(0, 0)]
+    [InlineData(double.PositiveInfinity, 0)]
+    public void NonfiniteCapacityOrClockIsUnavailable(double capacity, double clock)
+    {
+        string text = SpecSummary.Build(new SpecFacts { RamGB = capacity, CpuMaxMHz = clock });
+        Assert.Contains("記憶體：—", text);
+        Assert.DoesNotContain("GHz", text);
+        Assert.DoesNotContain("Infinity", text);
+        Assert.DoesNotContain("NaN", text);
+    }
 }

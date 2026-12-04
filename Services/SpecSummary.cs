@@ -22,7 +22,10 @@ public sealed record SpecFacts
     public double RamGB { get; init; }
     public string RamDetail { get; init; } = "";
     public string Gpu { get; init; } = "";
+    /// <summary>Only populate when the system-volume/disk identity has been established.</summary>
     public string SystemDisk { get; init; } = "";
+    /// <summary>Largest positive capacity in the listed physical-disk inventory, with ties qualified.</summary>
+    public string LargestListedDisk { get; init; } = "";
     public string Display { get; init; } = "";
 }
 
@@ -55,6 +58,8 @@ public static class SpecSummary
             $"系統碟：{Text(f.SystemDisk)}",
             $"顯示器：{Text(f.Display)}",
         };
+        if (!string.IsNullOrWhiteSpace(f.LargestListedDisk) && f.LargestListedDisk != Unknown)
+            lines.Insert(lines.Count - 1, $"已列出最大磁碟：{Text(f.LargestListedDisk)}");
         return string.Join(Environment.NewLine, lines);
     }
 
@@ -71,8 +76,8 @@ public static class SpecSummary
          : "";
 
     private static string ClockText(double mhz)
-        => mhz > 0 ? $" ・ 最高 {mhz / 1000.0:0.0#} GHz" : "";
+        => double.IsFinite(mhz) && mhz > 0 ? $" ・ 最高 {mhz / 1000.0:0.0#} GHz" : "";
 
     private static string RamText(double gb)
-        => gb > 0 ? $"{gb:0.#} GB" : Unknown;
+        => double.IsFinite(gb) && gb > 0 ? $"{gb:0.#} GB" : Unknown;
 }
