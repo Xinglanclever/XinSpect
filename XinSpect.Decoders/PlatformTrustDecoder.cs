@@ -110,16 +110,23 @@ public static class PlatformTrustDecoder
         return on.Length == 0 ? "未啟用（Options 為 0）" : string.Join("、", on);
     }
 
-    /// <summary>
-    /// 一句話結論：本機的 MSR／TSC／PMU 讀值算不算原生。
-    /// 只依據讀到的事實，讀不到就說讀不到——不猜。
-    /// </summary>
+    /// <summary>CPUID宣告與實測／OS時間源資格分開；null是未取得，不等於bit0。</summary>
+    [SpecRef("Intel319433-063 Table1-3 CPUID80000007h EDX8；Microsoft Acquiring high-resolution time stamps：QPC時間源由Windows選擇")]
+    public static string DescribeInvariantTsc(bool? declaration) => declaration switch
+    {
+        true => "CPUID 回報支援 Invariant TSC（EDX 位 8＝1）；跨核心同步、頻率換算與量測精度尚未驗證。",
+        false => "CPUID 未宣告支援 Invariant TSC（EDX 位 8＝0）；不能據此判定 TSC 必然變速，QPC 適用性由 Windows 選擇的時間源決定。",
+        null => "未取得可用的 Invariant TSC 宣告；未把缺值當作位 8＝0，不據此判定 QPC 或其他量測精度。"
+    };
+
+    /// <summary>平台既有結論；TSC部分僅陳述CPUID宣告與限制。</summary>
     [SpecRef("本專案方法學：只依據輸入事實陳述「讀值可不可信」，不對安全狀態下判決（V7 誠實契約 §12）")]
     public static string Verdict(bool hypervisorPresent, uint? vbsStatus, bool invariantTsc)
+        => Verdict(hypervisorPresent, vbsStatus, (bool?)invariantTsc);
+
+    public static string Verdict(bool hypervisorPresent, uint? vbsStatus, bool? invariantTsc)
     {
-        string tsc = invariantTsc
-            ? "Invariant TSC 存在，時間基準成立。"
-            : "⚠ 沒有 Invariant TSC：以 TSC 換算時間的卡片（頻率真相、延遲量測）都不可信。";
+        string tsc = DescribeInvariantTsc(invariantTsc);
 
         if (!hypervisorPresent)
             return "本機為裸機執行（CPUID 的 hypervisor 位為 0，VBS 未執行）："

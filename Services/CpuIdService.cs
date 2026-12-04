@@ -89,7 +89,7 @@ public sealed class CpuIdService
     /// <summary>CPUID 拓樸與作業系統列舉的交叉驗證結論。</summary>
     public string TopologyCheckText { get; } = "—";
 
-    /// <summary>恆定 TSC（leaf 0x80000007 EDX 位 8）：TSC 換算時間是否成立的前提。</summary>
+    /// <summary>恆定 TSC（leaf 0x80000007 EDX 位 8）：只陳述宣告，不保證時間換算或量測精度。</summary>
     public string InvariantTscText { get; } = "—";
 
     public CpuIdService()
@@ -178,7 +178,7 @@ public sealed class CpuIdService
         }
         Info.Add(new CpuIdInfoRow("混合架構（0x1A）", HybridText));
 
-        // 恆定 TSC（0x80000007 EDX 位 8）：頻率真相／延遲量測全靠它，讀不到就明說葉位不存在
+        // 恆定TSC僅為CPUID宣告，與時鐘同步／量測資格分開；缺葉明說未讀。
         InvariantTscText = maxExt >= 0x80000007
             ? Decoder.DecodeInvariantTsc((uint)X86Base.CpuId(unchecked((int)0x80000007), 0).Edx)
             : "—（0x80000007 葉位不存在，未讀取）";
@@ -481,9 +481,7 @@ public sealed class CpuIdService
 
         /// <summary>leaf 0x80000007 EDX 位 8：TSC 是否恆速（不隨 P-state／C-state 變頻）。</summary>
         public static string DecodeInvariantTsc(uint edx)
-            => (edx & (1u << 8)) != 0
-                ? "支援（EDX 位 8＝1）：TSC 恆速，以 TSC 換算時間成立。"
-                : "不支援（EDX 位 8＝0）：TSC 會隨頻率變動，任何以 TSC 換算時間的量測都不可信。";
+            => PlatformTrustDecoder.DescribeInvariantTsc((edx & (1u << 8)) != 0);
 
         /// <summary>leaf 0x06 EAX 的熱能／電源管理能力位元。</summary>
         public static readonly (int Bit, string Name)[] PowerEaxFlags =

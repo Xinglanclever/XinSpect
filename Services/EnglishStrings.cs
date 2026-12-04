@@ -22,6 +22,9 @@ public static partial class EnglishStrings
         [" ・ IA32_XSS 高位原始值 EDX＝0x{0}（本版規範保留，未作支援判定）"] = "; raw IA32_XSS high word EDX=0x{0} (reserved in this specification revision; support not inferred)",
         [" ・ 位 63 原始回報為 1（規範列舉界線有差異，未作元件支援判定）"] = "; raw bit 63 is set (enumeration boundaries differ in the specification; component support not inferred)",
         [" ・ 壓縮格式需 64 位元組對齊"] = "; 64-byte alignment required in compacted format",
+        ["CPUID 回報支援 Invariant TSC（EDX 位 8＝1）；跨核心同步、頻率換算與量測精度尚未驗證。"] = "CPUID reports Invariant TSC support (EDX bit 8=1); cross-core synchronization, frequency conversion, and measurement accuracy remain unverified.",
+        ["CPUID 未宣告支援 Invariant TSC（EDX 位 8＝0）；不能據此判定 TSC 必然變速，QPC 適用性由 Windows 選擇的時間源決定。"] = "CPUID does not declare Invariant TSC support (EDX bit 8=0); this does not prove a variable TSC rate. QPC suitability depends on the time source selected by Windows.",
+        ["未取得可用的 Invariant TSC 宣告；未把缺值當作位 8＝0，不據此判定 QPC 或其他量測精度。"] = "A usable Invariant TSC declaration was not obtained; missing data is not bit 8=0 and does not determine QPC or other measurement accuracy.",
         // ── 導覽標題 ──
         ["我的電腦"] = "My PC",
         ["總覽"] = "Overview",

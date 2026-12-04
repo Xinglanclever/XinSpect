@@ -260,8 +260,10 @@ public class CpuIdTests
         // 本機實測 0x80000007：EDX=0x00000100（位 8）
         Assert.Contains("支援", CpuIdService.Decoder.DecodeInvariantTsc(0x100));
         string no = CpuIdService.Decoder.DecodeInvariantTsc(0);
-        Assert.Contains("不支援", no);
-        Assert.Contains("不可信", no);
+        Assert.Contains("未宣告支援", no);
+        Assert.Contains("不能據此判定", no);
+        Assert.Contains("QPC", no);
+        Assert.DoesNotContain("任何以 TSC", no);
     }
 
     [Fact]

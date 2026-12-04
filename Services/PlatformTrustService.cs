@@ -135,27 +135,16 @@ public sealed class PlatformTrustService : ObservableObject
         // ── 3. 核心程式碼完整性（NtQuerySystemInformation 103）──
         rows.Add(ReadCodeIntegrity());
 
-        // ── 4. TSC 是否恆定（所有計時的前提）──
-        bool invariantTsc = false;
-        if (X86Base.IsSupported)
-        {
-            uint maxExt = (uint)X86Base.CpuId(unchecked((int)0x80000000), 0).Eax;
-            if (maxExt >= 0x80000007)
-            {
-                uint edx = (uint)X86Base.CpuId(unchecked((int)0x80000007), 0).Edx;
-                invariantTsc = (edx & (1u << 8)) != 0;
-                rows.Add(new TrustRow("Invariant TSC（CPUID 0x80000007 EDX 位 8）", invariantTsc ? "是" : "否",
-                    invariantTsc ? "TSC 不隨頻率與 C 狀態變化：可當時間基準（頻率真相卡片即以此為前提）。"
-                                 : "TSC 會隨頻率漂移：任何以 TSC 換算時間的結果都不可信。"));
-            }
-            else
-            {
-                rows.Add(new TrustRow("Invariant TSC", "—（處理器未提供 CPUID 0x80000007）"));
-            }
-        }
+        // ── 4. CPUID恆定TSC宣告，缺葉／失敗保留未知 ──
+        bool? invariantTsc = FinalInventoryFactsService.ReadInvariantTsc();
+        rows.Add(BuildInvariantTscRow(invariantTsc));
 
         return (rows, PlatformTrustDecoder.Verdict(hyper, vbsStatus, invariantTsc));
     }
+
+    internal static TrustRow BuildInvariantTscRow(bool? declaration)
+        => new("Invariant TSC（CPUID 0x80000007 EDX 位 8）",
+            PlatformTrustDecoder.DescribeInvariantTsc(declaration));
 
     private static TrustRow ReadCodeIntegrity()
     {

@@ -76,11 +76,15 @@ public sealed class TimerFoundationService : ObservableObject
         rows.Add(ReadTimerResolutionRow(QueryTimerResolution));
 
         // Invariant TSC（CPUID 0x80000007 EDX bit 8）
-        bool invariant = CpuIdDecoder2.InvariantTscSupported();
-        rows.Add(new TimerFoundationRow("Invariant TSC", invariant ? "支援（頻率不隨 C-state 變動）" : "不支援（計時精度受限）", ""));
+        rows.Add(ReadInvariantTscRow());
 
         return rows;
     }
+
+    internal static TimerFoundationRow ReadInvariantTscRow(
+        Func<uint, (uint Eax, uint Edx)>? read = null)
+        => new("Invariant TSC", PlatformTrustDecoder.DescribeInvariantTsc(
+            FinalInventoryFactsService.ReadInvariantTsc(read)), "");
 
     private (string Source, string Note) QpcSource()
     {
@@ -139,9 +143,5 @@ public static class CpuIdDecoder2
 {
     /// <summary>leaf 0x80000007 EDX bit 8 ＝ Invariant TSC 支援。</summary>
     public static bool InvariantTscSupported()
-    {
-        if (!System.Runtime.Intrinsics.X86.X86Base.IsSupported) return false;
-        var r = System.Runtime.Intrinsics.X86.X86Base.CpuId(unchecked((int)0x80000007), 0);
-        return ((uint)r.Edx & 0x100) != 0;
-    }
+        => FinalInventoryFactsService.ReadInvariantTsc() == true;
 }

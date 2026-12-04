@@ -599,3 +599,12 @@ Table1-3／PDF29..30／印刷1-15..16：D.1 EBX是啟用狀態的壓縮格式大
 本版仍按PDF61／印刷1-47的偽碼使用2..62元件預算，公開DecodeXSaveComponent同樣拒絕預算外索引，不把D.0／D.1或負值當元件描述元。零大小跳過但不終止後續已宣告元件，XCR0有效上半字及低32位IA32_XSS合併後各子葉最多一次。這是本版範圍政策，不宣稱新架構永遠不會定義63。
 
 同一Table1-3的通用有效性註腳寫到32..63及D.1EDX，但D.1EDX又標保留，與2..62偽碼有差異。本批撤回「63／高XSS漏列必然是產品bug」的假說：XCR0位63與D.1非零EDX保留原始回報，顯示未作支援判定，不擴大原生查詢或列正常支援元件。原三參數DecodeXSaveExtras保留，新增四參數供正式collector傳遞原EDX。此差異須後續依適用架構／勘誤再裁定，不由測試合成值充當實機支援。
+
+
+## Invariant TSC宣告與時間源適用性（R804）
+
+Intel319433-063 Table1-3／PDF49／印刷1-35只定義80000007h EDX8的Invariant TSC宣告，不能由1認證跨核心同步、頻率換算或所有量測精度；0是未宣告，不保證TSC當下必然變速。Microsoft Acquiring high-resolution time stamps的Windows7+與FAQ說明：TSC不適用時Windows可為QPC選平台時間源；Invariant TSC仍可能有跨處理器同步或虛擬化遷移條件。不得由這個位元一概否定Stopwatch／QPC計時。
+
+CPUdecoder、PlatformTrust的該列／結尾及TimerFoundation的該列共用PlatformTrustDecoder.DescribeInvariantTsc(bool?)：true是CPUID自述且精度未驗，false是未宣告且不裁決QPC，null是未取得可用宣告，不把缺葉或讀錯當位0。Timer／Trust使用既有FinalInventoryFactsService的最大擴充葉守門nullable reader，無新硬體種類／重試；原bool helper維持相容，未取得仍false但內部畫面已改用nullable。
+
+本批沒有測漂移、睡眠、跨核時鐘或校準頻率，ordinal182／233不能因宣告文字修正算三源量證據完成。TimerFoundation的registry→QPC實際來源推論與PlatformTrust其他hypervisor／MSR原生結論尚未在本批修復，不能把共用TSC文字修正解讀成整頁可信度認證。

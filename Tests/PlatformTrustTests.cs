@@ -113,10 +113,11 @@ public class PlatformTrustTests
         => Assert.Contains("hypervisor 來自別處", PlatformTrustDecoder.Verdict(true, 0, true));
 
     [Fact]
-    public void 沒有恆定TSC時明說時間換算不可信()
+    public void 未宣告恆定TSC時不裁決所有時間換算()
     {
         string v = PlatformTrustDecoder.Verdict(false, 0, false);
-        Assert.Contains("沒有 Invariant TSC", v);
-        Assert.Contains("不可信", v);
+        Assert.Contains("未宣告支援 Invariant TSC", v);
+        Assert.Contains("QPC", v);
+        Assert.DoesNotContain("都不可信", v);
     }
 }
