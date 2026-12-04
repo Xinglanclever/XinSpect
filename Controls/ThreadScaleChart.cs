@@ -57,8 +57,15 @@ public sealed class ThreadScaleChart : FrameworkElement
         var copyPts = ExtractPoints(CopyData);
         var addPts = ExtractPoints(AddData);
         var triadPts = ExtractPoints(TriadData);
-        var allPts = readPts.Concat(copyPts).Concat(addPts).Concat(triadPts).ToList();
-        if (allPts.Count < 2) return;
+        var allPts = readPts.Concat(copyPts).Concat(addPts).Concat(triadPts).Where(IsUsable).ToList();
+        if (allPts.Count < 2)
+        {
+            var message = new FormattedText(LanguageService.T("有效量測點不足，無法繪製曲線。"), CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight, new Typeface("Microsoft JhengHei UI"), 12,
+                new SolidColorBrush(Color.FromRgb(0x9A, 0xA0, 0xAA)), VisualTreeHelper.GetDpi(this).PixelsPerDip);
+            dc.DrawText(message, new Point(12, 12));
+            return;
+        }
 
         const double ML = 58, MR = 12, MT = 10, MB = 26;
         double w = ActualWidth - ML - MR, h = ActualHeight - MT - MB;
@@ -68,8 +75,9 @@ public sealed class ThreadScaleChart : FrameworkElement
         int maxX = allPts.Max(p => p.Threads);
         double x1 = maxX + 0.5;
         double yMin = allPts.Min(p => p.Gbps) * 0.85;
-        double yMax = allPts.Max(p => p.Gbps) * 1.12;
-        if (yMax <= yMin) yMax = yMin + 1;
+        double top = allPts.Max(p => p.Gbps);
+        double yMax = top <= double.MaxValue / 1.12 ? top * 1.12 : top;
+        if (yMax <= yMin) yMin = 0;
 
         Point Map(int threads, double gbps) => new(
             ML + (threads - x0) / (x1 - x0) * w,
@@ -81,7 +89,7 @@ public sealed class ThreadScaleChart : FrameworkElement
         var textBrush = new SolidColorBrush(Color.FromRgb(0x9A, 0xA0, 0xAA)); textBrush.Freeze();
         var gridPen = new Pen(gridBrush, 1); gridPen.Freeze();
 
-        // X 軸刻度：每個整數核心數標一格
+        // X 軸刻度：每個已測執行緒數標一格，不當成實體核心數。
         var threadSet = allPts.Select(p => p.Threads).Distinct().OrderBy(t => t).ToList();
         foreach (int t in threadSet)
         {
@@ -95,23 +103,25 @@ public sealed class ThreadScaleChart : FrameworkElement
         // Y 軸刻度：四等分
         for (int i = 0; i <= 4; i++)
         {
-            double gbps = yMin + (yMax - yMin) * i / 4.0;
+            double fraction = i / 4.0;
+            double gbps = yMin * (1 - fraction) + yMax * fraction;
             double y = MT + (1 - i / 4.0) * h;
             dc.DrawLine(gridPen, new Point(ML, y), new Point(ML + w, y));
-            dc.DrawText(new FormattedText($"{gbps:0.0}", CultureInfo.InvariantCulture,
+            string tick = gbps < 0.05 || gbps >= 1e6 ? gbps.ToString("G3", CultureInfo.InvariantCulture) : gbps.ToString("0.0", CultureInfo.InvariantCulture);
+            dc.DrawText(new FormattedText(tick, CultureInfo.InvariantCulture,
                     FlowDirection.LeftToRight, typeface, 9, textBrush, dip),
                 new Point(6, y - 7));
         }
 
         // 飽和垂直線（紅色虛線）
         int sat = SaturationThread;
-        if (sat > 0)
+        if (sat > 0 && readPts.Any(p => IsUsable(p) && p.Threads == sat))
         {
             double sx = ML + (sat - x0) / (x1 - x0) * w;
             var satPen = new Pen(new SolidColorBrush(Color.FromArgb(0x66, 0xD0, 0x3B, 0x3B)), 1.0) { DashStyle = DashStyles.Dash };
             satPen.Freeze();
             dc.DrawLine(satPen, new Point(sx, MT), new Point(sx, MT + h));
-            var satLabel = new FormattedText(string.Format(CultureInfo.CurrentCulture, LanguageService.T("{0} 核飽和"), sat), CultureInfo.InvariantCulture,
+            var satLabel = new FormattedText(string.Format(CultureInfo.CurrentCulture, LanguageService.T("{0} 執行緒觀察到平台"), sat), CultureInfo.InvariantCulture,
                     FlowDirection.LeftToRight, typeface, 9, new SolidColorBrush(Color.FromArgb(0x99, 0xD0, 0x3B, 0x3B)), dip);
             dc.DrawText(satLabel, new Point(sx + 2, MT + 3));
         }
@@ -133,7 +143,7 @@ public sealed class ThreadScaleChart : FrameworkElement
     private static void DrawCurve(DrawingContext dc, List<(int Threads, double Gbps)> points, Color color,
                                   Func<int, double, Point> map)
     {
-        if (points.Count < 2) return;
+        if (points.Count == 0) return;
         var brush = new SolidColorBrush(color); brush.Freeze();
         var pen = new Pen(brush, 1.8); pen.Freeze();
         var dot = new SolidColorBrush(Colors.White); dot.Freeze();
@@ -145,15 +155,19 @@ public sealed class ThreadScaleChart : FrameworkElement
             bool first = true;
             foreach (var p in sorted)
             {
+                if (!IsUsable(p)) { first = true; continue; }
                 var pt = map(p.Threads, p.Gbps);
                 if (first) { g.BeginFigure(pt, false, false); first = false; }
                 else g.LineTo(pt, true, false);
             }
         }
         dc.DrawGeometry(null, pen, geo);
-        foreach (var p in sorted)
+        foreach (var p in sorted.Where(IsUsable))
             dc.DrawEllipse(dot, null, map(p.Threads, p.Gbps), 2, 2);
     }
+
+    private static bool IsUsable((int Threads, double Gbps) point)
+        => point.Threads > 0 && double.IsFinite(point.Gbps) && point.Gbps > 0;
 
     private static void DrawLegend(DrawingContext dc, string label, Color color,
                                    Typeface typeface, double dip, double x, double y, ref double ly)

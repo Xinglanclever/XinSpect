@@ -173,7 +173,7 @@ public static class MemBandwidthMath
     {
         var sorted = points.Where(p => p.Threads > 0 && double.IsFinite(p.Gbps) && p.Gbps > 0)
             .OrderBy(p => p.Threads).ToList();
-        if (sorted.Count < 2) return 0;
+        if (sorted.Count < 2 || sorted.Select(p => p.Threads).Distinct().Count() != sorted.Count) return 0;
         double prev = sorted[0].Gbps;
         for (int i = 1; i < sorted.Count; i++)
         {
@@ -216,7 +216,7 @@ public static class MemBandwidthMath
                          .Select(p => new ThreadScalePoint(p.Threads, p.Gbps))
                          .ToList();
         int sat = SaturationThreads(points);
-        foreach (var p in list) p.IsSaturation = p.Threads == sat;
+        foreach (var p in list) p.IsSaturation = sat > 0 && p.Threads == sat && double.IsFinite(p.Gbps) && p.Gbps > 0;
         return list;
     }
 
