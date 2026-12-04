@@ -29,4 +29,4 @@
 - clean-target04 執行 R785 定向範圍 **311/311**，0 failed、0 skipped；包含 58 個 `MemoryNativeContractTests`（先前 clean-target03 為 57），及 MemoryClean presentation、fact consumers、documentation 與 scanner wiring tests。這不是全倉庫 full-suite。TRX：`C:\Users\Administrator\XinSpect\work\u10000-20261201-night\evidence\memory-native-render-recovery-clean-target04\tests.trx`。clean-target03 原 310/310 TRX 與 target01/02 失敗／中斷證據原樣保留。
 - `python Tools/gen-docs-html.py --check` exit 0；scanner/ledger parity 測試通過，`PROBE-WIRING-DEBT.json` 仍有 119 個唯一身份；`git diff --check` exit 0。
 - 39 項固定輸入中只有本次核准的 `Services/MemoryService.cs`、`Tests/MemoryPoolServiceTests.cs` 與本輪記錄改變；README hash 不變。target03 原始像素失敗仍保留，clean-target03 三張狀態截圖及 clean-target04 presentation regression 是不同種類的證據。
-- R785 尚未交付／推送；待完成精確檔案核對後只提交本輪 14 個檔案。版本維持 3.36；不 release/tag；U1–1000 全域完成數仍未知。
+- R785 已由 `ae7b3dfdb80d4f96961f07704929b7e56f295e96` 快進推送到 `origin/main`；推送後 `ls-remote` SHA 與本地 HEAD 相同，工作樹乾淨。此 round note 記錄推送回執。版本維持 3.36；不 release/tag；U1–1000 全域完成數仍未知。
