@@ -616,3 +616,13 @@ TimerFoundation 的正式 Collect 使用 ReadQpcRows，保留 QueryPerformanceFr
 既有 kernel 登錄路徑的 useplatformclock／useplatformtick 各讀一次；缺值、非 DWORD、拒絕與讀取失敗分開，真正的 DWORD 0 保留，帶符號 int 以原 32 位元無符號值顯示。這兩個登錄值沒有核對 BCD 或生效的開機設定，不能認定實際 QPC 時間源。Microsoft BCDEdit /set 文件的 useplatformclock 要求平台計數器，沒有指定一定為 HPET；useplatformtick 禁止合成計時器，沒有指定 PM timer，更不能由它判定 QPC 硬體。兩選項均列為除錯用途，本頁不據此給調校／移除建議。
 
 來源列一律明示實際來源未核實；設定與 QPC 頻率都不能認證精度、跨核同步或所有量測適用性。未新增 BCD 查詢、registry／BCD 寫入、頻率校準或硬體命令。原 TimerFoundationRow／公開 API、QPC 列鍵及其他計時器／CPUID 讀取種類保留；頁面摘要與英文同步移除已能辨識硬體、要求來源或精度的過度宣稱。固定 ordinal232／233 仍缺實測 TSC 交叉、漂移與睡眠證據，不計新增 U 完成。
+
+## CPUID leaf4 算式與表示範圍（R806）
+
+Intel319433-063 Table1-3／PDF19／印刷1-5的ECX31:0是集合數減一；EBX的行長／分割／關聯也分別加一。正式共用DecodeCacheGeometry先以ulong計算ECX+1，能保留4294967296個集合；以UInt128計算容量，四個最大合法欄位的算術乘積為18446744073709551616（2^64）位元組。這是欄位數學上界，不宣稱任何實際CPU具備如此容量。
+
+CPU畫面保留完整集合數及寬容量，容量單位的既有小數格式仍是顯示四捨五入。公開RawCache八個uint positional欄位、建構／解構形狀保留；DecodeCacheRaw無法表示2^32集合時拋OverflowException，不把它改成0或null終止。RawCache.CapacityBytes及ToRow的舊long投影也檢查溢位，不讓外部建構的大值回繞成負數或貌似正常的正數。一般可表示資料沿用原行為。
+
+AdvancedSupplement快取摘要與LatencyCurve正式讀取都改用同一寬幾何。既有摘要／延遲模型容量為long，窄化明確檢查：摘要由原錯誤鏈回ReadError／null numeric，延遲比較丟棄整批宣稱，曲線原流程仍可在沒有CPUID宣稱下運行；不發布部分正常容量當完整結果。type0仍是終止，兩消費者維持原64子葉預算。
+
+本批不驗逐核親和性、64預算內是否遇終止、AMD葉選擇、L1含括性或整機／封裝總量。CpuIdVerifyFacts的局部描述元乘全域核心數推總量仍待另批，不能由這個算式修正認證它。固定ordinal205／341／342原ID不重編，不把純算式邊界通過計為完成共享域圖或硬體矩陣。

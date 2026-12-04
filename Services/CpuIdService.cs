@@ -366,16 +366,26 @@ public sealed class CpuIdService
 
         /// <summary>leaf 0x04 單一子葉 → 快取列；type 欄位為 0 表示子葉列舉終止（回 null）。</summary>
         public static CpuIdCacheRow? DecodeCacheSubleaf(uint eax, uint ebx, uint ecx, uint edx)
-            => DecodeCacheRaw(eax, ebx, ecx, edx)?.ToRow();
+            => DecodeCacheGeometry(eax, ebx, ecx, edx)?.ToRow();
 
-        /// <summary>原始解碼（供延遲曲線的「實測 vs 宣稱」配對）；type 為 0 表示終止。</summary>
+        /// <summary>相容的 uint 集合數投影；type 為 0 表示終止。無法表示 2^32 集合時明確拋 OverflowException。</summary>
         public static RawCache? DecodeCacheRaw(uint eax, uint ebx, uint ecx, uint edx)
+        {
+            var geometry = DecodeCacheGeometry(eax, ebx, ecx, edx);
+            if (geometry is not { } raw) return null;
+            return new RawCache(raw.Type, raw.Level, raw.SharedLogical, raw.Ways, raw.Partitions,
+                raw.LineBytes, checked((uint)raw.Sets), raw.EdxFlags);
+        }
+
+        // Intel 319433-063 Table 1-3, PDF19: add one to all 32 ECX bits before
+        // multiplying L*P*W*S. The largest architectural product is 2^64 bytes.
+        internal static CacheGeometry? DecodeCacheGeometry(uint eax, uint ebx, uint ecx, uint edx)
         {
             uint type = eax & 0x1F;
             if (type == 0) return null;
-            return new RawCache(
+            return new CacheGeometry(
                 type, (eax >> 5) & 0x7, ((eax >> 14) & 0xFFF) + 1,
-                ((ebx >> 22) & 0x3FF) + 1, ((ebx >> 12) & 0x3FF) + 1, (ebx & 0xFFF) + 1, ecx + 1, edx);
+                ((ebx >> 22) & 0x3FF) + 1, ((ebx >> 12) & 0x3FF) + 1, (ebx & 0xFFF) + 1, (ulong)ecx + 1, edx);
         }
 
         /// <summary>
@@ -390,7 +400,26 @@ public sealed class CpuIdService
             uint Type, uint Level, uint SharedLogical,
             uint Ways, uint Partitions, uint LineBytes, uint Sets, uint EdxFlags)
         {
-            public long CapacityBytes => (long)Ways * Partitions * LineBytes * Sets;
+            /// <summary>舊 long 容量投影；超出表示範圍時明確拋出，不回繞成正常數字。</summary>
+            public long CapacityBytes => checked((long)Ways * Partitions * LineBytes * Sets);
+
+            private CacheGeometry Geometry => new(Type, Level, SharedLogical, Ways, Partitions, LineBytes, Sets, EdxFlags);
+
+            public string LevelName => Geometry.LevelName;
+
+            public CpuIdCacheRow ToRow()
+            {
+                _ = CapacityBytes; // Retain the checked boundary of this legacy representation.
+                return Geometry.ToRow();
+            }
+        }
+
+        internal readonly record struct CacheGeometry(
+            uint Type, uint Level, uint SharedLogical,
+            uint Ways, uint Partitions, uint LineBytes, ulong Sets, uint EdxFlags)
+        {
+            public UInt128 CapacityBytes => checked((UInt128)Ways * Partitions * LineBytes * Sets);
+            public long CapacityBytes64 => checked((long)CapacityBytes);
 
             public string LevelName
             {
@@ -404,11 +433,11 @@ public sealed class CpuIdService
 
             public CpuIdCacheRow ToRow()
             {
-                long bytes = CapacityBytes;
+                UInt128 bytes = CapacityBytes;
                 string cap = bytes switch
                 {
-                    >= 1024 * 1024 => $"{bytes / (1024.0 * 1024.0):0.##} MB",
-                    >= 1024 => $"{bytes / 1024.0:0.#} KB",
+                    _ when bytes >= 1024 * 1024 => $"{(double)bytes / (1024.0 * 1024.0):0.##} MB",
+                    _ when bytes >= 1024 => $"{(double)bytes / 1024.0:0.#} KB",
                     _ => $"{bytes} B",
                 };
                 // 含括性只由 EDX 位 1 決定（1＝含括下層、0＝不含括）。位 0 講的是 WBINVD／INVD

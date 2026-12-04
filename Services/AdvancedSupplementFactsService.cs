@@ -146,13 +146,22 @@ public static class AdvancedSupplementFactsService
         if (!X86Base.IsSupported) return null;
         uint maxStd = (uint)X86Base.CpuId(0, 0).Eax;
         if (maxStd < 0x04) return null;
+        return ReadCacheSharing(sub =>
+        {
+            var r = X86Base.CpuId(0x04, (int)sub);
+            return new CpuIdResult((uint)r.Eax, (uint)r.Ebx, (uint)r.Ecx, (uint)r.Edx);
+        });
+    }
+
+    internal static IReadOnlyList<CacheShareRow> ReadCacheSharing(Func<uint, CpuIdResult> read)
+    {
         var rows = new List<CacheShareRow>();
         for (uint sub = 0; sub < 64; sub++)
         {
-            var r = X86Base.CpuId(0x04, (int)sub);
-            var raw = CpuIdService.Decoder.DecodeCacheRaw((uint)r.Eax, (uint)r.Ebx, (uint)r.Ecx, (uint)r.Edx);
+            var r = read(sub);
+            var raw = CpuIdService.Decoder.DecodeCacheGeometry(r.Eax, r.Ebx, r.Ecx, r.Edx);
             if (raw is null) break;
-            rows.Add(new CacheShareRow(raw.Value.LevelName, raw.Value.CapacityBytes, raw.Value.SharedLogical,
+            rows.Add(new CacheShareRow(raw.Value.LevelName, raw.Value.CapacityBytes64, raw.Value.SharedLogical,
                 (raw.Value.EdxFlags & 0x2) != 0));
         }
         return rows;

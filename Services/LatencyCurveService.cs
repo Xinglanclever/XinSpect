@@ -239,19 +239,28 @@ public sealed class LatencyCurveService : ObservableObject
     /// <summary>CPUID leaf 0x04 的宣稱快取（層級名＋容量）。</summary>
     private static List<(string Name, long Bytes)> ReadClaimedCaches()
     {
+        if (!X86Base.IsSupported) return [];
+        return ReadClaimedCaches(sub =>
+        {
+            var r = X86Base.CpuId(0x04, (int)sub);
+            return new CpuIdResult((uint)r.Eax, (uint)r.Ebx, (uint)r.Ecx, (uint)r.Edx);
+        });
+    }
+
+    internal static List<(string Name, long Bytes)> ReadClaimedCaches(Func<uint, CpuIdResult> read)
+    {
         var list = new List<(string, long)>();
-        if (!X86Base.IsSupported) return list;
         try
         {
             for (uint sub = 0; sub < 64; sub++)
             {
-                var r = X86Base.CpuId(0x04, (int)sub);
-                var raw = CpuIdService.Decoder.DecodeCacheRaw((uint)r.Eax, (uint)r.Ebx, (uint)r.Ecx, (uint)r.Edx);
+                var r = read(sub);
+                var raw = CpuIdService.Decoder.DecodeCacheGeometry(r.Eax, r.Ebx, r.Ecx, r.Edx);
                 if (raw is null) break;
-                list.Add((raw.Value.LevelName, raw.Value.CapacityBytes));
+                list.Add((raw.Value.LevelName, raw.Value.CapacityBytes64));
             }
         }
-        catch { /* CPUID 不可用時退回空清單，曲線照跑 */ }
+        catch { list.Clear(); /* Read/narrowing failure discards partial claims; curve may still run. */ }
         return list;
     }
 
