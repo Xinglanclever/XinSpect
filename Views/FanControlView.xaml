@@ -126,6 +126,8 @@
                         <Button Style="{StaticResource ToolButton}" Content="全部還原自動" Click="RestoreAll_Click"
                                 Margin="18,0,0,0" VerticalAlignment="Center"/>
                     </StackPanel>
+                    <TextBlock x:Name="ActionStatus" Margin="0,10,0,0" TextWrapping="Wrap" FontSize="12.5"
+                               Foreground="{DynamicResource SecondaryInkBrush}" AutomationProperties.LiveSetting="Polite"/>
                 </StackPanel>
             </Border>
 
@@ -210,6 +212,8 @@
                                     <Button Style="{StaticResource PrimaryButton}" Content="套用" Click="Apply_Click" Tag="{Binding Fan}"/>
                                     <Button Style="{StaticResource ToolButton}" Content="還原自動" Click="Restore_Click" Tag="{Binding Fan}" Margin="10,0,0,0"/>
                                 </StackPanel>
+                                <TextBlock Margin="0,6,0,0" Text="{Binding Fan.ControlError}" TextWrapping="Wrap"
+                                           FontSize="12.5" Foreground="{DynamicResource WarningBrush}" AutomationProperties.LiveSetting="Polite"/>
 
                                 <!-- 轉速曲線：啟用、溫度來源、遲滯、可拖動畫布 -->
                                 <Border Height="1" Background="{DynamicResource HairlineBrush}" Margin="0,16,0,0"/>

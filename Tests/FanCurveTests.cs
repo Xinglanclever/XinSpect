@@ -2,6 +2,13 @@ using System.IO;
 using System.Text.Json;
 using System.Reflection;
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Media;
+using System.Windows.Threading;
+using System.Windows.Automation;
 using LibreHardwareMonitor.Hardware;
 using Xunit;
 
@@ -342,6 +349,188 @@ public sealed class FanCurveControlRecoveryTests
         using var rig = new Fixture(); rig.Curve.Source = source; rig.Service.Tick(rig.Provider.Live);
         Assert.Equal(writes ? 1 : 0, rig.Control.Software.Count);
         if (!writes) Assert.True(double.IsNaN(rig.Curve.LiveTempC));
+    }
+
+    [Theory]
+    [InlineData(false, 20f)] [InlineData(true, 0f)]
+    public void ExplicitManualActionTransfersOwnershipOnlyAfterSuccessAndKeepsTheFloor(bool allowLow, float expected)
+    {
+        using var rig = new Fixture();
+        Assert.True(rig.Service.TryApplyManualFor(rig.Fan, 0, allowLow));
+        Assert.False(rig.Curve.Enabled); Assert.True(rig.Fan.IsManual); Assert.Equal(expected, Assert.Single(rig.Control.Software));
+        Assert.Equal(expected, rig.Fan.SetPoint); Assert.Contains("命令已送出", rig.Service.ActionStatusText);
+        rig.Service.Tick(null); rig.Service.DisableAll(); Assert.Equal(0, rig.Control.DefaultCalls);
+    }
+
+    [Theory]
+    [InlineData("gate")] [InlineData("range")] [InlineData("nonfinite")]
+    public void RejectedExplicitManualActionRestoresPreviouslyOwnedControlAndExplainsTheFailure(string state)
+    {
+        using var rig = new Fixture(); rig.Service.Tick(rig.Provider.Live);
+        if (state == "gate") rig.Settings.AdvancedDiagnosticsEnabled = false;
+        if (state == "range") rig.Control.Maximum = 10;
+        Assert.False(rig.Service.TryApplyManualFor(rig.Fan, state == "nonfinite" ? double.NaN : 60, false));
+        Assert.Single(rig.Control.Software); Assert.Equal(1, rig.Control.DefaultCalls); Assert.False(rig.Fan.IsManual);
+        Assert.False(rig.Curve.Enabled); Assert.Contains("重試", rig.Service.ActionStatusText);
+    }
+
+    [Fact]
+    public void PartialManualActionExceptionKeepsFailedRestorationForTheNextTick()
+    {
+        using var rig = new Fixture(); rig.Control.FailSoftware = true; rig.Control.FailDefault = true;
+        Assert.False(rig.Service.TryApplyManualFor(rig.Fan, 60, false));
+        Assert.Single(rig.Control.Software); Assert.Equal(1, rig.Control.DefaultCalls); Assert.False(rig.Fan.IsControlModeKnown);
+        Assert.Contains("IOException", rig.Service.ActionStatusText); Assert.Contains("未確認", rig.Service.ActionStatusText);
+        rig.Service.Tick(rig.Provider.Live); Assert.Equal(2, rig.Control.DefaultCalls); Assert.Single(rig.Control.Software);
+        rig.Control.FailDefault = false; rig.Service.Tick(null); Assert.Equal(3, rig.Control.DefaultCalls); Assert.False(rig.Fan.IsManual);
+    }
+
+    [Fact]
+    public void ExistingRestoreDebtMustRecoverBeforeAnotherExplicitManualCommand()
+    {
+        using var rig = new Fixture(); rig.Service.Tick(rig.Provider.Live); rig.Control.FailDefault = true;
+        rig.Service.Tick(null); Assert.Equal(1, rig.Control.DefaultCalls);
+        Assert.False(rig.Service.TryApplyManualFor(rig.Fan, 60, false));
+        Assert.Equal(2, rig.Control.DefaultCalls); Assert.Single(rig.Control.Software);
+        rig.Control.FailDefault = false; Assert.True(rig.Service.TryApplyManualFor(rig.Fan, 60, false));
+        Assert.Equal(3, rig.Control.DefaultCalls); Assert.Equal(2, rig.Control.Software.Count); Assert.True(rig.Fan.IsManual);
+        rig.Service.Tick(null); Assert.Equal(3, rig.Control.DefaultCalls);
+    }
+
+    [Fact]
+    public void ExplicitSingleRestoreRecordsFailureAndSupportsAnImmediateRetry()
+    {
+        using var rig = new Fixture(); rig.Control.FailDefault = true;
+        Assert.False(rig.Service.TryRestoreAutoFor(rig.Fan)); Assert.Equal(1, rig.Control.DefaultCalls);
+        Assert.Contains("失敗", rig.Service.ActionStatusText); Assert.False(rig.Curve.Enabled);
+        rig.Control.FailDefault = false; Assert.True(rig.Service.TryRestoreAutoFor(rig.Fan));
+        Assert.Equal(2, rig.Control.DefaultCalls); Assert.Contains("命令已送出", rig.Service.ActionStatusText);
+        Assert.False(rig.Fan.IsManual); Assert.True(rig.Fan.IsControlModeKnown);
+        rig.Service.Tick(null); Assert.Equal(2, rig.Control.DefaultCalls);
+    }
+
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public void RestoreAllAttemptsEveryAttachedFanOnceAndReportsPartialFailure(bool failSecond)
+    {
+        using var rig = new Fixture();
+        var native = DispatchProxy.Create<IControl, FanProxy>(); var other = (FanProxy)(object)native; other.FailDefault = failSecond;
+        var fan = new FanControlRow("Injected second", native, DispatchProxy.Create<ISensor, FanProxy>(), null, 1);
+        rig.Service.Attach([rig.Fan, fan]); rig.Settings.AdvancedDiagnosticsEnabled = false;
+        Assert.Equal(!failSecond, rig.Service.RestoreAllToAuto());
+        Assert.Equal(1, rig.Control.DefaultCalls); Assert.Equal(1, other.DefaultCalls);
+        Assert.Empty(rig.Control.Software); Assert.Empty(other.Software); Assert.All(rig.Service.Curves, c => Assert.False(c.Enabled));
+        if (failSecond) Assert.Contains("1 顆自動還原失敗", rig.Service.ActionStatusText);
+        other.FailDefault = false; rig.Service.Tick(null);
+        Assert.Equal(1, rig.Control.DefaultCalls); Assert.Equal(failSecond ? 2 : 1, other.DefaultCalls);
+    }
+
+    [Fact]
+    public void StaleActionCannotOperateOnADetachedUnownedFan()
+    {
+        using var rig = new Fixture(); rig.Service.Attach([]);
+        Assert.False(rig.Service.TryApplyManualFor(rig.Fan, 50, false)); Assert.False(rig.Service.TryRestoreAutoFor(rig.Fan));
+        Assert.Empty(rig.Control.Software); Assert.Equal(0, rig.Control.DefaultCalls); Assert.Contains("綁定已變更", rig.Service.ActionStatusText);
+    }
+
+    [Fact]
+    public void ExplicitActionsRejectReentryAndDoNotLoseTheOuterManualTransfer()
+    {
+        using var rig = new Fixture(); int calls = 0;
+        rig.Fan.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(FanControlRow.IsManual) || !rig.Fan.IsManual) return;
+            calls++; Assert.False(rig.Service.TryApplyManualFor(rig.Fan, 90, false));
+            Assert.False(rig.Service.TryRestoreAutoFor(rig.Fan)); Assert.False(rig.Service.RestoreAllToAuto());
+            rig.Service.Tick(rig.Provider.Live);
+        };
+        Assert.True(rig.Service.TryApplyManualFor(rig.Fan, 55, false));
+        Assert.Equal(1, calls); Assert.Equal(55f, Assert.Single(rig.Control.Software)); Assert.Equal(0, rig.Control.DefaultCalls);
+        rig.Service.Tick(null); Assert.True(rig.Fan.IsManual);
+    }
+
+    [Theory]
+    [InlineData("apply")] [InlineData("restore")] [InlineData("restore-all")] [InlineData("gate")]
+    public void ActualFanPageHandlersExposeFailuresAndAllowExplicitRecovery(string action) => OnFanSta(() =>
+    {
+        using var rig = new Fixture(); var page = new FanControlView(); page.BindControlService(rig.Service);
+        rig.Fan.SetPoint = 60; rig.Control.FailSoftware = action == "apply"; rig.Control.FailDefault = action is "apply" or "restore" or "restore-all";
+        if (action == "gate") rig.Settings.AdvancedDiagnosticsEnabled = false;
+        var button = new Button { Tag = rig.Fan };
+        string handler = action == "restore" ? "Restore_Click" : action == "restore-all" ? "RestoreAll_Click" : "Apply_Click";
+        InvokeFanHandler(page, handler, button);
+        var status = (TextBlock)page.FindName("ActionStatus");
+        Assert.Equal(rig.Service.ActionStatusText, status.Text); Assert.Contains(action == "gate" ? "未啟用" : "失敗", status.Text);
+        Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(status));
+        rig.Control.FailSoftware = false; rig.Control.FailDefault = false;
+        InvokeFanHandler(page, "Restore_Click", button);
+        Assert.Contains("命令已送出", status.Text); Assert.False(rig.Fan.IsManual); Assert.True(rig.Fan.IsControlModeKnown);
+        page.BindControlService(null);
+    });
+
+    [Fact]
+    public void ActualFanTemplateShowsTheBoundControlErrorNearItsActionButtons() => OnFanSta(() =>
+    {
+        using var rig = new Fixture(); var page = new FanControlView(); page.BindControlService(rig.Service);
+        var list = (ItemsControl)page.FindName("FanList");
+        var content = (FrameworkElement)list.ItemTemplate.LoadContent(); content.DataContext = rig.Curve;
+        var host = new Grid(); host.Resources.MergedDictionaries.Add(new ResourceDictionary
+        { Source = new Uri("pack://application:,,,/XinSpect;component/Themes/Theme.xaml") });
+        host.Children.Add(content); ArrangeFan(host);
+        var error = Assert.Single(FanDescendants(content).OfType<TextBlock>(), x => BindingOperations.GetBinding(x, TextBlock.TextProperty)?.Path?.Path == "Fan.ControlError");
+        Assert.Empty(error.Text); Assert.False(rig.Fan.ApplyManual(double.NaN)); ArrangeFan(host);
+        Assert.Equal(rig.Fan.ControlError, error.Text); Assert.Contains("有限", error.Text);
+        Assert.Equal(TextWrapping.Wrap, error.TextWrapping); Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(error));
+        Assert.True(rig.Service.TryRestoreAutoFor(rig.Fan)); ArrangeFan(host); Assert.Empty(error.Text);
+        page.BindControlService(null);
+    });
+
+    [Fact]
+    public void FanPageWithoutAControlServiceCannotFallThroughToNativeWrites() => OnFanSta(() =>
+    {
+        using var rig = new Fixture(); var page = new FanControlView(); var button = new Button { Tag = rig.Fan };
+        foreach (string handler in new[] { "Apply_Click", "Restore_Click", "RestoreAll_Click" }) InvokeFanHandler(page, handler, button);
+        Assert.Empty(rig.Control.Software); Assert.Equal(0, rig.Control.DefaultCalls);
+        Assert.Contains("尚未就緒", ((TextBlock)page.FindName("ActionStatus")).Text);
+    });
+
+    [Fact]
+    public void FanPageRebindingDetachesTheOldServicesStatusNotifications() => OnFanSta(() =>
+    {
+        using var first = new Fixture(); using var second = new Fixture(); var page = new FanControlView();
+        page.BindControlService(first.Service); page.BindControlService(second.Service);
+        Assert.True(first.Service.RestoreAllToAuto());
+        Assert.Empty(((TextBlock)page.FindName("ActionStatus")).Text);
+        Assert.True(second.Service.RestoreAllToAuto());
+        Assert.Equal(second.Service.ActionStatusText, ((TextBlock)page.FindName("ActionStatus")).Text);
+        page.BindControlService(null);
+    });
+
+    private static void InvokeFanHandler(FanControlView page, string method, Button button)
+        => typeof(FanControlView).GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(page, [button, new RoutedEventArgs()]);
+
+    private static IEnumerable<DependencyObject> FanDescendants(DependencyObject root)
+    {
+        yield return root;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+            foreach (var child in FanDescendants(VisualTreeHelper.GetChild(root, i))) yield return child;
+    }
+
+    private static void ArrangeFan(FrameworkElement root)
+    {
+        root.Measure(new Size(1400, 2000)); root.Arrange(new Rect(0, 0, 1400, 2000)); root.UpdateLayout();
+        var frame = new DispatcherFrame();
+        Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => frame.Continue = false));
+        Dispatcher.PushFrame(frame);
+    }
+
+    private static void OnFanSta(Action body)
+    {
+        Exception? error = null;
+        var thread = new Thread(() => { try { WpfEnv.Ensure(); body(); } catch (Exception ex) { error = ex; } }) { IsBackground = true };
+        thread.SetApartmentState(ApartmentState.STA); thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(30)), "Injected fan action/binding test exceeded30 seconds.");
+        if (error is not null) ExceptionDispatchInfo.Capture(error).Throw();
     }
 
     private sealed class Fixture : IDisposable

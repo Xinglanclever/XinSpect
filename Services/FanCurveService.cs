@@ -246,6 +246,7 @@ public sealed class FanCurveService : ObservableObject
     private readonly HashSet<FanControlRow> _owned = [];
     private readonly Dictionary<FanControlRow, string> _restoreFailures = [];
     private bool _ticking;
+    private int _actionDepth;
     private bool _loading;
 
     /// <summary>事件時間軸；設定後每次接管／交還都會留下一筆調校紀錄。</summary>
@@ -274,6 +275,14 @@ public sealed class FanCurveService : ObservableObject
     {
         get => _status;
         private set => SetProperty(ref _status, value);
+    }
+
+    private string _actionStatus = "";
+    /// <summary>最近一次明確控制操作的命令結果；失敗保留原因與還原提示。</summary>
+    public string ActionStatusText
+    {
+        get => _actionStatus;
+        private set => SetProperty(ref _actionStatus, value);
     }
 
     /// <summary>
@@ -334,7 +343,7 @@ public sealed class FanCurveService : ObservableObject
     public void Tick(SensorService? live)
     {
         // A notification during a control write may request another tick. Finish this one first.
-        if (_ticking) return;
+        if (_ticking || _actionDepth > 0) return;
         _ticking = true;
         try { TickCore(live); }
         finally { _ticking = false; }
@@ -535,6 +544,124 @@ public sealed class FanCurveService : ObservableObject
         _owned.Remove(fan);
         _restoreFailures.Remove(fan);
         Describe();
+    }
+
+    /// <summary>頁面手動接管：操作失敗時保留必要的自動還原追蹤。</summary>
+    public bool TryApplyManualFor(FanControlRow fan, double value, bool allowLow)
+    {
+        if (_actionDepth > 0 || _ticking) return false;
+        _actionDepth++;
+        try { return ApplyManualForCore(fan, value, allowLow); }
+        finally { _actionDepth--; }
+    }
+
+    private bool ApplyManualForCore(FanControlRow fan, double value, bool allowLow)
+    {
+        var curves = Curves.Where(c => ReferenceEquals(c.Fan, fan)).ToArray();
+        if (!_fans.Contains(fan) || curves.Length == 0)
+        {
+            ActionStatusText = "風扇綁定已變更，未執行；請重新選取目前風扇。";
+            return false;
+        }
+        foreach (var curve in curves) curve.Enabled = false;
+        if (_restoreFailures.ContainsKey(fan) && !TryRestoreAuto(fan, "手動接管前重試還原"))
+        {
+            Describe();
+            ActionStatusText = "先前自動還原仍未確認，未執行新的手動輸出。請重試「還原自動」。" + RestoreFailureText();
+            return false;
+        }
+        bool alreadyOwned = !_owned.Add(fan);
+        bool success;
+        string error;
+        try
+        {
+            if (!double.IsFinite(value)) success = fan.ApplyManual(value, allowLow ? 0 : 20);
+            else if (fan.TryGetManualRange(allowLow ? 0 : 20, out double min, out double max))
+            {
+                value = Math.Clamp(value, min, max);
+                success = fan.ApplyManual(value, allowLow ? 0 : 20);
+                if (success) fan.SetPoint = value;
+            }
+            else success = false;
+            error = fan.ControlError;
+            if (!success && !alreadyOwned) _owned.Remove(fan);
+        }
+        catch (Exception ex)
+        {
+            success = false;
+            error = $"手動輸出例外（{ex.GetType().Name}），可能已部分生效";
+        }
+        if (!success)
+        {
+            TryRestoreAuto(fan, "頁面手動接管失敗");
+            Describe();
+            ActionStatusText = error + (_owned.Contains(fan)
+                ? "；自動還原未確認，請重試「還原自動」。" + RestoreFailureText()
+                : "；未保留曲線接管。可檢查設定後重試或按「還原自動」。");
+            return false;
+        }
+        if (_restoreFailures.ContainsKey(fan) || !_fans.Contains(fan) || !HardwareOperationGate.CanWriteHardware
+            || !fan.IsControlModeKnown || !fan.IsManual)
+        {
+            TryRestoreAuto(fan, "手動輸出期間狀態或授權已變更");
+            Describe();
+            ActionStatusText = "手動輸出期間狀態或授權已變更，未確認保留手動模式。" + RestoreFailureText();
+            return false;
+        }
+        ReleaseFor(fan);
+        ActionStatusText = "手動輸出命令已送出，曲線已停用；風扇實際輸出請查看目前讀值。";
+        return true;
+    }
+
+    /// <summary>明確要求單顆還原，包括尚未由曲線接管的手動控制。</summary>
+    public bool TryRestoreAutoFor(FanControlRow fan)
+    {
+        if (_actionDepth > 0 || _ticking) return false;
+        _actionDepth++;
+        try { return RestoreAutoForCore(fan); }
+        finally { _actionDepth--; }
+    }
+
+    private bool RestoreAutoForCore(FanControlRow fan)
+    {
+        if (!_fans.Contains(fan) && !_owned.Contains(fan))
+        {
+            ActionStatusText = "風扇綁定已變更，未執行；請重新選取目前風扇。";
+            return false;
+        }
+        foreach (var curve in Curves.Where(c => ReferenceEquals(c.Fan, fan)).ToArray()) curve.Enabled = false;
+        _owned.Add(fan);
+        bool success = TryRestoreAuto(fan, "使用者要求單顆還原");
+        Describe();
+        ActionStatusText = success ? "自動還原命令已送出；BIOS實際控制狀態未獨立回讀。"
+            : "自動還原失敗，硬體狀態未確認；可重試「還原自動」。" + RestoreFailureText();
+        return success;
+    }
+
+    /// <summary>使用者明確要求全部還原：每顆只嘗試一次，失敗保留待後續恢復。</summary>
+    public bool RestoreAllToAuto()
+    {
+        if (_actionDepth > 0 || _ticking) return false;
+        _actionDepth++;
+        try { return RestoreAllToAutoCore(); }
+        finally { _actionDepth--; }
+    }
+
+    private bool RestoreAllToAutoCore()
+    {
+        foreach (var curve in Curves.ToArray()) curve.Enabled = false;
+        var fans = _fans.Concat(_owned).Distinct().ToArray();
+        int failed = 0;
+        foreach (var fan in fans)
+        {
+            _owned.Add(fan);
+            if (!TryRestoreAuto(fan, "使用者要求全部還原")) failed++;
+        }
+        Describe();
+        ActionStatusText = fans.Length == 0 ? "目前沒有可還原的風扇控制器。"
+            : failed == 0 ? $"已送出 {fans.Length} 顆風扇的自動還原命令；實際模式未獨立回讀。"
+            : $"已嘗試 {fans.Length} 顆風扇；{failed} 顆自動還原失敗，狀態未確認。可重試「全部還原自動」。" + RestoreFailureText();
+        return failed == 0;
     }
 
     /// <summary>全部停用並立刻交還主機板自動控制（離開程式與一鍵還原都走這裡）。</summary>

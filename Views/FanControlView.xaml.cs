@@ -30,12 +30,17 @@ public partial class FanControlView : UserControl
     private void Hook()
     {
         if (_vm is not null) _vm.PropertyChanged -= Vm_PropertyChanged;
-        if (_curves is not null) _curves.PropertyChanged -= Curves_PropertyChanged;
 
         _vm = DataContext as MainViewModel;
-        _curves = _vm?.FanCurves;
 
         if (_vm is not null) _vm.PropertyChanged += Vm_PropertyChanged;
+        BindControlService(_vm?.FanCurves);
+    }
+
+    internal void BindControlService(FanCurveService? curves)
+    {
+        if (_curves is not null) _curves.PropertyChanged -= Curves_PropertyChanged;
+        _curves = curves;
         if (_curves is not null) _curves.PropertyChanged += Curves_PropertyChanged;
         Sync();
     }
@@ -48,6 +53,7 @@ public partial class FanControlView : UserControl
     private void Curves_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(FanCurveService.StatusText)
+            or nameof(FanCurveService.ActionStatusText)
             or nameof(FanCurveService.HasCurves) or nameof(FanCurveService.AllowStop))
             Dispatcher.Invoke(Sync);
     }
@@ -68,6 +74,7 @@ public partial class FanControlView : UserControl
             CurveStatus.Text = _curves.StatusText;
             if (AllowStop.IsChecked != _curves.AllowStop) AllowStop.IsChecked = _curves.AllowStop;
         }
+        ActionStatus.Text = _curves?.ActionStatusText ?? "控制服務尚未就緒，未執行操作。";
 
         EmptyText.Text = live is null
             ? "感測器引擎尚未就緒，稍候將自動載入可控風扇……"
@@ -80,11 +87,8 @@ public partial class FanControlView : UserControl
     {
         if (sender is FrameworkElement { Tag: FanControlRow fan })
         {
-            _curves?.ReleaseFor(fan);
-            double floor = AllowLow.IsChecked == true ? fan.MinValue : Math.Max(fan.MinValue, 20);
-            double applied = Math.Max(fan.SetPoint, floor);
-            fan.SetPoint = applied;         // 讓滑桿反映實際套用值（被下限夾上時同步回彈）
-            fan.ApplyManual(applied);
+            _curves?.TryApplyManualFor(fan, fan.SetPoint, AllowLow.IsChecked == true);
+            Sync();
         }
     }
 
@@ -93,16 +97,16 @@ public partial class FanControlView : UserControl
     {
         if (sender is FrameworkElement { Tag: FanControlRow fan })
         {
-            _curves?.ReleaseFor(fan);
-            fan.RestoreAuto();
+            _curves?.TryRestoreAutoFor(fan);
+            Sync();
         }
     }
 
     // 全部風扇還原為 BIOS／自動控制（含停用所有曲線）。
     private void RestoreAll_Click(object sender, RoutedEventArgs e)
     {
-        try { _curves?.DisableAll(); } catch { /* 逐顆還原失敗不影響下一步 */ }
-        Live?.RestoreAllFansToAuto();
+        _curves?.RestoreAllToAuto();
+        Sync();
     }
 
     // 全部曲線套用同一樣板（Tag 為 0 靜音 / 1 均衡 / 2 效能）。
