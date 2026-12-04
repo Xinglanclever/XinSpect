@@ -646,3 +646,11 @@ LatencyCurveService 的原生快取讀取器在呼叫 leaf4 前先讀一次 CPUI
 Latency 與 AdvancedSupplement 的64子葉迴圈只有在預算內觀察到type0，才返回已觀察的清單。原64次呼叫上限不增加；因此本路徑可資格化最多63筆描述元加一筆終止。未見終止、型別4..31或level0不能當完整正常回報；Advanced沿既有ReadError／null numeric，Latency丟棄整批宣稱，仍可單獨呈現曲線推導邊界。部分讀取失敗或long窄化溢位的原行為保留。
 
 64是本庫的呼叫預算，並非規範對硬體快取實例數的上限。公開CacheShareProbe的caller-supplied清單仍維持0／64／65等既有發布契約，本批沒有拒絕已提供的64筆有效清單。新guard／終止回歸為managed注入證據，未執行真native量測或高負載。完成本次呼叫序列也不證明逐核／封裝／整機覆蓋，未固定親和性或新增AMD選葉；CPU卡片自己的16子葉迴圈仍另待核實。原ID／ordinal不重編，新增U完成宣稱0。
+
+## Hypervisor宣告與原生讀值界線（R809）
+
+PlatformTrust與Firmware兩個現有入口共用同一個有界CPUIDreader：非x86不讀，先查最大基本葉再讀leaf1，僅在ECX31=1時讀一次40000000h。存在宣告、未宣告與缺葉／失敗分開；簽章失敗保留已讀到的存在位。原始最大葉／ECX及簽章四暫存器保留為診斷證據，不以不可列印字元或ASCII替換字元發布廠商。
+
+CPUID存在位與Win32_DeviceGuard的VBS0／1／2／未知各自陳列；VBS2與存在位0同時出現時明列來源不一致，不推定原因。廠商簽章僅供診斷，不證明介面相容性、根分割區／客體角色或啟動原因。未宣告不認證裸機；宣告存在也不一概判所有MSR、PMU、TSC失真。逐項讀值仍需核對實際來源／介面及量測條件。InvariantTSC沿R804的三態與未認證同步／換算／精度界線。
+
+依Microsoft TLFS Feature and Interface Discovery（僅限符合該規格的x64介面）及Win32_DeviceGuard VirtualizationBasedSecurityStatus定義。原公開bool Verdict兩個overload保留，新增nullable宣告；原簽章名稱對照仍只用於顯示。此批是純解碼與共用reader注入驗證，不是VBS／WMI／MSR原生採集或主客矩陣認證；DeviceGuard陣列／未知旗標及其他虛擬化頁面的既有推論另待查核。

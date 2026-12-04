@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Text;
 
 namespace XinSpect;
@@ -6,17 +7,21 @@ namespace XinSpect;
 public static class PlatformTrustDecoder
 {
     /// <summary>把 CPUID 0x40000000 的 EBX/ECX/EDX 併回 12 位元組 ASCII 簽章。</summary>
-    [SpecRef("Intel SDM Vol.3，CPUID leaf 0x40000000：hypervisor 簽章字串在 EBX:ECX:EDX（僅在 leaf 1 ECX bit31＝1 時可讀）")]
+    [SpecRef("Microsoft TLFS Feature and Interface Discovery：CPUID1 ECX31宣告後讀40000000h EBX:ECX:EDX；vendor ID僅供診斷。本方法拒絕非可列印ASCII與內嵌NUL，原暫存器另保留")]
     public static string HypervisorSignature(uint ebx, uint ecx, uint edx)
     {
-        var bytes = new byte[12];
-        BitConverter.GetBytes(ebx).CopyTo(bytes, 0);
-        BitConverter.GetBytes(ecx).CopyTo(bytes, 4);
-        BitConverter.GetBytes(edx).CopyTo(bytes, 8);
-        return Encoding.ASCII.GetString(bytes).TrimEnd('\0', ' ');
+        Span<byte> bytes = stackalloc byte[12];
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes, ebx);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes[4..], ecx);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes[8..], edx);
+        int length = bytes.Length;
+        while (length > 0 && bytes[length - 1] is 0 or 0x20) length--;
+        foreach (byte value in bytes[..length])
+            if (value is < 0x20 or > 0x7E) return string.Empty;
+        return Encoding.ASCII.GetString(bytes[..length]);
     }
 
-    [SpecRef("常見 hypervisor 簽章對照（Intel SDM Vol.3 表 15-1 與各廠商文件）；本表僅收錄廣為記載者，未知簽章原樣回傳")]
+    [SpecRef("Microsoft TLFS Feature and Interface Discovery及各hypervisor診斷簽章；本表只是名稱對照，未知可列印簽章原樣回傳，不判定相容性或主客角色")]
     public static string HypervisorVendor(string signature) => signature switch
     {
         "Microsoft Hv" => "Microsoft Hyper-V",
@@ -119,28 +124,35 @@ public static class PlatformTrustDecoder
         null => "未取得可用的 Invariant TSC 宣告；未把缺值當作位 8＝0，不據此判定 QPC 或其他量測精度。"
     };
 
-    /// <summary>平台既有結論；TSC部分僅陳述CPUID宣告與限制。</summary>
-    [SpecRef("本專案方法學：只依據輸入事實陳述「讀值可不可信」，不對安全狀態下判決（V7 誠實契約 §12）")]
-    public static string Verdict(bool hypervisorPresent, uint? vbsStatus, bool invariantTsc)
-        => Verdict(hypervisorPresent, vbsStatus, (bool?)invariantTsc);
-
-    public static string Verdict(bool hypervisorPresent, uint? vbsStatus, bool? invariantTsc)
+    [SpecRef("Microsoft TLFS Feature and Interface Discovery：CPUID存在位與診斷簽章不認證各個MSR／PMU／TSC讀值；本專案來源範圍契約")]
+    public static string DescribeHypervisorDeclaration(bool? declaration) => declaration switch
     {
-        string tsc = DescribeInvariantTsc(invariantTsc);
+        true => "CPUID 宣告存在 hypervisor（leaf 1 ECX 位 31＝1）。",
+        false => "CPUID 未宣告存在 hypervisor（leaf 1 ECX 位 31＝0）；未據此證明裸機或原生讀值。",
+        null => "未取得可用的 hypervisor 宣告；不以缺值當作位 31＝0。"
+    };
 
-        if (!hypervisorPresent)
-            return "本機為裸機執行（CPUID 的 hypervisor 位為 0，VBS 未執行）："
-                 + "MSR、PMU 計數器與 TSC 皆由硬體直接回應，本程式的 MSR 類卡片為原生讀值。" + tsc;
+    [SpecRef("Microsoft TLFS Feature and Interface Discovery：vendor ID僅供診斷，介面識別才定義功能；CPUID／VBS不能單獨認證個別讀值")]
+    public static string DescribeHypervisorReadScope()
+        => "MSR、PMU 與 TSC 需逐項核對實際來源、虛擬化介面與量測條件；存在位、VBS 狀態或廠商簽章均不能單獨證明原生讀值或讀值失真。";
 
-        string vbs = vbsStatus switch
-        {
-            2 => "且 VBS 正在執行——Windows 本身是 Hyper-V 上的一個分割區",
-            1 => "但 VBS 只是「已設定未執行」，hypervisor 來自別處",
-            0 => "而 VBS 未啟用，hypervisor 來自別處（例如本機是虛擬機客體）",
-            _ => "，VBS 狀態讀不到",
-        };
-        return $"⚠ 偵測到 hypervisor{vbs}："
-             + "MSR 可能被攔截、遮罩或回傳虛擬值，PMU 計數可能不被轉送，TSC 可能被偏移或縮放。"
-             + "本程式的 MSR 類卡片（Top-down、頻率真相、RDT、MCA、安全位元）在此情況下只能當參考。" + tsc;
+    /// <summary>獨立保留CPUID、VBS與TSC輸入，不以宣告推定裸機、主客角色或讀值資格。</summary>
+    [SpecRef("Microsoft TLFS Feature and Interface Discovery；Win32_DeviceGuard VirtualizationBasedSecurityStatus；本專案來源範圍契約")]
+    public static string Verdict(bool hypervisorPresent, uint? vbsStatus, bool invariantTsc)
+        => Verdict((bool?)hypervisorPresent, vbsStatus, (bool?)invariantTsc);
+
+    [SpecRef("Microsoft TLFS Feature and Interface Discovery；Win32_DeviceGuard VBS三態；保留可空TSC宣告的舊介面並轉交共同判讀")]
+    public static string Verdict(bool hypervisorPresent, uint? vbsStatus, bool? invariantTsc)
+        => Verdict((bool?)hypervisorPresent, vbsStatus, invariantTsc);
+
+    [SpecRef("Microsoft TLFS Feature and Interface Discovery；Win32_DeviceGuard VBS三態；缺宣告不等於clear bit，不由三來源推定個別讀值原生性")]
+    public static string Verdict(bool? hypervisorPresent, uint? vbsStatus, bool? invariantTsc)
+    {
+        string disagreement = hypervisorPresent is false && vbsStatus == 2
+            ? "VBS 回報執行中，但 CPUID 未宣告存在 hypervisor；兩項來源不一致，未判定原因。" : "";
+        string warning = hypervisorPresent is true || disagreement.Length > 0 ? "⚠ " : "";
+        return warning + DescribeHypervisorDeclaration(hypervisorPresent)
+            + $"VBS 狀態：{DescribeVbsStatus(vbsStatus)}。" + disagreement
+            + DescribeHypervisorReadScope() + DescribeInvariantTsc(invariantTsc);
     }
 }

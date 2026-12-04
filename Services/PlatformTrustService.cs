@@ -14,18 +14,19 @@ public sealed class TrustRow
     public string Note { get; }
 }
 
+/// <summary>CPUID宣告與簽章分開保留；簽章失敗不得抹掉已讀到的存在位。</summary>
+internal sealed record HypervisorEvidence(bool? Declaration, string Detail, string? Signature, string SignatureDetail);
+
 /// <summary>
-/// 平台可信度：這台機器上「MSR／TSC／PMU 的讀值算不算原生」的資格說明。
-/// 若 VBS／HVCI 開啟，Windows 本身跑在 Hyper-V 之上，MSR 可能被攔截或回假值、TSC 可能被偏移，
-/// 那麼本程式所有 MSR 卡片（Top-down、頻率真相、RDT、MCA、安全位元）的可信度都要跟著打折——
-/// 這件事必須寫在使用者看得到的地方，而不是藏在程式碼註解裡。
+/// 平台宣告與讀值資格：CPUID、Win32_DeviceGuard及TSC宣告各自陳列。
+/// 存在位或VBS狀態不認證MSR／TSC／PMU原生性；實際來源與介面限制須逐項核對。
 /// </summary>
 /// <remarks>
 /// 資料來源：CPUID 0x1 ECX 位 31（hypervisor 存在）＋ 0x40000000 簽章（<b>只有在位 31 為 1 時才能讀</b>——
-/// 不支援的 CPUID 葉會回傳最大標準葉的內容，裸機上直接讀 0x40000000 會拿到 0x16 的值並解出假廠商字串）、
+/// 未宣告時不讀該葉，避免把不相符的回傳內容當作廠商簽章）、
 /// <c>Win32_DeviceGuard</c>（VBS／HVCI 的設定與執行狀態）、<c>NtQuerySystemInformation(103)</c>
 /// （核心程式碼完整性選項）、CPUID 0x80000007 EDX 位 8（Invariant TSC）。
-/// 誠實界線：只讀、不下「你安全／不安全」的結論，只回答「讀到的數字可不可信」。
+/// 誠實界線：只讀，保留來源宣告與缺值；不認證安全狀態、主客角色或全部讀值。
 /// </remarks>
 public sealed class PlatformTrustService : ObservableObject
 {
@@ -42,7 +43,7 @@ public sealed class PlatformTrustService : ObservableObject
     public string Status { get => _status; private set => SetProperty(ref _status, value); }
 
     private string _verdict = "—";
-    /// <summary>一句話結論：本機的 MSR／TSC／PMU 讀值是否為原生。</summary>
+    /// <summary>各項來源宣告與讀值資格的限制，不把缺值視為未宣告。</summary>
     public string Verdict { get => _verdict; private set => SetProperty(ref _verdict, value); }
 
     public ObservableCollection<TrustRow> Rows { get; } = [];
@@ -80,24 +81,8 @@ public sealed class PlatformTrustService : ObservableObject
         var rows = new List<TrustRow>();
 
         // ── 1. Hypervisor ──
-        bool hyper = false;
-        string signature = "";
-        if (X86Base.IsSupported)
-        {
-            hyper = ((uint)X86Base.CpuId(1, 0).Ecx & 0x8000_0000) != 0;
-            if (hyper)
-            {
-                var r = X86Base.CpuId(unchecked((int)0x40000000), 0);
-                signature = PlatformTrustDecoder.HypervisorSignature((uint)r.Ebx, (uint)r.Ecx, (uint)r.Edx);
-            }
-        }
-        rows.Add(new TrustRow("Hypervisor 存在位（CPUID 1 ECX 位 31）", hyper ? "是" : "否",
-            hyper ? "作業系統跑在某個 hypervisor 之上（含 Windows 自己開 VBS 的情況）。"
-                  : "沒有 hypervisor 介入：MSR 由硬體直接回應。"));
-        if (hyper)
-            rows.Add(new TrustRow("Hypervisor 簽章（CPUID 0x40000000）",
-                PlatformTrustDecoder.HypervisorVendor(signature),
-                $"原始簽章「{signature}」。"));
+        var hyper = ReadHypervisorEvidence();
+        rows.AddRange(BuildHypervisorRows(hyper));
 
         // ── 2. VBS／HVCI（Win32_DeviceGuard）──
         uint? vbsStatus = null;
@@ -115,11 +100,11 @@ public sealed class PlatformTrustService : ObservableObject
                 var available = ToUIntArray(m["AvailableSecurityProperties"]);
 
                 rows.Add(new TrustRow("VBS 狀態", PlatformTrustDecoder.DescribeVbsStatus(vbsStatus),
-                    "VBS 開啟時 Windows 本身是 Hyper-V 上的一個分割區。"));
+                    "VBS 狀態為 2 才表示回報執行中；0／1／未知與 CPUID 分開列示。"));
                 rows.Add(new TrustRow("已設定的安全服務", PlatformTrustDecoder.DescribeServices(configured),
                     "「已設定」是政策要求，不代表真的跑起來了。"));
                 rows.Add(new TrustRow("正在執行的安全服務", PlatformTrustDecoder.DescribeServices(running),
-                    "只有這一列成立才真的生效——HVCI 執行中會影響 MSR／PMU 的可信度。"));
+                    "Win32_DeviceGuard 的執行中服務自述；不據此認證所有 MSR／PMU 讀值。"));
                 rows.Add(new TrustRow("平台可用的安全屬性", PlatformTrustDecoder.DescribeProperties(available),
                     "硬體／韌體具備的條件，與是否啟用無關。"));
                 break;
@@ -139,7 +124,67 @@ public sealed class PlatformTrustService : ObservableObject
         bool? invariantTsc = FinalInventoryFactsService.ReadInvariantTsc();
         rows.Add(BuildInvariantTscRow(invariantTsc));
 
-        return (rows, PlatformTrustDecoder.Verdict(hyper, vbsStatus, invariantTsc));
+        return (rows, PlatformTrustDecoder.Verdict(hyper.Declaration, vbsStatus, invariantTsc));
+    }
+
+    internal static HypervisorEvidence ReadHypervisorEvidence()
+        => ReadHypervisorEvidence(X86Base.IsSupported, (leaf, subleaf) => X86Base.CpuId(leaf, subleaf));
+
+    internal static HypervisorEvidence ReadHypervisorEvidence(bool x86Supported,
+        Func<int, int, (int Eax, int Ebx, int Ecx, int Edx)> reader)
+    {
+        if (!x86Supported)
+            return new(null, "本平台不支援 x86 CPUID；未取得存在位。", null, "");
+
+        uint maximum;
+        try { maximum = (uint)reader(0, 0).Eax; }
+        catch (Exception ex)
+        {
+            return new(null, $"CPUID(0) 讀取失敗（{ex.GetType().Name}）。", null, "");
+        }
+        string maximumRaw = $"CPUID(0).EAX=0x{maximum:X8}.";
+        if (maximum < 1)
+            return new(null, "最大基本葉未涵蓋 leaf 1；未取得存在位。\n" + maximumRaw, null, "");
+
+        uint ecx;
+        try { ecx = (uint)reader(1, 0).Ecx; }
+        catch (Exception ex)
+        {
+            return new(null, $"CPUID(1) 讀取失敗（{ex.GetType().Name}）。\n" + maximumRaw, null, "");
+        }
+        string declarationRaw = maximumRaw + $" CPUID(1).ECX=0x{ecx:X8}.";
+        if ((ecx & 0x8000_0000) == 0) return new(false, declarationRaw, null, "");
+
+        try
+        {
+            var r = reader(0x40000000, 0);
+            string raw = $"CPUID(0x40000000): EAX=0x{(uint)r.Eax:X8}, EBX=0x{(uint)r.Ebx:X8}, ECX=0x{(uint)r.Ecx:X8}, EDX=0x{(uint)r.Edx:X8}.";
+            string signature = PlatformTrustDecoder.HypervisorSignature((uint)r.Ebx, (uint)r.Ecx, (uint)r.Edx);
+            return signature.Length == 0
+                ? new(true, declarationRaw, null, "簽章空白或格式不符；保留原始暫存器。\n" + raw)
+                : new(true, declarationRaw, signature, raw);
+        }
+        catch (Exception ex)
+        {
+            return new(true, declarationRaw, null, $"CPUID(0x40000000) 讀取失敗（{ex.GetType().Name}）。");
+        }
+    }
+
+    internal static List<TrustRow> BuildHypervisorRows(HypervisorEvidence evidence)
+    {
+        var rows = new List<TrustRow>
+        {
+            new("Hypervisor 存在位（CPUID 1 ECX 位 31）",
+                evidence.Declaration switch { true => "是（CPUID 自述）", false => "否（未宣告）", null => "—（未取得）" },
+                PlatformTrustDecoder.DescribeHypervisorDeclaration(evidence.Declaration) + "\n" + evidence.Detail)
+        };
+        if (evidence.Declaration is true)
+            rows.Add(new TrustRow("Hypervisor 簽章（CPUID 0x40000000）",
+                evidence.Signature is null ? "—（未取得可用簽章）" : PlatformTrustDecoder.HypervisorVendor(evidence.Signature),
+                "簽章僅供診斷；未核實介面、根分割區或客體角色。\n"
+                + (evidence.Signature is null ? "" : $"原始簽章「{evidence.Signature}」。\n") + evidence.SignatureDetail));
+        rows.Add(new TrustRow("讀值資格", PlatformTrustDecoder.DescribeHypervisorReadScope()));
+        return rows;
     }
 
     internal static TrustRow BuildInvariantTscRow(bool? declaration)

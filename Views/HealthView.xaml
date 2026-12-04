@@ -1,4 +1,4 @@
-﻿<UserControl x:Class="XinSpect.HealthView"
+<UserControl x:Class="XinSpect.HealthView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:XinSpect">
@@ -249,7 +249,7 @@
                                 VerticalAlignment="Center" Click="PlatformTrustRefresh_Click" IsEnabled="{Binding PlatformTrust.CanRefresh}"/>
                     </Grid>
                     <TextBlock Style="{StaticResource Subtitle}" Margin="0,2,0,8" TextWrapping="Wrap"
-                               Text="VBS／HVCI 開啟時 Windows 本身是 Hyper-V 上的一個分割區，MSR 可能被攔截或回傳虛擬值、PMU 計數可能不被轉送、TSC 可能被偏移。本程式所有 MSR 類卡片（Top-down、頻率真相、RDT、MCA、安全位元）的可信度都取決於這張卡片，所以先把資格條件講清楚。全部唯讀。"/>
+                               Text="分開列示 CPUID 的 hypervisor 宣告、診斷簽章、VBS 執行狀態與 Invariant TSC 宣告。未宣告或讀不到都不證明裸機；簽章不認證廠商介面或主客角色。MSR／PMU／TSC 的實際來源與量測限制須逐項核對。全部唯讀。"/>
                     <TextBlock Style="{StaticResource FieldValue}" Margin="0,0,0,8" TextWrapping="Wrap"
                                Foreground="{DynamicResource PrimaryInkBrush}" Text="{Binding PlatformTrust.Verdict}"/>
                     <ItemsControl ItemsSource="{Binding PlatformTrust.Rows}">

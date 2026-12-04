@@ -367,9 +367,9 @@ public class DecoderHardeningTests
         Assert.Equal("Credential Guard、記憶體完整性（HVCI）", PlatformTrustDecoder.DescribeServices([1, 2]));
         Assert.Equal("—（讀不到或為空）", PlatformTrustDecoder.DescribeProperties(null));
         Assert.Equal("—（讀不到或為空）", PlatformTrustDecoder.DescribeProperties([]));
-        Assert.Contains("只是「已設定未執行」", PlatformTrustDecoder.Verdict(true, 1, true));
-        Assert.Contains("VBS 狀態讀不到", PlatformTrustDecoder.Verdict(true, null, true));
-        Assert.Contains("沒有 Invariant TSC", PlatformTrustDecoder.Verdict(true, 2, false));
+        Assert.Contains("VBS 狀態：已啟用但未執行", PlatformTrustDecoder.Verdict(true, 1, true));
+        Assert.Contains("VBS 狀態：—（讀不到）", PlatformTrustDecoder.Verdict(true, null, true));
+        Assert.Contains("未宣告支援 Invariant TSC", PlatformTrustDecoder.Verdict(true, 2, false));
     }
 
     [Fact]

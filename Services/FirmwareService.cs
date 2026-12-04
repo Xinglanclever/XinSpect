@@ -15,7 +15,7 @@ public sealed class FirmwareRow
 
 /// <summary>
 /// 韌體與開機信任鏈：UEFI 變數直接讀取 Secure Boot 四態（SecureBoot／SetupMode／AuditMode／DeployedMode）
-/// 與開機項目數、Hypervisor 簽章偵測（VBS 開啟時 Windows 本身在 Hyper-V 之上，會影響所有 MSR 與計時的可信度——必須明說）、
+/// 與開機項目數、Hypervisor 宣告與診斷簽章（不據此認證 MSR／計時原生性）、
 /// 以及微碼修訂版（CPUID 觸發後自 IA32_BIOS_SIGN_ID 讀取）。
 /// </summary>
 /// <remarks>
@@ -150,41 +150,7 @@ public sealed class FirmwareService : ObservableObject
         var virt = new List<FirmwareRow>();
         var mc = new List<FirmwareRow>();
 
-        // Hypervisor：CPUID 0x1 ECX bit31 ＋ 0x40000000 簽章
-        bool hyper = false;
-        string signature = "";
-        if (System.Runtime.Intrinsics.X86.X86Base.IsSupported)
-        {
-            var r1 = System.Runtime.Intrinsics.X86.X86Base.CpuId(1, 0);
-            hyper = ((uint)r1.Ecx & 0x8000_0000) != 0;
-            if (hyper)
-            {
-                var r = System.Runtime.Intrinsics.X86.X86Base.CpuId(unchecked((int)0x40000000), 0);
-                signature = System.Text.Encoding.ASCII.GetString(BitConverter.GetBytes((uint)r.Ebx)
-                    .Concat(BitConverter.GetBytes((uint)r.Ecx))
-                    .Concat(BitConverter.GetBytes((uint)r.Edx)).ToArray()).TrimEnd('\0');
-            }
-        }
-        virt.Add(new FirmwareRow("Hypervisor 存在", hyper ? "是" : "否"));
-        if (hyper)
-        {
-            string vendor = signature switch
-            {
-                "Microsoft Hv" => "Microsoft Hyper-V",
-                "KVMKVMKVM" => "KVM",
-                "VMwareVMware" => "VMware",
-                "XenVMMXenVMM" => "Xen",
-                "VBoxVBoxVBox" => "VirtualBox",
-                "TCGTCGTCGTCG" => "TCG",
-                _ => signature,
-            };
-            virt.Add(new FirmwareRow("Hypervisor 簽章", vendor));
-            virt.Add(new FirmwareRow("⚠ 可信度提示", "VBS／HVCI 開啟時 Windows 本身跑在 Hyper-V 之上——MSR／TSC／PMU 的讀值可能被虛擬化攔截或改寫，對照時請留意。"));
-        }
-        else
-        {
-            virt.Add(new FirmwareRow("可信度", "偵測不到 Hypervisor：裸機執行，MSR／計時讀值為原生。"));
-        }
+        virt.AddRange(BuildHypervisorRows(PlatformTrustService.ReadHypervisorEvidence()));
 
         // 微碼修訂版：CPUID leaf 1 觸發後自 IA32_BIOS_SIGN_ID（0x8B）高 32 位讀取。
         // 走 WinRing0Bridge：2026-08-30 實測 PawnIO 的 IntelMsr 在本機對每個 MSR 都回報成功卻回 0，
@@ -212,4 +178,8 @@ public sealed class FirmwareService : ObservableObject
         }
         return (virt, mc);
     }
+
+    internal static List<FirmwareRow> BuildHypervisorRows(HypervisorEvidence evidence)
+        => PlatformTrustService.BuildHypervisorRows(evidence)
+            .Select(row => new FirmwareRow(row.Key, row.Value + (row.Note.Length == 0 ? "" : "\n" + row.Note))).ToList();
 }

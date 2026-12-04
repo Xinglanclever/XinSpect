@@ -90,27 +90,33 @@ public class PlatformTrustTests
     }
 
     [Fact]
-    public void 本機結論為裸機原生讀值()
+    public void 未宣告Hypervisor時不認證原生讀值()
     {
         // 本機實測：hypervisor 位 = 0、VBS 狀態 = 0、CPUID 0x80000007 EDX 位 8 = 1。
         string v = PlatformTrustDecoder.Verdict(false, 0, true);
-        Assert.Contains("裸機執行", v);
-        Assert.Contains("原生讀值", v);
+        Assert.Contains("未宣告存在 hypervisor", v);
+        Assert.Contains("逐項核對", v);
+        Assert.DoesNotContain("卡片為原生讀值", v);
         Assert.DoesNotContain("⚠", v);
     }
 
     [Fact]
-    public void 有hypervisor時明說MSR只能當參考()
+    public void 有hypervisor時保留來源限制而不概括讀值資格()
     {
         string v = PlatformTrustDecoder.Verdict(true, 2, true);
         Assert.Contains("⚠", v);
-        Assert.Contains("Hyper-V 上的一個分割區", v);
-        Assert.Contains("只能當參考", v);
+        Assert.Contains("CPUID 宣告存在 hypervisor", v);
+        Assert.Contains("VBS 狀態：已啟用並正在執行", v);
+        Assert.Contains("逐項核對", v);
     }
 
     [Fact]
-    public void 有hypervisor但VBS未啟用時歸因於別處()
-        => Assert.Contains("hypervisor 來自別處", PlatformTrustDecoder.Verdict(true, 0, true));
+    public void 有hypervisor但VBS未啟用時不歸因於別處()
+    {
+        string verdict = PlatformTrustDecoder.Verdict(true, 0, true);
+        Assert.Contains("VBS 狀態：未啟用", verdict);
+        Assert.DoesNotContain("hypervisor 來自別處", verdict);
+    }
 
     [Fact]
     public void 未宣告恆定TSC時不裁決所有時間換算()
