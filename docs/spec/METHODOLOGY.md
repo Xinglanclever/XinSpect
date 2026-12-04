@@ -549,3 +549,11 @@ UefiFvFile 的 SectionWalkStatus 預設 Unknown；解析器對已提供檔案的
 Complete 只限已提供檔案的頂層 stream，不保證全映像 FV 掃描完整或嵌套內容已驗證。沿用原 positional constructor，不把 legacy 缺 metadata 自動升為成功；沒有新增硬體 I/O 或更改風險閘門。
 
 FFS 容器另有 FileWalkComplete／FileStopReason，legacy 為未知；HEADER_INVALID 不等於自由空間，不恢復掃描未確認suffix。依polarity確認完整抹除尾段才標自然完成；不足基本表頭的非抹除尾段記停止，不能支持零PE或完整零缺口。共用覆蓋描述有界，為Unknown理由的512字元匯出契約保留預算。
+
+## CPUID頻率欄位與TSC比值（R799）
+
+Intel319433-063 Table1-3、印刷頁1-22（PDF第36頁）定義：leaf0x16 EAX／EBX／ECX各只取15:0，為回報的基準／最大／匯流排MHz，零表示該欄不支援；不能由缺基準值抹除另外兩個可用欄位，31:16保留位也不能混入MHz。這些是規格宣告，不是實際運行頻率，未用來校準其他計數器或判實測準確性。
+
+leaf0x15是TSC／core crystal clock比值，TSC Hz＝ECX Hz × EBX/EAX；core crystal可能與reference／bus／core clock不同。來源晶振或比值缺少時不計算，不假設100MHz、型號晶振或從0x16補猜。有效極小正Hz不格式化成0.0MHz；顯示TSC量別、原始比值與回報晶振基礎，並明說非核心／BCLK實測。
+
+目前CPU卡片把兩個受支援葉位各讀一次並分列，0x16存在不遮蔽0x15，缺值與不同量分開；欄位支援以最大基本葉界線守門。沒有新增MSR／校準／高負載，沒有逐核親和性或虛擬化誠實性認證。原CPUID快取描述元對全域OS核心的總量範圍疑點仍另待核實，不算本批已修復。

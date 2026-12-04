@@ -1,5 +1,6 @@
 ﻿using System.Collections.ObjectModel;
 using System.Numerics;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics.X86;
 
@@ -51,7 +52,7 @@ public sealed class CpuIdInfoRow
 /// <summary>
 /// CPUID 晶片直讀：以 .NET 內建的 <see cref="X86Base.CpuId"/> 直接問矽晶片——
 /// 不需要 native code、驅動或管理員權限。展開快取幾何（leaf 0x04 子葉）、指令集位元、
-/// 標稱頻率（0x15／0x16）、擴充拓樸（0x0B／0x1F）、混合架構標記（0x1A）與位址位元（0x80000008）。
+/// 宣告頻率（0x16）與TSC比值（0x15）、擴充拓樸（0x0B／0x1F）、混合架構標記（0x1A）與位址位元（0x80000008）。
 /// </summary>
 /// <remarks>誠實界線：讀不到的葉位一律顯示「—（未實作）」——超出 CPUID 最大葉位就絕不讀取，
 /// 因為超出範圍的葉會回傳無意義值或最後一個有效葉的內容。解碼函式全為純函式（見 <see cref="Decoder"/>）。</remarks>
@@ -140,20 +141,13 @@ public sealed class CpuIdService
             }
         }
 
-        // 標稱頻率
-        string freq = "—";
-        if (maxStd >= 0x16)
+        // 0x16 的處理器／匯流排欄位與0x15的TSC比值分列，互不充當缺值替身。
+        FrequencyText = ReadFrequencyText(maxStd, leaf =>
         {
-            var r = X86Base.CpuId(0x16, 0);
-            freq = Decoder.DecodeFreq16((uint)r.Eax, (uint)r.Ebx, (uint)r.Ecx);
-        }
-        else if (maxStd >= 0x15)
-        {
-            var r = X86Base.CpuId(0x15, 0);
-            freq = Decoder.DecodeFreq15((uint)r.Eax, (uint)r.Ebx, (uint)r.Ecx);
-        }
-        FrequencyText = freq;
-        Info.Add(new CpuIdInfoRow("標稱頻率（0x16／0x15）", freq));
+            var r = X86Base.CpuId((int)leaf, 0);
+            return new CpuIdResult((uint)r.Eax, (uint)r.Ebx, (uint)r.Ecx, (uint)r.Edx);
+        });
+        Info.Add(new CpuIdInfoRow("頻率欄位（0x16／0x15）", FrequencyText));
 
         // 位址位元
         if (maxExt >= 0x80000008)
@@ -251,6 +245,22 @@ public sealed class CpuIdService
             if ((v & (1u << bit)) != 0)
                 Features.Add(new CpuIdFeatureChip(name, $"0x{realLeaf:X}/{sub} {(reg switch { 0 => "EAX", 1 => "EBX", 2 => "ECX", _ => "EDX" })}.{bit}"));
         }
+    }
+
+    internal static string ReadFrequencyText(uint maxLeaf, Func<uint, CpuIdResult> read)
+    {
+        var rows = new List<string>();
+        if (maxLeaf >= 0x16)
+        {
+            var r = read(0x16);
+            rows.Add($"CPUID 0x16 處理器／匯流排宣告頻率：{Decoder.DecodeFreq16(r.Eax, r.Ebx, r.Ecx)}");
+        }
+        if (maxLeaf >= 0x15)
+        {
+            var r = read(0x15);
+            rows.Add($"CPUID 0x15 TSC 頻率：{Decoder.DecodeFreq15(r.Eax, r.Ebx, r.Ecx)}");
+        }
+        return rows.Count > 0 ? string.Join(Environment.NewLine, rows) : "—（0x15／0x16 葉位未提供）";
     }
 
     [DllImport("kernel32.dll", SetLastError = true)]
@@ -369,19 +379,23 @@ public sealed class CpuIdService
         /// <summary>leaf 0x16：base／max／bus MHz（廠商標稱值）。</summary>
         public static string DecodeFreq16(uint eax, uint ebx, uint ecx)
         {
-            if (eax == 0) return "—";
-            string s = $"基準 {eax} MHz";
-            if (ebx > 0) s += $" ・ 最大 {ebx} MHz";
-            if (ecx > 0) s += $" ・ 匯流排 {ecx} MHz";
-            return s;
+            uint basis = eax & 0xFFFF, maximum = ebx & 0xFFFF, bus = ecx & 0xFFFF;
+            var fields = new List<string>();
+            if (basis > 0) fields.Add($"基準 {basis} MHz");
+            if (maximum > 0) fields.Add($"最大 {maximum} MHz");
+            if (bus > 0) fields.Add($"匯流排 {bus} MHz");
+            return fields.Count > 0 ? string.Join(" ・ ", fields) : "—";
         }
 
-        /// <summary>leaf 0x15：ECX(晶振 Hz) × EBX/EAX(TSC/核心 比值)＝標稱核心頻率。</summary>
+        /// <summary>leaf 0x15：ECX(回報晶振 Hz) × EBX/EAX＝TSC頻率；不是核心或BCLK實測。</summary>
         public static string DecodeFreq15(uint eax, uint ebx, uint ecx)
         {
             if (eax == 0 || ebx == 0 || ecx == 0) return "—";
             double hz = (double)ecx * ebx / eax;
-            return hz >= 1e9 ? $"{hz / 1e9:0.000} GHz（由 TSC 比值推得）" : $"{hz / 1e6:0.0} MHz（由 TSC 比值推得）";
+            string frequency = hz >= 1e9 ? (hz / 1e9).ToString("0.000", CultureInfo.InvariantCulture) + " GHz"
+                : hz >= 1e6 ? (hz / 1e6).ToString("0.0", CultureInfo.InvariantCulture) + " MHz"
+                : hz.ToString(hz < 0.05 ? "G6" : "0.###", CultureInfo.InvariantCulture) + " Hz";
+            return $"TSC {frequency}（晶振 {ecx:N0} Hz × {ebx}/{eax}；非核心／BCLK 實測）";
         }
 
         /// <summary>leaf 0x80000008 EAX：低 8 位實體位址位元、次 8 位虛擬位址位元。</summary>

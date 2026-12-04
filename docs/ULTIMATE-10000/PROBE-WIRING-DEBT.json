@@ -160,6 +160,14 @@
     "Reason": "預設 lambda 回常數；尚須逐案追查生產呼叫端是否供應實際輸入及六態。不是已完成能力或核准豁免。"
   },
   {
+    "File": "Services/CpuIdService.cs",
+    "Member": "CpuIdService.ReadFrequencyText",
+    "Rule": "constant-reader-branch",
+    "Fingerprint": "80a8a128beac7a87bd618ffb099db90de2a7a51335c32959f493328fff0be603",
+    "Status": "by-design",
+    "Reason": "R799 ReadFrequencyText僅在maxLeaf<0x15、兩個頻率葉皆未提供時返回固定缺葉文字，不回傳零MHz或成功量測。生產CpuIdService傳入真X86Base.CpuId(leaf,0)，受支援0x16與0x15各一次讀取後分列不同量；公開decoder及六個注入選葉案例保留有效值／缺值與量別。此為顯示缺證據分支的語法命中，不是常數硬體探針；未宣稱真實硬體頻率精度、逐核或虛擬化驗證。"
+  },
+  {
     "File": "Services/DataSecurityDeepFactsService.cs",
     "Member": "DataSecurityDeepFactsService.CertUpdateFact",
     "Rule": "constant-default-probe",
