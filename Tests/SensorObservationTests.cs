@@ -2997,6 +2997,141 @@ public sealed class SensorObservationTests
         Assert.All(required, name => Assert.Contains(name, notified)); Assert.Equal("—", provider.Live.CpuLoadText);
     }
 
+    [Fact]
+    public void CpuElectricalPresentationWaitsForPublicationAndKeepsReportedPowerUnconfirmed()
+    {
+        using var provider = new ElectricalPresentationProvider();
+        provider.Power = 200; provider.Voltage = 1.5f; provider.Bus = 110; provider.Vrm = 80; provider.Live.Poll();
+        int reads = provider.ValueReads;
+        Assert.Equal(90, provider.Live.CpuPackagePowerSensorW); Assert.Equal("90 W（未驗證）", provider.Live.CpuPackagePowerSensorText);
+        Assert.Equal(1.25, provider.Live.CpuVoltage); Assert.Equal("1.25 V", provider.Live.CpuVoltText);
+        Assert.Equal("100 MHz", provider.Live.CpuBusText); Assert.Equal(50, provider.Live.VrmTempC);
+        Assert.Null(provider.Live.CpuPowerW); Assert.Equal("—", provider.Live.CpuPowerText);
+        Assert.Contains("來源內部更新時間未知", provider.Live.CpuPowerStateText); Assert.Contains("未綁定此感測器／插槽", provider.Live.CpuPowerStateText);
+        Assert.Equal(reads, provider.ValueReads); Assert.False(RaplEnergyGate.IsProbing);
+        provider.Live.PublishSensorObservations();
+        Assert.Equal(200, provider.Live.CpuPackagePowerSensorW); Assert.Equal("200 W（未驗證）", provider.Live.CpuPackagePowerSensorText);
+        Assert.Equal(1.5, provider.Live.CpuVoltage); Assert.Equal("110 MHz", provider.Live.CpuBusText); Assert.Equal(80, provider.Live.VrmTempC);
+        var power = Assert.Single(provider.Live.CurrentSensorFrame.Readings, r => r.Name == "CPU Package");
+        Assert.Equal(FactAvailability.Unknown, power.Availability); Assert.Equal(200, power.Value); Assert.False(power.IsUsable);
+        Assert.Null(provider.Live.CpuPowerW); Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData("failed")]
+    [InlineData("stale")]
+    [InlineData("future")]
+    [InlineData("disposed")]
+    [InlineData("multiple-devices")]
+    [InlineData("missing-id")]
+    [InlineData("duplicate-id")]
+    [InlineData("ambiguous-role")]
+    public void CpuElectricalPresentationRejectsStaleFailedOrAmbiguousReports(string state)
+    {
+        using var provider = new ElectricalPresentationProvider(state);
+        if (state == "failed") { provider.Fail = true; Assert.Throws<InvalidOperationException>(provider.Live.Poll); provider.Live.PublishSensorObservations(); }
+        if (state == "stale") provider.Now += Stopwatch.Frequency * 31;
+        if (state == "future") provider.Now--;
+        if (state == "disposed") provider.Live.Dispose();
+        int reads = provider.ValueReads;
+        Assert.Null(provider.Live.CpuPackagePowerSensorW); Assert.Equal("—", provider.Live.CpuPackagePowerSensorText);
+        Assert.Null(provider.Live.CpuVoltage); Assert.Equal("—", provider.Live.CpuVoltText); Assert.Equal("—", provider.Live.CpuBusText);
+        Assert.Null(provider.Live.CpuPowerW); Assert.Equal("—", provider.Live.CpuPowerText);
+        Assert.Equal(state == "multiple-devices" ? (double?)50 : null, provider.Live.VrmTempC);
+        Assert.Contains("不採用舊快取", provider.Live.CpuPowerStateText); Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData("power", null)]
+    [InlineData("power", 0f)]
+    [InlineData("power", -1f)]
+    [InlineData("power", float.NaN)]
+    [InlineData("power", float.PositiveInfinity)]
+    [InlineData("power", 2001f)]
+    [InlineData("voltage", null)]
+    [InlineData("voltage", float.NaN)]
+    [InlineData("voltage", 25f)]
+    [InlineData("bus", 0f)]
+    [InlineData("bus", float.NaN)]
+    [InlineData("bus", 12001f)]
+    [InlineData("vrm", 0f)]
+    [InlineData("vrm", float.NaN)]
+    [InlineData("vrm", 131f)]
+    public void CpuElectricalPresentationInvalidFieldsDoNotEraseIndependentObservations(string role, float? value)
+    {
+        using var provider = new ElectricalPresentationProvider();
+        if (role == "power") provider.Power = value; else if (role == "voltage") provider.Voltage = value;
+        else if (role == "bus") provider.Bus = value; else provider.Vrm = value;
+        provider.Live.Refresh(); int reads = provider.ValueReads;
+        Assert.Equal(role == "power" ? null : (double?)90, provider.Live.CpuPackagePowerSensorW);
+        Assert.Equal(role == "power" ? "—" : "90 W（未驗證）", provider.Live.CpuPackagePowerSensorText);
+        Assert.Equal(role == "voltage" ? null : (double?)1.25, provider.Live.CpuVoltage);
+        Assert.Equal(role == "voltage" ? "—" : "1.25 V", provider.Live.CpuVoltText);
+        Assert.Equal(role == "bus" ? "—" : "100 MHz", provider.Live.CpuBusText);
+        Assert.Equal(role == "vrm" ? null : (double?)50, provider.Live.VrmTempC);
+        Assert.Null(provider.Live.CpuPowerW); Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData(RaplGateVerdict.Unknown)]
+    [InlineData(RaplGateVerdict.Trusted)]
+    [InlineData(RaplGateVerdict.NotResponding)]
+    [InlineData(RaplGateVerdict.NoCounter)]
+    public void UnboundGlobalRaplVerdictCannotApproveOrRejectASpecificSensorReport(RaplGateVerdict verdict)
+    {
+        Assert.Equal("90 W（未驗證）", SensorService.FormatCpuPackagePowerSensorText(90, verdict));
+        Assert.Equal("—", SensorService.FormatCpuPackagePowerSensorText(double.NaN, verdict));
+        Assert.Equal("—", SensorService.FormatCpuPackagePowerSensorText(double.PositiveInfinity, verdict));
+        Assert.Equal("—", SensorService.FormatCpuPackagePowerSensorText(null, verdict));
+        Assert.False(RaplEnergyGate.IsProbing);
+    }
+
+    [Fact]
+    public void CpuElectricalPresentationNotifiesFailuresExpiryAndConfirmedRecovery()
+    {
+        using var provider = new ElectricalPresentationProvider(); var notified = new HashSet<string>();
+        provider.Live.PropertyChanged += (_, e) => { if (e.PropertyName is not null) notified.Add(e.PropertyName); };
+        string[] required = ["CpuPackagePowerSensorW", "CpuPackagePowerSensorText", "CpuPowerText", "CpuPowerStateText",
+            "CpuVoltage", "CpuVoltText", "CpuBusText", "CpuPowerW", "VrmTempC"];
+        provider.Fail = true; Assert.Throws<InvalidOperationException>(provider.Live.Poll); provider.Live.PublishSensorObservations();
+        Assert.All(required, name => Assert.Contains(name, notified)); Assert.Equal("—", provider.Live.CpuPackagePowerSensorText);
+        notified.Clear(); provider.Fail = false; provider.Live.Refresh();
+        Assert.All(required, name => Assert.Contains(name, notified)); Assert.Equal("90 W（未驗證）", provider.Live.CpuPackagePowerSensorText);
+        notified.Clear(); provider.Now += Stopwatch.Frequency * 31; provider.Live.PublishSensorObservations();
+        Assert.All(required, name => Assert.Contains(name, notified)); Assert.Equal("—", provider.Live.CpuBusText);
+    }
+
+    public sealed class ElectricalPresentationProvider : IDisposable
+    {
+        public float? Power = 90, Voltage = 1.25f, Bus = 100, Vrm = 50;
+        public long Now = Stopwatch.Frequency * 10;
+        public bool Fail;
+        public int ValueReads;
+        public SensorService Live { get; }
+        public ElectricalPresentationProvider(string variant = "")
+        {
+            ISensor Sensor(string device, string name, SensorType type, int index, Func<float?> get)
+                => TestSensor(name, type, variant == "missing-id" ? null : new Identifier(device, type.ToString(), index.ToString()),
+                    () => { ValueReads++; return get(); });
+            ISensor[] Sensors(string device, params (string Name, SensorType Type, Func<float?> Get)[] fields)
+            {
+                var sensors = fields.Select((f, i) => Sensor(device, f.Name, f.Type, i, f.Get)).ToList();
+                if (variant == "duplicate-id") sensors.AddRange(sensors.ToArray());
+                if (variant == "ambiguous-role") sensors.AddRange(fields.Select((f, i) => Sensor(device, f.Name, f.Type, i + 100, f.Get)));
+                return sensors.ToArray();
+            }
+            void Update() { if (Fail) throw new InvalidOperationException("Injected electrical presentation poll failure"); }
+            IHardware Cpu(int index) => TestHardware(new Identifier("intelcpu", index.ToString()), "CPU",
+                Sensors("cpu" + index, ("CPU Package", SensorType.Power, () => Power),
+                    ("CPU Core", SensorType.Voltage, () => Voltage), ("Bus Speed", SensorType.Clock, () => Bus)), Update, HardwareType.Cpu);
+            var devices = new List<IHardware> { Cpu(0), TestHardware(new Identifier("board", "0"), "Board",
+                Sensors("board0", ("VRM", SensorType.Temperature, () => Vrm)), Update, HardwareType.Motherboard) };
+            if (variant == "multiple-devices") devices.Add(Cpu(1));
+            Live = new SensorService(TestComputer(devices.ToArray()), () => { }, () => { }, () => Now);
+        }
+        public void Dispose() => Live.Dispose();
+    }
+
     private static ISensor TestSensor(string name, SensorType type, Identifier? id, Func<float?> value)
         => Fake<ISensor>((method, _) => method.Name switch
         {
@@ -3042,6 +3177,27 @@ public sealed class SensorObservationTests
 [Collection(WpfCollection.Name)]
 public sealed class MemoryObservationUiTests
 {
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("failed")]
+    [InlineData("stale")]
+    public void PageCpuElectricalBindingsKeepUnknownPowerSeparateFromAvailableVoltage(string state) => OnSta(() =>
+    {
+        using var provider = new SensorObservationTests.ElectricalPresentationProvider(); var surface = CreateCpuSurface(provider.Live);
+        Assert.Equal("90 W（未驗證）", Bound<FieldRow>(surface[5], FieldRow.ValueProperty, "Live.CpuPackagePowerSensorText").Value);
+        Assert.Equal("1.25 V", Bound<FieldRow>(surface[5], FieldRow.ValueProperty, "Live.CpuVoltText").Value);
+        foreach (int i in new[] { 1, 3 }) Assert.Equal("--", Bound<OutlineDigits>(surface[i], OutlineDigits.TextProperty, "Live.CpuPowerW").Text);
+        if (state == "missing") { provider.Power = null; provider.Voltage = null; provider.Bus = null; provider.Live.Refresh(); }
+        if (state == "failed") { provider.Fail = true; Assert.Throws<InvalidOperationException>(provider.Live.Poll); provider.Live.PublishSensorObservations(); }
+        if (state == "stale") { provider.Now += Stopwatch.Frequency * 31; provider.Live.PublishSensorObservations(); }
+        Arrange(surface);
+        foreach (string path in new[] { "Live.CpuPackagePowerSensorText", "Live.CpuVoltText", "Live.CpuBusText" })
+            Assert.Equal("—", Bound<FieldRow>(surface[5], FieldRow.ValueProperty, path).Value);
+        using var recovered = new SensorObservationTests.ElectricalPresentationProvider(); SetContext(surface, recovered.Live); Arrange(surface);
+        Assert.Equal("90 W（未驗證）", Bound<FieldRow>(surface[5], FieldRow.ValueProperty, "Live.CpuPackagePowerSensorText").Value);
+        Assert.Equal("100 MHz", Bound<FieldRow>(surface[5], FieldRow.ValueProperty, "Live.CpuBusText").Value);
+    });
+
     [Theory]
     [InlineData("missing")]
     [InlineData("failed")]

@@ -355,14 +355,6 @@ public sealed partial class SensorService : ObservableObject, IDisposable
             b.Row.ActivityHist.Push(act);          // 每秒累積活動時間走勢（未顯示時圖層不重繪）
         }
 
-        OnPropertyChanged(nameof(CpuPackagePowerSensorW));
-        OnPropertyChanged(nameof(CpuPackagePowerSensorText));
-        OnPropertyChanged(nameof(CpuPowerText));
-        OnPropertyChanged(nameof(CpuPowerStateText));
-        OnPropertyChanged(nameof(CpuVoltText));
-        OnPropertyChanged(nameof(CpuVoltage));
-        OnPropertyChanged(nameof(CpuPowerW));
-        OnPropertyChanged(nameof(VrmTempC));
         OnPropertyChanged(nameof(HasGpu));
         OnPropertyChanged(nameof(PrimaryGpu));
         OnPropertyChanged(nameof(GpuLoadText));
@@ -479,29 +471,22 @@ public sealed partial class SensorService : ObservableObject, IDisposable
     public double? CpuClockValue => CaptureCpuDiagnosticSnapshot().ClockMhz;
     public double CpuClock => CpuClockValue ?? 0;
     public string CpuClockText => CpuClockValue is double clock ? $"{clock:0} MHz" : "—";
-    /// <summary>Current plausible CPU-package sensor reading from LHM; not gated by RAPL validation and not used for validated analyses.</summary>
-    public double? CpuPackagePowerSensorW => Val(_cpuPower);
+    /// <summary>Fresh published LHM report, explicitly unverified; never confirmed analysis power.</summary>
+    public double? CpuPackagePowerSensorW => CaptureCpuPackagePowerReport().Watts;
     public string CpuPackagePowerSensorText => FormatCpuPackagePowerSensorText(CpuPackagePowerSensorW, RaplEnergyGate.Verdict);
 
-    // Keep trust beside the number: a provenance paragraph below it must not make an
-    // unverified report look like measured package power. Retain the raw value above
-    // for diagnostics, but suppress a counter already known not to respond to load.
-    internal static string FormatCpuPackagePowerSensorText(double? reportedPower, RaplGateVerdict verdict) =>
-        reportedPower is not double p ? "—" : verdict switch
-        {
-            RaplGateVerdict.Trusted => $"{p:0.#} W",
-            RaplGateVerdict.NotResponding => "—（驗證未通過）",
-            _ => $"{p:0.#} W（未驗證）",
-        };
+    // The global verdict remains a compatibility argument, not proof for this sensor/socket.
+    internal static string FormatCpuPackagePowerSensorText(double? reportedPower, RaplGateVerdict _) =>
+        reportedPower is double p and > 0 and <= SensorSanity.MaxPowerW ? $"{p:0.#} W（未驗證）" : "—";
 
     public string CpuPowerText => CpuPowerW is double p and > 0 ? $"{p:0.#} W" : "—";
-    public string CpuVoltText => Val(_cpuVolt) is double v and > 0 ? $"{v:0.###} V" : "—";
-    public string CpuBusText => Val(_cpuBus) is double b and > 0 ? $"{b:0.#} MHz" : "—";
+    public string CpuVoltText => CpuVoltage is double v ? $"{v:0.###} V" : "—";
+    public string CpuBusText => CaptureCpuBusClock() is double b ? $"{b:0.#} MHz" : "—";
 
     // 超頻模組用的數值型讀值（非格式化字串）：取不到回 null，絕不填假值。
-    public double? CpuVoltage => Val(_cpuVolt);
-    /// <summary>Only reads cached RAPL validation; passive UI/history reads never start a CPU load.</summary>
-    public double? CpuPowerW => RaplEnergyGate.ValidatedPower(Val(_cpuPower));
+    public double? CpuVoltage => CaptureCpuElectricalSnapshot().VoltageV;
+    /// <summary>Only usable published power; passive reads never start a load or promote an unbound RAPL verdict.</summary>
+    public double? CpuPowerW => CaptureCpuElectricalSnapshot().PowerW;
 
     /// <summary>Reports sensor provenance and cached RAPL validation state without starting a diagnostic.</summary>
     public string CpuPowerStateText
@@ -511,19 +496,17 @@ public sealed partial class SensorService : ObservableObject, IDisposable
             if (_cpuPower is null)
                 return "來源：LibreHardwareMonitor；未提供 CPU Package／Package 功耗感測器，無可用讀值。";
 
-            string source = $"來源：LibreHardwareMonitor「{_cpuPower.Name}」即時感測器";
-            if (Val(_cpuPower) is not double reportedPower)
-                return $"{source}；目前未回有效讀值。RAPL 狀態：{RaplEnergyGate.StateText}";
-
-            return RaplEnergyGate.Verdict switch
-            {
-                RaplGateVerdict.Trusted => $"{source}；RAPL 能量計已通過負載響應檢查，非獨立功率計校準。",
-                RaplGateVerdict.NotResponding => $"{source}；未採用上報值 {reportedPower:0.#} W：能量計驗證未通過。RAPL 狀態：{RaplEnergyGate.StateText}",
-                _ => $"{source}；上報值未驗證，不代表已確認的實際封裝功耗。RAPL 驗證狀態：{RaplEnergyGate.StateText}",
-            };
+            var report = CaptureCpuPackagePowerReport();
+            string source = report.SensorName.Length > 0
+                ? $"來源：LibreHardwareMonitor「{report.SensorName}」發布上報" : "來源：LibreHardwareMonitor CPU Package／Package";
+            string global = $"全域 RAPL 狀態（未綁定此感測器／插槽）：{RaplEnergyGate.Verdict}；{RaplEnergyGate.StateText}";
+            if (report.Watts is null)
+                return $"{source}；目前未回有效讀值或發布觀測不可用，不採用舊快取。{global}";
+            return $"{source}；上報值未驗證，不代表已確認的實際封裝功耗。來源內部更新時間未知；{global}。"
+                + "全域負載響應通過也不能確認這個 LHM 來源。";
         }
     }
-    public double? VrmTempC => Val(_vrmTemp);
+    public double? VrmTempC => CaptureAuxiliaryTemperatureSnapshot().VrmC;
 
     // Numeric legacy APIs retain 0 for absence; presentation and decisions use nullable observations.
     public double? MemLoadValue => CaptureMemorySnapshot().LoadPercent;

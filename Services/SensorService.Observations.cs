@@ -105,6 +105,27 @@ public sealed partial class SensorService
             voltage is > 0 and <= SensorSanity.MaxVoltageV ? voltage : null);
     }
 
+    // Report-only evidence: Unknown CPU power may be shown with an explicit unverified
+    // label, but never promoted to confirmed power by an unrelated global RAPL verdict.
+    internal (double? Watts, string SensorName) CaptureCpuPackagePowerReport(SensorFrame? snapshot = null)
+    {
+        var frame = snapshot ?? CurrentSensorFrame;
+        if (_disposed || _cpuDeviceCount != 1 || !frame.IsFresh(_timestamp(), TimeSpan.FromSeconds(30)))
+            return (null, "");
+        var reading = PublishedBoundReading(frame, _cpuPower, "W");
+        if (reading is null) return (null, "");
+        return (reading.Availability == FactAvailability.Unknown && reading.Trust == FactTrustLevel.Reported
+            && reading.Value is > 0 and <= SensorSanity.MaxPowerW ? reading.Value : null, reading.Name);
+    }
+
+    internal double? CaptureCpuBusClock(SensorFrame? snapshot = null)
+    {
+        var frame = snapshot ?? CurrentSensorFrame;
+        if (_disposed || _cpuDeviceCount != 1 || !frame.IsFresh(_timestamp(), TimeSpan.FromSeconds(30))) return null;
+        double? clock = PublishedDiagnosticReading(frame, _cpuBus, "MHz")?.Value;
+        return clock is > 0 and <= SensorSanity.MaxClockMHz ? clock : null;
+    }
+
     // Inventory names belong to cached bindings, not the mutable public presentation list.
     // These are provider inventory labels, not proof of current readings or discrete hardware.
     internal string[] CaptureGpuInventoryNames()
@@ -184,6 +205,9 @@ public sealed partial class SensorService
     }
 
     private SensorReading? PublishedDiagnosticReading(SensorFrame frame, ISensor? sensor, string unit)
+        => PublishedBoundReading(frame, sensor, unit) is { IsUsable: true } reading ? reading : null;
+
+    private SensorReading? PublishedBoundReading(SensorFrame frame, ISensor? sensor, string unit)
     {
         if (sensor is null) return null;
         for (int i = 0; i < frame.Readings.Count && i < _sensorRows.Count; i++)
@@ -193,7 +217,9 @@ public sealed partial class SensorService
             var row = _sensorRows[i].row;
             // The cached binding must still identify this exact published observation.
             if (reading.Id != row.Id || reading.DeviceId != row.DeviceId || reading.Unit != unit
-                || !reading.IsUsable) return null;
+                || reading.Id.Contains("session/", StringComparison.Ordinal)
+                || reading.DeviceId.StartsWith("session/", StringComparison.Ordinal)
+                || frame.Readings.Count(r => r.Id == reading.Id) != 1) return null;
             // Equal labels with distinct IDs are also ambiguous; do not silently choose first.
             return frame.Readings.Count(r => r.DeviceId == reading.DeviceId
                 && r.Name == reading.Name && r.Unit == unit) == 1 ? reading : null;
@@ -331,6 +357,15 @@ public sealed partial class SensorService
         OnPropertyChanged(nameof(CpuClock));
         OnPropertyChanged(nameof(CpuClockValue));
         OnPropertyChanged(nameof(CpuClockText));
+        OnPropertyChanged(nameof(CpuPackagePowerSensorW));
+        OnPropertyChanged(nameof(CpuPackagePowerSensorText));
+        OnPropertyChanged(nameof(CpuPowerText));
+        OnPropertyChanged(nameof(CpuPowerStateText));
+        OnPropertyChanged(nameof(CpuVoltText));
+        OnPropertyChanged(nameof(CpuBusText));
+        OnPropertyChanged(nameof(CpuVoltage));
+        OnPropertyChanged(nameof(CpuPowerW));
+        OnPropertyChanged(nameof(VrmTempC));
         OnPropertyChanged(nameof(MemLoad));
         OnPropertyChanged(nameof(MemLoadValue));
         OnPropertyChanged(nameof(HasMemLoad));

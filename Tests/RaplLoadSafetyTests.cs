@@ -246,7 +246,8 @@ public sealed class RaplLoadSafetyTests
         Assert.DoesNotContain("RaplEnergyGate.EnsureStarted(", cli);
         Assert.DoesNotContain("RaplEnergyGate.RunOnce(", cli);
         Assert.DoesNotContain("RaplEnergyGate.RunOnceAsync(", cli);
-        Assert.Contains("public double? CpuPowerW => RaplEnergyGate.ValidatedPower(Val(_cpuPower));", sensor);
+        Assert.Contains("public double? CpuPowerW => CaptureCpuElectricalSnapshot().PowerW;", sensor);
+        Assert.DoesNotContain("RaplEnergyGate.ValidatedPower(Val(_cpuPower))", sensor);
         Assert.Contains("public string CpuPowerText => CpuPowerW", sensor);
         Assert.Contains("Tui.SelectCpuPower(r0Power, cpuPower, RaplEnergyGate.Verdict)", cli);
         Assert.Contains("r.CpuClock, r.CpuPower.VerifiedWatts, r.MemUsed", cli);

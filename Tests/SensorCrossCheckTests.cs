@@ -20,6 +20,7 @@ public sealed class SensorCrossCheckTests
         {
             "get_Name" => "CPU Package",
             "get_SensorType" => SensorType.Power,
+            "get_Identifier" => new Identifier("intelcpu", "0", "power", "0"),
             "get_Value" => power,
             _ => throw new InvalidOperationException("Unexpected fake sensor call: " + method.Name),
         };
@@ -34,11 +35,11 @@ public sealed class SensorCrossCheckTests
         Assert.Contains("不代表已確認的實際封裝功耗", service.CpuPowerStateText);
         Assert.Null(service.CpuPowerW);
         Assert.False(RaplEnergyGate.IsProbing);
-        Assert.Equal("—（驗證未通過）",
+        Assert.Equal(expectedDisplay,
             SensorService.FormatCpuPackagePowerSensorText(power, RaplGateVerdict.NotResponding));
         Assert.Equal(expectedDisplay,
             SensorService.FormatCpuPackagePowerSensorText(power, RaplGateVerdict.NoCounter));
-        Assert.Equal(expectedDisplay.Replace("（未驗證）", ""),
+        Assert.Equal(expectedDisplay,
             SensorService.FormatCpuPackagePowerSensorText(power, RaplGateVerdict.Trusted));
         Assert.Equal("—", SensorService.FormatCpuPackagePowerSensorText(null, RaplGateVerdict.Trusted));
         var history = new float[HistoryMetrics.Count];
