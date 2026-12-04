@@ -533,6 +533,186 @@ public sealed class FanCurveControlRecoveryTests
         if (error is not null) ExceptionDispatchInfo.Capture(error).Throw();
     }
 
+    [Fact]
+    public void BoundFanReadingsUsePublishedEvidenceWithoutReadingPendingProviderCaches()
+    {
+        using var provider = new FanProvider(); var row = provider.Live.FanControls[0];
+        Assert.Equal(50, row.CurrentPercent); Assert.Equal(1200, row.Rpm); Assert.Equal("50 %", row.CurrentText);
+        provider.Percent = 80; provider.Speed = 2200; provider.Live.Poll(); int reads = provider.ValueReads;
+        provider.Live.FanControlsVisible = true; row.Tick();
+        Assert.Equal(50, row.CurrentPercent); Assert.Equal(1200, row.Rpm); Assert.Equal(reads, provider.ValueReads);
+        provider.Live.Publish(); Assert.Equal(80, row.CurrentPercent); Assert.Equal(2200, row.Rpm); Assert.Equal(reads, provider.ValueReads);
+    }
+
+    [Theory]
+    [InlineData("failed")] [InlineData("stale")] [InlineData("future")] [InlineData("disposed")]
+    [InlineData("missing-id")] [InlineData("duplicate-id")] [InlineData("ambiguous-role")]
+    public void BoundFanReadingsRejectUnavailableOrAmbiguousEvidence(string state)
+    {
+        using var provider = new FanProvider(state); var row = provider.Live.FanControls[0];
+        if (state == "failed") { provider.Fail = true; Assert.Throws<InvalidOperationException>(provider.Live.Poll); provider.Live.PublishSensorObservations(); }
+        if (state == "stale") provider.Now += Stopwatch.Frequency * 31;
+        if (state == "future") provider.Now--;
+        if (state == "disposed") provider.Live.Dispose();
+        Assert.True(double.IsNaN(row.CurrentPercent)); Assert.Null(row.Rpm); Assert.Equal("—", row.CurrentText); Assert.Equal("—", row.RpmText);
+    }
+
+    [Theory]
+    [InlineData(null, 1000f, null, 1000d)] [InlineData(float.NaN, 1000f, null, 1000d)]
+    [InlineData(-1f, 1000f, null, 1000d)] [InlineData(101f, 1000f, null, 1000d)]
+    [InlineData(40f, null, 40d, null)] [InlineData(40f, float.PositiveInfinity, 40d, null)]
+    [InlineData(40f, -1f, 40d, null)] [InlineData(40f, 30001f, 40d, null)]
+    [InlineData(0f, 0f, 0d, 0d)] [InlineData(100f, 30000f, 100d, 30000d)]
+    public void FanFieldsKeepRealZeroAndRejectOnlyTheirOwnInvalidValues(float? output, float? speed, double? expectedOutput, double? expectedSpeed)
+    {
+        using var provider = new FanProvider(); provider.Percent = output; provider.Speed = speed; provider.Live.Refresh();
+        var row = provider.Live.FanControls[0]; Assert.Equal(expectedSpeed, row.Rpm);
+        if (expectedOutput is double percent) Assert.Equal(percent, row.CurrentPercent); else Assert.True(double.IsNaN(row.CurrentPercent));
+    }
+
+    [Theory]
+    [InlineData("mismatch", false)] [InlineData("duplicate-rpm", false)] [InlineData("duplicate-control", false)]
+    [InlineData("unnumbered-mismatch", false)] [InlineData("unnumbered-exact", true)]
+    [InlineData("multiple-index", false)] [InlineData("overflow-index", false)] [InlineData("cross-node-only", false)]
+    public void RpmPairingRequiresAUniqueLocalChannelInsteadOfTheFirstFan(string shape, bool paired)
+    {
+        using var provider = new FanProvider(shape); var row = provider.Live.FanControls[0];
+        Assert.Equal(paired ? 1200d : (double?)null, row.Rpm);
+        Assert.Equal(paired ? "1200 RPM" : "—", row.RpmText);
+    }
+
+    [Fact]
+    public void FanRowsWithEqualChannelLabelsOnDifferentHardwareKeepTheirOwnDeviceEvidence()
+    {
+        using var provider = new FanProvider("two-devices");
+        Assert.Equal(2, provider.Live.FanControls.Count);
+        Assert.Equal(1200, provider.Live.FanControls[0].Rpm); Assert.Equal(2400, provider.Live.FanControls[1].Rpm);
+        provider.Percent = 0; provider.Speed = 0; provider.Live.Refresh();
+        Assert.Equal(0, provider.Live.FanControls[0].Rpm); Assert.Equal(2400, provider.Live.FanControls[1].Rpm);
+    }
+
+    [Fact]
+    public void FailedAndExpiredFanPublicationsNotifyAndRecoverWithoutRebuildingTheRow()
+    {
+        using var provider = new FanProvider(); var row = provider.Live.FanControls[0]; var changed = new HashSet<string?>();
+        row.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        provider.Fail = true; Assert.Throws<InvalidOperationException>(provider.Live.Poll); provider.Live.PublishSensorObservations();
+        Assert.Equal("—", row.CurrentText); Assert.Equal("—", row.RpmText);
+        Assert.Contains(nameof(FanControlRow.CurrentPercent), changed); Assert.Contains(nameof(FanControlRow.RpmText), changed);
+        provider.Fail = false; provider.Percent = 0; provider.Speed = 0; provider.Live.Refresh();
+        Assert.Same(row, provider.Live.FanControls[0]); Assert.Equal("0 %", row.CurrentText); Assert.Equal("0 RPM", row.RpmText);
+        changed.Clear(); provider.Now += Stopwatch.Frequency * 31; provider.Live.PublishSensorObservations();
+        Assert.Equal("—", row.CurrentText); Assert.Null(row.Rpm); Assert.Contains(nameof(FanControlRow.Rpm), changed);
+        provider.Live.Refresh(); Assert.Equal("0 RPM", row.RpmText);
+    }
+
+    [Fact]
+    public void ReentrantFanPublicationCannotWriteAnOlderRawCacheOverNewerEvidence()
+    {
+        using var provider = new FanProvider(); var row = provider.Live.FanControls[0]; bool reentered = false;
+        row.PropertyChanged += (_, e) =>
+        {
+            if (reentered || e.PropertyName != nameof(FanControlRow.CurrentPercent)) return;
+            reentered = true; provider.Percent = 90; provider.Speed = 2500; provider.Live.Refresh();
+        };
+        provider.Live.Publish(); Assert.True(reentered); Assert.Equal("90 %", row.CurrentText); Assert.Equal("2500 RPM", row.RpmText);
+    }
+
+    [Fact]
+    public void StandaloneFanRowsKeepTheirExplicitTickAndSetpointContract()
+    {
+        using var rig = new Fixture(); Assert.True(double.IsNaN(rig.Fan.CurrentPercent));
+        rig.Fan.Tick(); Assert.Equal("50 %", rig.Fan.CurrentText); Assert.Null(rig.Fan.Rpm);
+        Assert.Equal(50, rig.Fan.SetPoint);
+    }
+
+    [Fact]
+    public void PublishedFanReadingsDoNotOverwriteTheUsersSeparateManualTarget()
+    {
+        using var provider = new FanProvider(); var row = provider.Live.FanControls[0]; row.SetPoint = 66;
+        provider.Percent = 0; provider.Live.Refresh(); Assert.Equal(0, row.CurrentPercent); Assert.Equal(66, row.SetPoint);
+        provider.Percent = 90; provider.Live.Refresh(); Assert.Equal(90, row.CurrentPercent); Assert.Equal(66, row.SetPoint);
+    }
+
+    [Fact]
+    public void ActualFanTemplateShowsPublishedValuesThenClearsFailedAndExpiredReadings() => OnFanSta(() =>
+    {
+        using var provider = new FanProvider(); var row = provider.Live.FanControls[0];
+        var curve = new FanCurve { Fan = row }; var page = new FanControlView();
+        var content = (FrameworkElement)((ItemsControl)page.FindName("FanList")).ItemTemplate.LoadContent(); content.DataContext = curve;
+        var host = new Grid(); host.Resources.MergedDictionaries.Add(new ResourceDictionary
+        { Source = new Uri("pack://application:,,,/XinSpect;component/Themes/Theme.xaml") }); host.Children.Add(content); ArrangeFan(host);
+        TextBlock Bound(string path) => Assert.Single(FanDescendants(content).OfType<TextBlock>(), x => BindingOperations.GetBinding(x, TextBlock.TextProperty)?.Path?.Path == path);
+        Assert.Equal("50 %", Bound("Fan.CurrentText").Text); Assert.Equal("1200 RPM", Bound("Fan.RpmText").Text);
+        provider.Fail = true; Assert.Throws<InvalidOperationException>(provider.Live.Poll); provider.Live.PublishSensorObservations(); ArrangeFan(host);
+        Assert.Equal("—", Bound("Fan.CurrentText").Text); Assert.Equal("—", Bound("Fan.RpmText").Text);
+        provider.Fail = false; provider.Percent = 0; provider.Speed = 0; provider.Live.Refresh(); ArrangeFan(host);
+        Assert.Equal("0 %", Bound("Fan.CurrentText").Text); Assert.Equal("0 RPM", Bound("Fan.RpmText").Text);
+        provider.Now += Stopwatch.Frequency * 31; provider.Live.PublishSensorObservations(); ArrangeFan(host);
+        Assert.Equal("—", Bound("Fan.CurrentText").Text); Assert.Equal("—", Bound("Fan.RpmText").Text);
+    });
+
+    private sealed class FanProvider : IDisposable
+    {
+        public float? Percent = 50, Speed = 1200;
+        public long Now = Stopwatch.Frequency * 10;
+        public int ValueReads;
+        public bool Fail;
+        public SensorService Live { get; }
+        public FanProvider(string shape = "")
+        {
+            ISensor Sensor(int device, string name, SensorType type, int index, Func<float?> value)
+            {
+                IControl? native = type == SensorType.Control ? DispatchProxy.Create<IControl, FanProxy>() : null;
+                return Fake<ISensor>((method, _) => method.Name switch
+                {
+                    "get_Name" => name, "get_SensorType" => type, "get_Control" => native,
+                    "get_Identifier" => shape == "missing-id" ? null : new Identifier("injected-board", device.ToString(), type.ToString(), index.ToString()),
+                    "get_Value" => Read(value), _ => null,
+                });
+            }
+            float? Read(Func<float?> get) { ValueReads++; return get(); }
+            string controlName = shape == "unnumbered-exact" ? "Pump" : shape == "unnumbered-mismatch" ? "PWM"
+                : shape == "multiple-index" ? "PWM #2 #3" : shape == "overflow-index" ? "Fan #999999999999999999999" : "Control #2";
+            string rpmName = shape == "unnumbered-exact" ? "Pump" : shape == "unnumbered-mismatch" ? "Fan"
+                : shape == "multiple-index" || shape == "overflow-index" ? controlName : shape == "mismatch" ? "Fan #1" : "Fan #2";
+            var sensors = new List<ISensor> { Sensor(0, controlName, SensorType.Control, 0, () => Percent) };
+            if (shape != "cross-node-only") sensors.Add(Sensor(0, rpmName, SensorType.Fan, 0, () => Speed));
+            if (shape == "duplicate-rpm") sensors.Add(Sensor(0, "Chassis #2", SensorType.Fan, 1, () => 2300));
+            if (shape == "duplicate-control") sensors.Add(Sensor(0, "PWM #2", SensorType.Control, 1, () => Percent));
+            if (shape == "ambiguous-role") sensors.Add(Sensor(0, controlName, SensorType.Control, 1, () => Percent));
+            if (shape == "duplicate-id") sensors.AddRange(sensors.ToArray());
+            IHardware Hardware(int device, ISensor[] channels) => Fake<IHardware>((method, _) => method.Name switch
+            {
+                "get_Name" => "Injected board " + device, "get_HardwareType" => HardwareType.Motherboard,
+                "get_Identifier" => new Identifier("injected-board", device.ToString()), "get_Sensors" => channels,
+                "get_SubHardware" => Array.Empty<IHardware>(), "Update" => Run(() => { if (Fail) throw new InvalidOperationException("Injected fan poll failure"); }), _ => null,
+            });
+            var devices = new List<IHardware> { Hardware(0, sensors.ToArray()) };
+            if (shape is "two-devices" or "cross-node-only")
+            {
+                var channels = new List<ISensor> { Sensor(1, "Fan #2", SensorType.Fan, 0, () => 2400) };
+                if (shape == "two-devices") channels.Add(Sensor(1, "Control #2", SensorType.Control, 0, () => 70));
+                devices.Add(Hardware(1, channels.ToArray()));
+            }
+            IComputer computer = null!;
+            computer = Fake<IComputer>((method, args) => method.Name switch
+            {
+                "get_Hardware" => devices.ToArray(),
+                "Accept" => Run(() => ((IVisitor)args![0]!).VisitComputer(computer)),
+                "Traverse" => Run(() => { foreach (var hardware in devices) ((IVisitor)args![0]!).VisitHardware(hardware); }), _ => null,
+            });
+            Live = new SensorService(computer, () => { }, () => { }, () => Now);
+        }
+        private static T Fake<T>(Func<MethodInfo, object?[]?, object?> handler) where T : class
+        {
+            var proxy = DispatchProxy.Create<T, SensorObservationTests.ObservationProxy>();
+            ((SensorObservationTests.ObservationProxy)(object)proxy).Handler = handler; return proxy;
+        }
+        private static object? Run(Action action) { action(); return null; }
+        public void Dispose() => Live.Dispose();
+    }
+
     private sealed class Fixture : IDisposable
     {
         private readonly string _folder = Path.Combine(Path.GetTempPath(), "XinSpectFakeFan_" + Guid.NewGuid().ToString("N"));

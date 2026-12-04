@@ -328,9 +328,6 @@ public sealed partial class SensorService : ObservableObject, IDisposable
             b.Row.TempC = Val(b.Temp);
         }
 
-        // 系統風扇：即時輸出%與轉速（僅「系統風扇控制」分頁可見時才更新，省去無謂開銷）
-        if (FanControlsVisible) TickFans();
-
         foreach (var b in _diskBinds)
         {
             b.Row.TempC = Val(b.Temp);

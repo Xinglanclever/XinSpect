@@ -11,16 +11,19 @@ public sealed class FanControlRow : ObservableObject
     private readonly IControl _control;
     private readonly ISensor _pct;     // SensorType.Control：目前輸出百分比
     private readonly ISensor? _rpm;    // 對應的 SensorType.Fan：轉速（可能不存在）
+    private readonly Func<(double? Percent, double? Rpm)>? _published;
 
-    internal FanControlRow(string location, IControl control, ISensor pct, ISensor? rpm, int index)
+    internal FanControlRow(string location, IControl control, ISensor pct, ISensor? rpm, int index,
+        Func<(double? Percent, double? Rpm)>? published = null)
     {
         Location = location;
         _control = control;
         _pct = pct;
         _rpm = rpm;
+        _published = published;
         Name = index >= 0 ? $"風扇 #{index}" : pct.Name;
         // 讀不到目前輸出時滑桿停在 50%（中間值），但畫面上的「目前」欄仍會顯示「—」，不假裝讀到了
-        _setPoint = SensorSanity.Plausible(pct.SensorType, pct.Value) ?? 50;
+        _setPoint = published is null ? SensorSanity.Plausible(pct.SensorType, pct.Value) ?? 50 : 50;
     }
 
     /// <summary>風扇顯示名（如「風扇 #2」）。</summary>
@@ -35,16 +38,16 @@ public sealed class FanControlRow : ObservableObject
     private double _current = double.NaN;
     public double CurrentPercent
     {
-        get => _current;
+        get => _published is null ? _current : _published().Percent ?? double.NaN;
         private set { if (SetProperty(ref _current, value)) OnPropertyChanged(nameof(CurrentText)); }
     }
-    public string CurrentText => double.IsNaN(_current) ? "—" : $"{_current:0} %";
+    public string CurrentText => CurrentPercent is double value && double.IsFinite(value) ? $"{value:0} %" : "—";
 
     private double? _rpmVal;
     /// <summary>轉速（RPM）數值；<c>null</c> ＝這顆風扇沒有轉速感測或讀值不合理。</summary>
     /// <remarks>葉片動畫（<see cref="FanBlade"/>）要的是數字而不是「1200 RPM」這串字。</remarks>
-    public double? Rpm => _rpmVal;
-    public string RpmText => _rpmVal is double r ? $"{r:0} RPM" : "—";
+    public double? Rpm => _published is null ? _rpmVal : _published().Rpm;
+    public string RpmText => Rpm is double r ? $"{r:0} RPM" : "—";
 
     private double _setPoint;
     /// <summary>滑桿目標值（%）。改變滑桿不會立即寫入硬體，須按「套用」。</summary>
@@ -75,9 +78,18 @@ public sealed class FanControlRow : ObservableObject
     /// <summary>每秒由 SensorService.Publish 呼叫，更新目前輸出%與轉速。</summary>
     internal void Tick()
     {
+        if (_published is not null) { NotifyPublishedObservation(); return; }
         // 與其他讀值走同一道合理性閘門：擋掉哨兵值（如 6553.5%），讀不到就顯示「—」
         CurrentPercent = SensorSanity.Plausible(_pct.SensorType, _pct.Value) ?? double.NaN;
         _rpmVal = _rpm is null ? null : SensorSanity.Plausible(_rpm.SensorType, _rpm.Value);
+        OnPropertyChanged(nameof(Rpm));
+        OnPropertyChanged(nameof(RpmText));
+    }
+
+    internal void NotifyPublishedObservation()
+    {
+        OnPropertyChanged(nameof(CurrentPercent));
+        OnPropertyChanged(nameof(CurrentText));
         OnPropertyChanged(nameof(Rpm));
         OnPropertyChanged(nameof(RpmText));
     }

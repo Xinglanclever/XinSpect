@@ -18,7 +18,7 @@ public sealed partial class SensorService
     /// <summary>是否至少有一顆可控風扇。</summary>
     public bool HasFanControls => _fanControls.Count > 0;
 
-    /// <summary>目前是否停在「系統風扇控制」分頁；否則 Publish 略過每秒的風扇即時值更新。</summary>
+    /// <summary>分頁可見狀態；讀值仍依同一已發布frame供應，隱藏不保留舊成功值。</summary>
     public bool FanControlsVisible { get; set; }
 
     // 初始化時由 BuildCache 呼叫一次，列舉全部可控風扇。
@@ -37,23 +37,38 @@ public sealed partial class SensorService
     private void CollectFansIn(IHardware hw, string group)
     {
         var fans = hw.Sensors.Where(s => s.SensorType == SensorType.Fan).ToList();
-        foreach (var ctl in hw.Sensors.Where(s => s.SensorType == SensorType.Control && s.Control is not null))
+        var controls = hw.Sensors.Where(s => s.SensorType == SensorType.Control && s.Control is not null).ToList();
+        foreach (var ctl in controls)
         {
-            int idx = CoreIndex(ctl.Name);
-            // 以名稱中的編號（#1、#2…）把「控制%」對到「轉速 RPM」；配不到就取第一顆風扇
-            ISensor? rpm = idx >= 0
-                ? fans.FirstOrDefault(f => CoreIndex(f.Name) == idx) ?? fans.FirstOrDefault()
-                : fans.FirstOrDefault();
-            _fanControls.Add(new FanControlRow(group, ctl.Control!, ctl, rpm, idx));
+            int idx = FanChannelIndex(ctl.Name);
+            // Pair only one-to-one channels within this exact hardware node. Never take the first fan.
+            ISensor[] candidates = idx >= 0
+                ? fans.Where(f => FanChannelIndex(f.Name) == idx).ToArray()
+                : ctl.Name.Contains('#') ? [] : fans.Where(f => f.Name.Equals(ctl.Name, StringComparison.Ordinal)).ToArray();
+            bool uniqueControl = idx >= 0 ? controls.Count(c => FanChannelIndex(c.Name) == idx) == 1
+                : controls.Count(c => c.Name.Equals(ctl.Name, StringComparison.Ordinal)) == 1;
+            ISensor? rpm = uniqueControl && candidates.Length == 1 ? candidates[0] : null;
+            _fanControls.Add(new FanControlRow(group, ctl.Control!, ctl, rpm, idx, () => CaptureFanObservation(ctl, rpm)));
         }
         foreach (var sub in hw.SubHardware)
             CollectFansIn(sub, $"{group} / {sub.Name}");
     }
 
-    // 每秒由 Publish 呼叫（僅風扇分頁可見時）：更新每顆風扇的目前輸出%與轉速。
-    private void TickFans()
+    private static int FanChannelIndex(string name)
     {
-        foreach (var f in _fanControls) f.Tick();
+        var matches = CoreRegex().Matches(name);
+        return matches.Count == 1 && int.TryParse(matches[0].Groups[1].Value, out int index) ? index : -1;
+    }
+
+    private (double? Percent, double? Rpm) CaptureFanObservation(ISensor percent, ISensor? rpm)
+    {
+        var frame = CurrentSensorFrame;
+        if (_disposed || !frame.IsFresh(_timestamp(), TimeSpan.FromSeconds(30))) return (null, null);
+        var outputReading = PublishedBoundReading(frame, percent, "%");
+        var speedReading = PublishedBoundReading(frame, rpm, "RPM");
+        double? output = outputReading is { IsUsable: true } ? outputReading.Value : null;
+        double? speed = speedReading is { IsUsable: true } && speedReading.DeviceId == outputReading?.DeviceId ? speedReading.Value : null;
+        return (output is >= 0 and <= 100 ? output : null, speed is >= 0 and <= SensorSanity.MaxFanRpm ? speed : null);
     }
 
     /// <summary>把所有被手動接管的風扇還原為 BIOS／自動控制。程式關閉前務必呼叫。</summary>

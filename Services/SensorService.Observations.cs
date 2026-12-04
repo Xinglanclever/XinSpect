@@ -376,6 +376,7 @@ public sealed partial class SensorService
         // The failed-poll path publishes observations without the broader Publish().
         // Notify even for the same sequence: elapsed monotonic time can invalidate its values.
         foreach (var gpu in _gpuBinds) gpu.Row.NotifyPublishedObservation();
+        foreach (var fan in _fanControls) fan.NotifyPublishedObservation();
         OnPropertyChanged(nameof(CpuLoad));
         OnPropertyChanged(nameof(CpuLoadValue));
         OnPropertyChanged(nameof(HasCpuLoad));
