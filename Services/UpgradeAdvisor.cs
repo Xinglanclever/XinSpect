@@ -240,7 +240,7 @@ public static class UpgradeAdvisor
         bool historyUsable = f.HasLongTerm && MemoryPercentUsable(f.MemLoadP95);
         bool pressure = historyUsable && f.MemLoadP95 is double p && p >= 85;
         string pressureText = historyUsable && f.MemLoadP95 is double mp
-            ? $"，長期使用率 95% 為 {mp:0} %"
+            ? $"，樣本使用率 95 百分位為 {mp:0} %"
             : "";
 
         if (f.MemTotalGb <= 8.5)
@@ -248,31 +248,29 @@ public static class UpgradeAdvisor
             {
                 Part = UpgradePart.Memory, Title = "記憶體加到 16 GB", Severity = pressure ? Severity.Serious : Severity.Warning,
                 Score = pressure ? 90 : 72,
-                Gain = "多工與大型軟體不再因換頁卡頓", Cost = "低",
+                Gain = "增加可用容量；是否改善卡頓仍需依工作負載驗證", Cost = "低",
                 Evidence = $"目前總容量 {f.MemTotalGb:0.#} GB（{f.MemModules} 支）{pressureText}",
-                Action = "加購同規格記憶體到 16 GB；插滿兩通道效果最好。",
+                Action = "評估增加到 16 GB；先確認平台是否支援擴充、插槽配置與相容模組。",
             });
         else if (f.MemTotalGb <= 16.5 && pressure)
             items.Add(new UpgradeSuggestion
             {
                 Part = UpgradePart.Memory, Title = "記憶體加到 32 GB", Severity = Severity.Warning, Score = 68,
-                Gain = "消除長期記憶體壓力造成的卡頓", Cost = "中",
-                Evidence = $"總容量 {f.MemTotalGb:0.#} GB，但長期使用率 95% 已達 {f.MemLoadP95:0} %",
-                Action = "加到 32 GB；若板上只有兩槽，直接換一組 2×16 GB。",
+                Gain = "增加可用容量；是否改善卡頓仍需依工作負載驗證", Cost = "中",
+                Evidence = $"總容量 {f.MemTotalGb:0.#} GB，樣本使用率 95 百分位為 {f.MemLoadP95:0} %",
+                Action = "評估增加到 32 GB；先確認插槽、焊接記憶體、容量上限與平台相容性。",
             });
 
-        // 單支記憶體＝單通道，頻寬直接砍半，對內顯機器影響尤其大
+        // 清單筆數與通道文字都不能證明控制器拓撲、清單完整性或擴充效益。
         if (f.MemModules == 1)
             items.Add(new UpgradeSuggestion
             {
-                Part = UpgradePart.Memory, Title = "補第二支記憶體組成雙通道",
-                Severity = f.HasDiscreteGpu ? Severity.Warning : Severity.Serious,
-                Score = f.HasDiscreteGpu ? 74 : 86,
-                Gain = f.HasDiscreteGpu ? "記憶體頻寬翻倍，遊戲與轉檔約 5–15 %" : "內顯效能提升可達 20–40 %",
-                Cost = "低",
-                Evidence = $"僅偵測到 1 支記憶體模組（{f.MemTotalGb:0.#} GB）"
-                           + (f.MemChannelsText.Length > 0 ? $"，通道回報：{f.MemChannelsText}" : ""),
-                Action = "加一支容量／規格相同的記憶體，插在主機板標示的雙通道對位插槽。",
+                Part = UpgradePart.Memory, Title = "核對記憶體配置與擴充相容性",
+                Severity = Severity.Neutral, Score = 20,
+                Gain = "通道配置與擴充效益尚未驗證", Cost = "待確認",
+                Evidence = $"本次清單列舉到 1 個記憶體裝置；容量參考 {f.MemTotalGb:0.#} GB。裝置數不能確認控制器通道配置。"
+                           + (f.MemChannelsText.Length > 0 ? $"未核實通道文字：{f.MemChannelsText}" : ""),
+                Action = "先核對主機板手冊、插槽佔用與控制器通道資料，再評估能否擴充及相容配置；不依裝置數承諾升級效益。",
             });
 
         // XMP/EXPO 沒開：買到的頻率沒吃到，屬於免費效能
@@ -416,9 +414,6 @@ public static class UpgradeAdvisor
         if (MemoryCapacityUsable(f.MemTotalGb) && f.MemTotalGb <= 8.5)
             return ("記憶體容量", $"總容量 {f.MemTotalGb:0.#} GB，現代軟體下最容易先撞到的就是這一項。", Severity.Warning);
 
-        if (f.MemModules == 1 && MemoryCapacityUsable(f.MemTotalGb))
-            return ("記憶體通道", "只有單支記憶體，頻寬僅有雙通道的一半。", Severity.Warning);
-
         if (!f.HasLongTerm)
             return ("尚無定論", "長期樣本不足（少於 30 分鐘），還無法判定運算瓶頸。先讓曦覽持續累積歷史，再回來看這一頁。",
                     Severity.Neutral);
@@ -441,7 +436,7 @@ public static class UpgradeAdvisor
             return ("尚無定論", "記憶體容量或使用率歷史缺少有效讀值，不能據此判定記憶體仍有餘裕。", Severity.Neutral);
 
         if (f.MemLoadP95 is double mp && mp >= 85)
-            return ("記憶體", $"長期記憶體使用率 95% 為 {mp:0} %，容量已成為限制。", Severity.Warning);
+            return ("記憶體", $"樣本記憶體使用率 95 百分位為 {mp:0} %，已達既有 85 % 提示門檻；仍須核對可用量與分頁 I/O，不能單由此確認容量是瓶頸。", Severity.Warning);
 
         return ("無明顯瓶頸",
                 "在已累積的樣本裡，處理器、顯示卡與記憶體都還有餘裕——目前的用法下這台機器並不缺效能。",

@@ -355,22 +355,40 @@ public class UpgradeAdvisorTests
         Assert.True(Has(UpgradeAdvisor.Analyze(f), "加到 32 GB"));
     }
 
-    [Fact]
-    public void SingleModule_WeighsHeavierWithoutDiscreteGpu()
+    [Theory]
+    [InlineData(true, "")]
+    [InlineData(false, "")]
+    [InlineData(true, "單通道")]
+    [InlineData(false, "雙通道")]
+    [InlineData(true, "4 × 32 bit")]
+    [InlineData(false, "—")]
+    public void OneReportedDeviceRequiresConfigurationChecksRegardlessOfGraphicsKind(bool discreteGpu, string channels)
     {
         var f = Healthy();
-        f.MemModules = 1; f.MemTotalGb = 16;
+        f.MemModules = 1;
+        f.MemTotalGb = 32;
+        f.HasDiscreteGpu = discreteGpu;
+        f.MemChannelsText = channels;
+        var report = UpgradeAdvisor.Analyze(f);
+        var item = Assert.Single(report.Items, item => item.Part == UpgradePart.Memory);
+        Assert.Equal(Severity.Neutral, item.Severity);
+        Assert.True(item.Score < 50);
+        Assert.Equal(Severity.Good, report.BottleneckSeverity);
+    }
 
-        f.HasDiscreteGpu = true;
-        var withGpu = Pick(UpgradeAdvisor.Analyze(f), "雙通道");
-        Assert.Equal(74, withGpu.Score);
-        Assert.Equal(Severity.Warning, withGpu.Severity);
-
-        f.HasDiscreteGpu = false;
-        var onIgpu = Pick(UpgradeAdvisor.Analyze(f), "雙通道");
-        Assert.Equal(86, onIgpu.Score);
-        Assert.Equal(Severity.Serious, onIgpu.Severity);
-        Assert.Contains("內顯", onIgpu.Gain);
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OneReportedDeviceCannotOverrideAnEstablishedComputeSignal(bool cpu)
+    {
+        var f = Healthy();
+        f.MemModules = 1;
+        f.CpuLoadP95 = cpu ? 95 : 20;
+        f.GpuLoadP95 = cpu ? 20 : 95;
+        var report = UpgradeAdvisor.Analyze(f);
+        Assert.Equal(cpu ? "處理器" : "顯示卡", report.Bottleneck);
+        Assert.Equal(Severity.Warning, report.BottleneckSeverity);
+        Assert.Equal(Severity.Neutral, Assert.Single(report.Items, item => item.Part == UpgradePart.Memory).Severity);
     }
 
     [Fact]
