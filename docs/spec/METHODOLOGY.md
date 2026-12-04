@@ -579,3 +579,12 @@ DecodeBrand保留既有公開簽章及可列印短輸入相容性；null或超�
 依Intel319433-063 The Processor Brand String Method，印刷1-49至1-51／PDF63至65，各葉16個ASCII、組合字串NULL終止；Table1-8的實際暫存器作為獨立literal fixture。採用可列印限制是本工具顯示／驗機政策，非宣稱所有ASCII控制字元在原廠均有相同規定。品牌含頻率只是宣告文字，不是目前時脈量測，本批不解析新頻率數字或更改工程樣品規則。
 
 驗機只在共用解碼得到可用品牌時發布CpuBrandString；缺葉、空字串或畸形bytes不把「—」當品牌，依既有RequiredFacts讓R-CPU-02為Unread。原有FactSource.Cpuid／Native標示不改，也不因此認證虛擬層的品牌真實性、逐核一致或供應商身份。快取原始幾何溢位與全域總量範圍仍未修，不以品牌修復補算其完成。
+
+
+## CPUID功能位元與葉／子葉界線（R802）
+
+CPU卡片的既有FeatureTable與Features公開形狀保持；AMX-BF16／AVX-512FP16／AMX-TILE／AMX-INT8依Intel319433-063 Table1-3（PDF24／印刷1-10）讀7.0 EDX22..25。7.1 EAX5是不同的AVX-512BF16，保留AMX名稱並另列正確的AVX功能，不用重複別名湊數。7.1 EAX23是AVX_IFMA，24..25保留，本表不再由這些位元誤報舊AMX／FP16名稱。
+
+MOVDIRI／MOVDIR64B為7.0 ECX27／28，ECX26不是MOVDIRI；LZCNT為80000001h ECX5，ECX4不是其證據。位置依同表PDF23、25、48（印刷1-9、1-11、1-34），不是依當前主機的功能清單反推。既有名稱與其他映射保留；本批沒有擴大成全表架構審計。
+
+正式建構路徑共用ReadFeatureChips：先驗最大基本／擴充葉，負表值-1還原80000001h；只在7.0 EAX最大子葉允許時讀7.1（PDF22／印刷1-8）。每次收集的每個葉／子葉最多讀一次，同一組位元及來源標籤來自同一暫存器回報；不代表有逐核親和性、整機／封裝覆蓋、OS已啟用AVX／AMX狀態或指令可執行性認證。沒有新增XGETBV、硬體寫入或全域例外吞噬；讀取失敗交原鏈路，不發布成功的部分集合。

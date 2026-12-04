@@ -222,22 +222,43 @@ public sealed class CpuIdService
             threadsPerCore, logicalPerPackage, os.PhysicalCores, os.Logical);
         Info.Add(new CpuIdInfoRow("拓樸交叉驗證（CPUID vs 作業系統）", TopologyCheckText));
 
-        // 指令集／功能位元：只列「確實支援」的（讀到為 1 才列出，來源葉位一併標明）。
-        // FeatureTable 中 leaf 以負值代表擴充葉 0x8000000x；超出最大葉位者絕不讀取。
+        // 同一葉／子葉的功能位元使用同一次回報；先驗最大葉及leaf7最大子葉。
+        foreach (var chip in ReadFeatureChips(maxStd, maxExt, (leaf, sub) =>
+        {
+            var r = X86Base.CpuId(unchecked((int)leaf), sub);
+            return new CpuIdResult((uint)r.Eax, (uint)r.Ebx, (uint)r.Ecx, (uint)r.Edx);
+        })) Features.Add(chip);
+    }
+
+    internal static IReadOnlyList<CpuIdFeatureChip> ReadFeatureChips(
+        uint maxBasicLeaf, uint maxExtendedLeaf, Func<uint, int, CpuIdResult> read)
+    {
+        var chips = new List<CpuIdFeatureChip>();
+        var cache = new Dictionary<(uint Leaf, int Subleaf), CpuIdResult>();
+        CpuIdResult ReadOnce(uint leaf, int subleaf)
+        {
+            var key = (leaf, subleaf);
+            if (!cache.TryGetValue(key, out var result))
+            {
+                result = read(leaf, subleaf);
+                cache.Add(key, result);
+            }
+            return result;
+        }
+
         foreach (var (leaf, sub, reg, bit, name) in Decoder.FeatureTable)
         {
-            bool isExt = leaf < 0;
-            uint absLeaf = (uint)Math.Abs(leaf);
-            // 擴充葉以負值表示（-1＝0x80000001…）：要先還原成真實葉位再比對上限、再讀。
-            // 先前直接把負值丟給 CpuId（-1＝0xFFFFFFFF）會讀到「最高擴充葉」的資料，
-            // 且守門拿小數字 absLeaf 比 maxExt 恆為 false → LZCNT/NX/SYSCALL 等擴充位元永不列出。
-            uint realLeaf = isExt ? (0x80000000u | absLeaf) : absLeaf;
-            if (realLeaf > (isExt ? maxExt : maxStd)) continue;
-            var r = X86Base.CpuId(unchecked((int)realLeaf), sub);
-            uint v = reg switch { 0 => (uint)r.Eax, 1 => (uint)r.Ebx, 2 => (uint)r.Ecx, _ => (uint)r.Edx };
-            if ((v & (1u << bit)) != 0)
-                Features.Add(new CpuIdFeatureChip(name, $"0x{realLeaf:X}/{sub} {(reg switch { 0 => "EAX", 1 => "EBX", 2 => "ECX", _ => "EDX" })}.{bit}"));
+            bool extended = leaf < 0;
+            // 公開表的-1表示80000001h，不是FFFFFFFFh。
+            uint actualLeaf = extended ? 0x80000000u | (uint)Math.Abs(leaf) : (uint)leaf;
+            if (actualLeaf > (extended ? maxExtendedLeaf : maxBasicLeaf)) continue;
+            if (actualLeaf == 7 && sub > 0 && (uint)sub > ReadOnce(7, 0).Eax) continue;
+            var r = ReadOnce(actualLeaf, sub);
+            uint word = reg switch { 0 => r.Eax, 1 => r.Ebx, 2 => r.Ecx, _ => r.Edx };
+            if ((word & (1u << bit)) != 0)
+                chips.Add(new CpuIdFeatureChip(name, $"0x{actualLeaf:X}/{sub} {(reg switch { 0 => "EAX", 1 => "EBX", 2 => "ECX", _ => "EDX" })}.{bit}"));
         }
+        return chips;
     }
 
     internal static string ReadBrandText(uint maxExtendedLeaf, Func<uint, CpuIdResult> read)
@@ -658,17 +679,18 @@ public sealed class CpuIdService
             (7, 0, 2, 1, "AVX-512VBMI"), (7, 0, 2, 2, "UMIP"), (7, 0, 2, 3, "PKU"), (7, 0, 2, 4, "OSPKE"),
             (7, 0, 2, 8, "GFNI"), (7, 0, 2, 9, "VAES"), (7, 0, 2, 10, "VPCLMULQDQ"),
             (7, 0, 2, 11, "AVX-512VNNI"), (7, 0, 2, 12, "AVX-512BITALG"), (7, 0, 2, 14, "AVX-512VPOPCNTDQ"),
-            (7, 0, 2, 24, "BUS_LOCK_DETECT"), (7, 0, 2, 25, "CLDEMOTE"), (7, 0, 2, 26, "MOVDIRI"),
-            (7, 0, 2, 27, "MOVDIR64B"), (7, 0, 2, 29, "ENQCMD"), (7, 0, 2, 30, "SGX_LC"),
+            (7, 0, 2, 24, "BUS_LOCK_DETECT"), (7, 0, 2, 25, "CLDEMOTE"), (7, 0, 2, 27, "MOVDIRI"),
+            (7, 0, 2, 28, "MOVDIR64B"), (7, 0, 2, 29, "ENQCMD"), (7, 0, 2, 30, "SGX_LC"),
             // leaf 7 子葉 0 EDX
             (7, 0, 3, 2, "AVX-512_4VNNIW"), (7, 0, 3, 3, "AVX-512_4FMAPS"), (7, 0, 3, 4, "FSRM"),
             (7, 0, 3, 8, "AVX-512VP2INTERSECT"), (7, 0, 3, 10, "MD_CLEAR"), (7, 0, 3, 14, "SERIALIZE"),
             (7, 0, 3, 15, "HYBRID"), (7, 0, 3, 16, "TSXLDTRK"), (7, 0, 3, 18, "PCONFIG"),
-            (7, 0, 3, 20, "CET-IBT"), (7, 0, 3, 26, "IBRS"), (7, 0, 3, 27, "STIBP"), (7, 0, 3, 31, "SSBD"),
-            // leaf 7 子葉 1 EAX（AMX／FP16）
-            (7, 1, 0, 5, "AMX-BF16"), (7, 1, 0, 23, "AVX-512FP16"), (7, 1, 0, 24, "AMX-TILE"), (7, 1, 0, 25, "AMX-INT8"),
+            (7, 0, 3, 20, "CET-IBT"), (7, 0, 3, 22, "AMX-BF16"), (7, 0, 3, 23, "AVX-512FP16"),
+            (7, 0, 3, 24, "AMX-TILE"), (7, 0, 3, 25, "AMX-INT8"), (7, 0, 3, 26, "IBRS"), (7, 0, 3, 27, "STIBP"), (7, 0, 3, 31, "SSBD"),
+            // leaf 7 子葉 1 EAX（AVX-512 BF16，與AMX-BF16不同）
+            (7, 1, 0, 5, "AVX-512BF16"),
             // 擴充葉 0x80000001（以負值標記）
-            (-1, 0, 2, 4, "LZCNT"), (-1, 0, 2, 8, "PREFETCHW"),
+            (-1, 0, 2, 5, "LZCNT"), (-1, 0, 2, 8, "PREFETCHW"),
             (-1, 0, 3, 11, "SYSCALL"), (-1, 0, 3, 20, "NX"), (-1, 0, 3, 26, "1GB 頁"), (-1, 0, 3, 27, "RDTSCP"), (-1, 0, 3, 29, "LM（64 位元）"),
         };
     }
