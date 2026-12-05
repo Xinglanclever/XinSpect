@@ -6,11 +6,13 @@
 
 # XinSpect
 
-**One machine, three accounts side by side: what the hardware says, what the firmware says, what the operating system says.**
+**A free, open-source Windows toolbox for everyday maintenance, hardware inspection, live monitoring and deep diagnostics.**
 
-Where it can read, it gives the value and its source (which register, which WMI class, which API). Where it cannot, it gives the reason. Where the three disagree, it names both sides in red and leaves the judgement to you.
+Find the tool you need. Trace the readings you rely on.
 
 *Altius, accuratius, stabilius—veracius.*
+
+[Download](#download) · [Start with a task](#start-with-a-task) · [Project direction](#towards-a-more-complete-toolbox) · [Contribute](CONTRIBUTING.md)
 
 ![Version](https://img.shields.io/badge/version-3.36-4C8DFF)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-0A7EA4)
@@ -21,17 +23,21 @@ Where it can read, it gives the value and its source (which register, which WMI 
 ![License](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)
 ![Commercial license](https://img.shields.io/badge/license-commercial%20available-8B5CF6)
 
-A **free, open-source Windows x64** toolbox: machine inspection, monitoring, overclocking, firmware-security auditing, deep measurement and evidence export.
+Choose tools for the problem at hand: DNS, Hosts, startup items and cleanup; keyboard, mouse and display tests; sensors, stress tests and firmware inspection. Built-in tools, custom EXE and URL entries, and exportable diagnostic data share one purpose: helping you understand and maintain your PC.
 
 Ships as a single portable executable. Low-level reads are **read-only by default**; advanced diagnostics and CPU/DRAM stress tests are **off by default**; hardware writes require a second safety switch plus per-action confirmation. It **collects and transmits no user data**.
+
+> The test badge refers to the recorded full-regression baseline below. Development branches and hardware compatibility require separate validation.
 
 > **Document scope (v3.36 Special Edition).** This English edition mirrors the structure of the Traditional Chinese reference README. The long-form narrative (page-by-page anatomy, per-key provenance, threshold tables) lives in the Chinese encyclopedia, [docs/百科-v3.17.md](docs/百科-v3.17.md); where the two disagree, the Chinese text is correct.
 
 ## Contents
 
 - [What this is](#what-this-is)
+- [Start with a task](#start-with-a-task)
 - [Screenshots](#screenshots)
 - [Features](#features)
+- [Towards a more complete toolbox](#towards-a-more-complete-toolbox)
 - [Three accounts and six states](#three-accounts-and-six-states)
 - [Download](#download)
 - [Quick start](#quick-start)
@@ -41,14 +47,29 @@ Ships as a single portable executable. Low-level reads are **read-only by defaul
 - [Honest limits](#honest-limits)
 - [Building from source](#building-from-source)
 - [Documentation](#documentation)
+- [Contributing and feedback](#contributing-and-feedback)
 - [License](#license)
 
 ## What this is
 
+XinSpect brings everyday system tools, hardware inspection and deeper diagnostics into one place. Start with network settings, startup items or peripheral tests; follow a problem into sensors, firmware, original data sources and reports when you need more detail.
+
 The premise is simple: **every property of a machine should be stated three ways** — what the hardware says (registers, SPD, SMART), what the firmware says (SMBIOS, ACPI, SPI write-protect state), and what the operating system says (WMI, PnP, ETW). When the three agree you have a number worth trusting; when they disagree, the tool's job is to **point at the contradiction** rather than quietly pick the flattering one.
 
-- **Good for**: checking whether the memory you bought really is the die and timings it claims; inspecting firmware write protection and Secure Boot state; watching sensors and power curves; running stress tests whose results you can audit afterwards; exporting a machine's facts as evidence.
+- **Good for**: everyday maintenance and network tools, machine and peripheral checks, sensor monitoring, BSOD and performance troubleshooting, and deeper inspection with recorded sources and results.
 - **Not for**: benchmark leaderboards, "one-click maximum overclock" buttons, or a verdict on whether a machine is worth buying. This tool gives no purchasing advice and does not rank machines against each other.
+
+## Start with a task
+
+| What you want to do | Tools and entry points |
+|---|---|
+| Handle everyday system issues | DNS, Hosts, startup items, context menu, junk cleanup, power settings |
+| Check a new or used PC, or an upgrade | Processor, three memory sources, motherboard, graphics, SMART/NVMe |
+| Test peripherals and stability | Keyboard, mouse and display tests; enable the relevant stress test when needed |
+| Investigate stutter, temperature or a BSOD | Sensors, history replay, frame time, DPC latency, BSOD analysis |
+| Keep a record or use scripts | Report and fact export, [the xsc terminal](#the-xsc-terminal), offline encyclopedia |
+
+Start with normal privileges. Enable elevation, load tests or write operations individually, following each tool's instructions and safety controls.
 
 ## Screenshots
 
@@ -78,6 +99,16 @@ The premise is simple: **every property of a machine should be stated three ways
 | **Evidence and governance** | Evidence Lab, compliance reports, Merkle evidence, audit-log hash chain, enterprise offline baselines, provenance and licence pages |
 
 Plus **AI review** (bring your own API key) and a **built-in browser** (http／https only; boundaries below).
+
+## Towards a more complete toolbox
+
+The next stage develops **toolbox usability** alongside the **depth, stability and compatibility of the XS core**. Everyday tools should be easy to find; deeper diagnostics must retain their sources, failure reasons and safety boundaries.
+
+- **Toolbox experience**: improve task entry points, search and guidance, with clear origins, purposes and effects for built-in and external tools.
+- **U10000 and the XS core**: complete acquisition, decoding, GUI/CLI wiring, export and validation item by item. The 10,000 entries form a candidate catalogue, not a count of completed independent features.
+- **Compatibility, distribution and community**: build a hardware validation matrix, improve delivery and signing, and turn hardware reports, documentation and tests into contributions that can be merged.
+
+These are development goals. **They do not claim completed U10000 coverage, EV code signing or Microsoft driver signing.** See [product direction and acceptance criteria](docs/PRODUCT-DIRECTION.md#en) for scope and ways to help.
 
 ## Three accounts and six states
 
@@ -170,16 +201,16 @@ Every number here can be counted on a clean checkout. **How you count is part of
 | XAML files (including dialogs and controls) | 87 | `ls Views/*.xaml` |
 | Help entries | 287 | Members of `Entries` in `Nav/HelpCatalog.cs` |
 | Service files | 739 | `find Services -name '*.cs' \| wc -l` |
-| Global C# files | 1,910 | Count all `*.cs`, excluding build, publish, work and dependency directories |
+| Global C# files | 1,942 | Count all `*.cs`, excluding build, publish, work and dependency directories |
 | Latest full test run | 12,094 | R432–441 development tree, December 2, 2026 |
 | Project test baseline | 12,094 | `TestSuiteBaseline.ProjectTests` in `Tests/TestSuiteBaseline.cs` |
-| Test source inventory | 867 test files; 8,202 Fact methods (including 7 FsCheck Properties) + 1,147 Theory methods = 9,349 methods | Source-tree and AST counts; not runtime cases |
+| Test source inventory | 899 top-level test files; 8,473 Fact + 1,454 Theory methods = 9,927 methods | Source directory and compiled test assembly counts: public instance, DeclaredOnly; not runtime cases |
 | CLI Execute case labels | 54 | `grep -c 'case "' XinSpectCli/Program.cs` |
 | Changelog entries | 141 | Members of `Entries` in `Nav/ChangelogCatalog.cs` |
 
 Of 1,225 catalogue keys, most are reachable on mainstream platforms; special chipsets, OEM BIOSes, virtual machines and older platforms fall back to the six states. The fact catalogue (1,225 keys) spans hardware, operating system, security, diagnostics, provenance and governance — it is a catalogue, not a count of hardware readings. All 1,225 keys are listed with provenance in the Chinese encyclopedia.
 
-Source snapshot (December 4, 2026, local development tree): 739 service files, 1,910 C# files and 867 test files; 8,202 public instance Fact methods (including 7 FsCheck Properties) and 1,147 Theory methods, 9,349 in total. These AST counts are neither runtime cases nor an ULTIMATE-10000 completion rate. The latest full regression (R432–441 development tree) ran 12,094 cases; source counts are separate evidence.
+Source snapshot (December 5, 2026, commit `23e9dfe1`): 739 service files, 1,942 C# files and 899 top-level test files. The compiled test assembly has 8,473 public instance Fact methods (including FsCheck Properties) and 1,454 Theory methods, 9,927 in total, using DeclaredOnly. These inventory counts are neither runtime cases nor an ULTIMATE-10000 completion rate. The latest recorded full regression remains 12,094 cases on the R432–441 development tree.
 
 **What this table does not prove.** A catalogue key is not a hardware reading; the review catalogue (116 items in v3.17, 111 in v3.18) is not a count of confirmed defects and not a third-party audit.
 
@@ -206,7 +237,7 @@ dotnet build XinSpectCli/XinSpectCli.csproj -c Release
 dotnet test Tests/XinSpect.Tests.csproj          # latest full regression (R432–441 development tree): 12,094 passed
 
 python Tools/gen-docs-html.py                    # regenerate 百科.html / 手冊.html
-python Tools/gen-readme-domains.py --check       # guard: README domain expansion vs catalogue
+python Tools/gen-readme-domains.py --check       # guard: encyclopedia domain expansion vs catalogue
 ```
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request, and report security issues per [SECURITY.md](SECURITY.md).
@@ -219,6 +250,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request, and repor
 | [百科.html](百科.html) · [手冊.html](手冊.html) | Self-contained HTML with contents and anchors, readable offline; Desktop downloads, verifies and caches it after a click, while CLI keeps its embedded book |
 | [docs/百科-v3.17.md](docs/百科-v3.17.md) | The narrative body: page-by-page anatomy, per-key provenance, threshold tables |
 | [docs/FEATURE-REFERENCE.md](docs/FEATURE-REFERENCE.md) | Feature-to-source reference |
+| [Product direction and acceptance criteria](docs/PRODUCT-DIRECTION.md#en) | Next steps for the toolbox, XS core, U10000, compatibility and community |
 | [WHITEPAPER.en.md](WHITEPAPER.en.md) | Design whitepaper |
 | [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) | Third-party components, licences and sources |
 

@@ -1,8 +1,10 @@
 # 參與 XinSpect
 
-感謝你有興趣。這個專案是一支以「讀到什麼就說什麼」為核心的 Windows 硬體檢視工具：
-它把硬體、韌體、作業系統三方的陳述並列，讀不到就寫原因，矛盾就具名列出，**不替使用者下結論**。
-貢獻的門檻不在於寫得多，而在於**每一句宣稱都能被查核**。
+XinSpect 是免費開源的 Windows 電腦工具箱，涵蓋日常系統工具、硬體驗機、監控與深入診斷。
+工具要容易找到，操作後果要清楚；硬體、韌體、作業系統的讀值要保留來源，讀不到就寫原因。
+我們歡迎工具箱體驗、硬體相容性、測試、文件與翻譯等貢獻。貢獻的門檻在於**每一句宣稱都能被查核**。
+
+下一階段的範圍與完成標準見[產品方向](docs/PRODUCT-DIRECTION.md#zh-tw)。English readers can start with the [English direction and contribution guide](docs/PRODUCT-DIRECTION.md#en).
 
 - 授權：[AGPL-3.0-or-later](LICENSE)。送出的貢獻以相同授權釋出，不需要簽 CLA。
 - 行為守則：[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)。
@@ -25,9 +27,20 @@
 
 **回報時請勿附上**序號、UUID、MAC、資產標籤、使用者名稱或完整路徑。
 需要附 `--json` 輸出時，先用 `--only` 縮小範圍，並自行遮蔽敏感值。專案的資料主權立場見
-README 第十四章與 `docs/DATA-SOVEREIGNTY.md`。
+[README 的安全邊界與資料主權](README.md#安全邊界與資料主權)及 [docs/DATA-SOVEREIGNTY.md](docs/DATA-SOVEREIGNTY.md)。
 
 ---
+
+### 從一個小而完整的貢獻開始
+
+| 方向 | 適合提交的內容 |
+|---|---|
+| 工具箱與操作體驗 | 找不到的入口、重現步驟、預期行為；涉及寫入時說明影響範圍與復原方式 |
+| 硬體相容性 | 平台、系統與權限條件，遮蔽敏感值的輸出、來源及缺值原因 |
+| 解碼與規則 | 規格依據、最小 fixture、邊界案例及實際消費入口 |
+| 文件與翻譯 | 可核對的修正，三份 README 同步的硬事實與有效連結 |
+
+較大的功能先開 Issue 說明使用情境與驗收方式。自訂 EXE／網址入口是現有能力；穩定外掛 SDK 與更廣的生態仍屬後續方向。
 
 ## 二、開發環境
 
